@@ -20,6 +20,7 @@
 #define A64R_T0 	10
 #define A64R_T1 	11
 #define A64R_T2 	12
+#define A64R_T3 	13	//fourth temp; x13 is outside the A64Reg image
 
 I64 A64Reg(I64 r)
 {//x86 register number from passes 3-6 -> AArch64 register number.
@@ -1423,6 +1424,106 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			//*p++ = v folded from IC_ASSIGN over IC__PP (OptPass012.ZC:1095-1101),
 			//so the step class is ic_class2 - 1 and the result is the assigned
 			//value, not the pointer (BackB.ZC:473,488).
+
+			//Compound assignment. arg1 addresses the lvalue, arg1_type_pointed_to
+			//gives the access width, arg2 is the right-hand side, and the result
+			//is the stored value. Written as an if chain rather than a nested
+			//switch, which is what the drafted version used and did not compile.
+			case IC_SHL_EQU:
+			case IC_SHR_EQU:
+			case IC_MUL_EQU:
+			case IC_DIV_EQU:
+			case IC_MOD_EQU:
+			case IC_AND_EQU:
+			case IC_OR_EQU:
+			case IC_XOR_EQU:
+			case IC_ADD_EQU:
+			case IC_SUB_EQU:
+				if (!(tmpi->ic_flags & ICF_USE_INT))
+				{//ICFOpEqu drives the x87 stack; no float lowering here yet.
+					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
+					break;
+				}
+				rt = tmpi->arg1_type_pointed_to;
+				base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+				b = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T2,
+								  tmpi->arg2.type.raw_type);
+				A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+				cond = FALSE;
+				if (tmpi->ic_flags & ICF_USE_UNSIGNED)
+				{
+					cond = TRUE;
+				}
+				if (tmpi->ic_class && (tmpi->ic_class->raw_type & RTF_UNSIGNED))
+				{
+					cond = TRUE;
+				}
+				if (tmpi->ic_code == IC_SHL_EQU)
+				{
+					ICA64Word(tmpi, A64Lslv(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_SHR_EQU)
+				{
+					if (cond)
+					{
+						ICA64Word(tmpi, A64Lsrv(A64R_T0, A64R_T0, b));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64Asrv(A64R_T0, A64R_T0, b));
+					}
+				}
+				else if (tmpi->ic_code == IC_MUL_EQU)
+				{
+					ICA64Word(tmpi, A64Mul(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_DIV_EQU)
+				{
+					if (cond)
+					{
+						ICA64Word(tmpi, A64Udiv(A64R_T0, A64R_T0, b));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64Sdiv(A64R_T0, A64R_T0, b));
+					}
+				}
+				else if (tmpi->ic_code == IC_MOD_EQU)
+				{//No remainder instruction: divide then multiply back out.
+					if (cond)
+					{
+						ICA64Word(tmpi, A64Udiv(A64R_T3, A64R_T0, b));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64Sdiv(A64R_T3, A64R_T0, b));
+					}
+					ICA64Word(tmpi, A64Msub(A64R_T0, A64R_T3, b, A64R_T0));
+				}
+				else if (tmpi->ic_code == IC_AND_EQU)
+				{
+					ICA64Word(tmpi, A64AndReg(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_OR_EQU)
+				{
+					ICA64Word(tmpi, A64OrrReg(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_XOR_EQU)
+				{
+					ICA64Word(tmpi, A64EorReg(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_ADD_EQU)
+				{
+					ICA64Word(tmpi, A64AddReg(A64R_T0, A64R_T0, b));
+				}
+				else
+				{
+					ICA64Word(tmpi, A64SubReg(A64R_T0, A64R_T0, b));
+				}
+				A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
+				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0,
+							  tmpi->res.type.raw_type);
+				break;
 
 			default:
 							//MDF_SIB, MDF_IMM and MDF_STACK bit bases. x86 loads
