@@ -1246,6 +1246,184 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				}
 				break;
 
+			case IC_DEREF:
+				//Access width is the narrower of the result type and the pointed-to
+				//type, as ICDeref (BackLib.ZC:825-827). A register operand keeps its
+				//displacement as the load offset; any other form materialises the
+				//pointer first and loads at offset 0.
+				rt = tmpi->res.type.raw_type;
+				if (rt > tmpi->arg1_type_pointed_to)
+				{
+					rt = tmpi->arg1_type_pointed_to;
+				}
+				if (Bsr(tmpi->arg1.type) == MDf_REG)
+				{
+					base = A64Reg(tmpi->arg1.reg & 0xFF);
+					lvoff = tmpi->arg1.disp;
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					lvoff = 0;
+				}
+				A64EmitLoadRt(tmpi, A64R_T0, base, lvoff, rt);
+				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+				break;
+			//*p++ / *p--. ICF_BY_VAL means arg1 holds the pointer, otherwise arg1
+			//addresses the pointer. Step is ic_class->size, not (ic_class-1)->size:
+			//ICDerefPostIncDec takes tmpc1 = ic_class (BackB.ZC:427).			case IC_DEREF_PP:			case IC_DEREF_MM:
+				rt = tmpi->res.type.raw_type;
+				if (rt > tmpi->arg1_type_pointed_to)
+				{
+					rt = tmpi->arg1_type_pointed_to;
+				}
+				step = tmpi->ic_class->size;
+				if (tmpi->ic_code == IC_DEREF_MM)
+				{
+					step = -step;
+				}
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					base = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T1, RT_I64);
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+					A64EmitAddConst(tmpi, A64R_T1, base, step);
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T1, RT_I64);
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, RT_I64);
+					A64EmitAddConst(tmpi, A64R_T2, A64R_T0, step);
+					A64EmitStoreRt(tmpi, A64R_T2, base, 0, RT_I64);
+					A64EmitLoadRt(tmpi, A64R_T0, A64R_T0, 0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+				}
+				break;
+			//*p++ / *p--. ICF_BY_VAL means arg1 holds the pointer, otherwise arg1
+			//addresses the pointer. Step is ic_class->size, not (ic_class-1)->size:
+			//ICDerefPostIncDec takes tmpc1 = ic_class (BackB.ZC:427).			case IC__PP:			case IC__MM:
+				if (!(tmpi->ic_flags & ICF_USE_INT))
+				{//ICFPostIncDec is not lowered.
+					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
+					break;
+				}
+				step = 1;
+				if (tmpi->ic_class->ptr_stars_count)
+				{
+					step = (tmpi->ic_class - 1)->size;
+				}
+				if (tmpi->ic_code == IC__MM)
+				{
+					step = -step;
+				}
+				rt = tmpi->arg1_type_pointed_to;
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, a, tmpi->res.type.raw_type);
+					A64EmitAddConst(tmpi, A64R_T1, a, step);
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T1, rt);
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					if ((base != A64R_T1) && tmpi->res.type.mode &&
+						(Bsr(tmpi->res.type) == MDf_REG) &&
+						(A64Reg(tmpi->res.reg & 0xFF) == base))
+					{//Writing the result would destroy the address before the store.
+						ICA64Word(tmpi, A64MovReg(A64R_T1, base));
+						base = A64R_T1;
+					}
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+					A64EmitAddConst(tmpi, A64R_T0, A64R_T0, step);
+					A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
+				}
+				break;
+			//Post increment: the result is the value read before the update, so it
+			//comes out of the lvalue already narrowed. Step is 1 unless the operand
+			//is a pointer, then the pointed-to size (BackB.ZC:384,392).			case IC_PP_:			case IC_MM_:
+				if (!(tmpi->ic_flags & ICF_USE_INT))
+				{//ICFPreIncDec is not lowered.
+					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
+					break;
+				}
+				step = 1;
+				if (tmpi->ic_class->ptr_stars_count)
+				{
+					step = (tmpi->ic_class - 1)->size;
+				}
+				if (tmpi->ic_code == IC_MM_)
+				{
+					step = -step;
+				}
+				rt = tmpi->arg1_type_pointed_to;
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, rt);
+					A64EmitAddConst(tmpi, A64R_T0, a, step);
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T0, rt);
+					if (Bsr(tmpi->arg1.type) != MDf_REG)
+					{
+						A64EmitExtendRt(tmpi, A64R_T0, rt);
+					}
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+					A64EmitAddConst(tmpi, A64R_T0, A64R_T0, step);
+					A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
+					A64EmitExtendRt(tmpi, A64R_T0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+				}
+				break;
+			//Pre increment. ICPreIncDec re-reads the lvalue for the result
+			//(BackB.ZC:355,377), so a memory lvalue narrower than 8 bytes hands back
+			//the truncated value; a register lvalue is operated on at 64 bits by
+			//ICSlashOp (BackLib.ZC:331) and is not narrowed.			case IC_ASSIGN_PP:			case IC_ASSIGN_MM:
+				rt = tmpi->arg1_type_pointed_to;
+				step = (tmpi->ic_class2 - 1)->size;
+				if (tmpi->ic_code == IC_ASSIGN_MM)
+				{
+					step = -step;
+				}
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					base = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, RT_I64);
+					b = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T1, tmpi->arg2.type.raw_type);
+					A64EmitStoreRt(tmpi, b, base, 0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, b, tmpi->res.type.raw_type);
+					A64EmitAddConst(tmpi, A64R_T1, base, step);
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T1, tmpi->arg1.type.raw_type);
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					b = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T2, tmpi->arg2.type.raw_type);
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, RT_I64);
+					A64EmitStoreRt(tmpi, b, A64R_T0, 0, rt);
+					if (tmpi->res.type.mode)
+					{//The address, the pointer and the value are three live values in
+					 //two free registers; the value waits on the stack while the
+					 //pointer is stepped. No operand stack access in between.
+						ICA64Word(tmpi, A64StrPre(b, REGA64_SP, -16));
+					}
+					A64EmitAddConst(tmpi, A64R_T0, A64R_T0, step);
+					A64EmitStoreRt(tmpi, A64R_T0, base, 0, RT_I64);
+					if (tmpi->res.type.mode)
+					{
+						ICA64Word(tmpi, A64LdrPost(A64R_T0, REGA64_SP, 16));
+						A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+					}
+				}
+				break;
+			//*p++ = v folded from IC_ASSIGN over IC__PP (OptPass012.ZC:1095-1101),
+			//so the step class is ic_class2 - 1 and the result is the assigned
+			//value, not the pointer (BackB.ZC:473,488).
+
 			default:
 							//MDF_SIB, MDF_IMM and MDF_STACK bit bases. x86 loads
 							//these into a register and bit-tests the register,
