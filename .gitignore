@@ -74,3 +74,6 @@ src/Apps/UT99/*.SAV
 src/Apps/OpenEmpire/Data/
 src/Apps/OpenEmpire/OELOG.TXT
 src/Apps/OpenEmpire/*.SAV
+build/vars-arm64.fd
+build/YDE-arm64-*.iso
+build/KernelA64.ZXE
