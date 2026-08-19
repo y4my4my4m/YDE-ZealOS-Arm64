@@ -3,14 +3,19 @@
 #
 # This is the only real verification for ZealC changes: the compiler is the OS,
 # so the source can only be checked by running it. build-iso.sh already drives
-# the whole loop headless (auto-install, mcopy src/ in, recompile, extract
-# DVDKernel.ZXE); this wrapper adds serial capture so a guest compile error
-# shows its message instead of only surfacing as a missing kernel, and exits
-# non-zero on failure so it can gate a change.
+# the loop headless (auto-install, mcopy src/ in, recompile, extract
+# DVDKernel.ZXE); this wrapper adds failure diagnosis.
 #
-# Takes about 4 minutes with KVM.
+# Two things make a failing build hard to see:
+#  - ZealOS reports compile errors on its VGA console, not the serial port, so
+#    there is nothing to capture from a log. The guest console is screendumped
+#    through the QEMU monitor instead.
+#  - The guest only powers itself off via isa-debug-exit on success, so a
+#    compile error hangs forever. Hence the timeout.
 #
-# Usage: ./verify-guest.sh [-k]     -k keeps the work dir on failure
+# About 50s when it passes, once build/limine is cached.
+#
+# Usage: ./verify-guest.sh [-k]     -k keeps the work dir
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -18,45 +23,60 @@ REPO="$(cd "$HERE/../.." && pwd)"
 KEEP=0
 [ "${1:-}" = "-k" ] && KEEP=1
 
+TIMEOUT=${TIMEOUT:-300}
 WORK="$(mktemp -d)"
-SERIAL="$WORK/guest-serial.log"
-BUILD="$WORK/build-iso.sh"
+MON="$WORK/mon"
+SHOT="$WORK/guest-console.ppm"
+BUILD="$REPO/build/.verify-build-iso.sh"
 
-# Inject serial capture into the QEMU invocations without touching the tracked
-# script. Both boots append to the same log.
-sed "s#-device isa-debug-exit#-device isa-debug-exit -serial file:$SERIAL#g" \
+cleanup() {
+    rm -f "$BUILD"
+    if [ $KEEP -eq 1 ]; then echo "work dir kept: $WORK"; else rm -rf "$WORK"; fi
+}
+trap cleanup EXIT
+
+# Attach a monitor socket to the build boot without touching the tracked script.
+sed "s#-device isa-debug-exit#-device isa-debug-exit -monitor unix:$MON,server,nowait#g" \
     "$REPO/build/build-iso.sh" > "$BUILD"
 chmod +x "$BUILD"
-cp "$BUILD" "$REPO/build/.verify-build-iso.sh"
 
-echo "== compiling tree inside x86 YDE (headless) =="
+echo "== compiling tree inside x86 YDE (headless, timeout ${TIMEOUT}s) =="
 START=$(date +%s)
-( cd "$REPO/build" && ./.verify-build-iso.sh --headless ) > "$WORK/build.log" 2>&1
+timeout --foreground -k 10 "$TIMEOUT" \
+    sh -c "cd '$REPO/build' && ./.verify-build-iso.sh --headless" > "$WORK/build.log" 2>&1
 RC=$?
 END=$(date +%s)
-rm -f "$REPO/build/.verify-build-iso.sh"
-
 echo "== elapsed $((END-START))s, exit $RC =="
 
-# ZealC reports compile failures on the guest console. Surface them.
-if [ -f "$SERIAL" ]; then
-    if grep -aiE "error|exception|Undefined|Invalid lval|Duplicate|throw" "$SERIAL" \
-         | grep -avE "ERROR\"$|no error" | head -30 > "$WORK/errs.txt"; then
-        if [ -s "$WORK/errs.txt" ]; then
-            echo "== guest compile diagnostics =="
-            cat "$WORK/errs.txt"
-        fi
+if [ $RC -eq 124 ]; then
+    echo "== TIMED OUT: guest stopped, almost certainly on a compile error =="
+fi
+
+# On any failure, grab what the guest console is showing. The monitor socket
+# only exists while QEMU is alive, so this is best-effort.
+if [ $RC -ne 0 ] && [ -S "$MON" ]; then
+    MON="$MON" SHOT="$SHOT" python3 - <<'PY' 2>/dev/null
+import os, socket, time
+try:
+    s = socket.socket(socket.AF_UNIX); s.connect(os.environ["MON"])
+    time.sleep(0.3); s.recv(65536)
+    s.sendall(b"screendump " + os.environ["SHOT"].encode() + b"\n")
+    time.sleep(2); s.close()
+except Exception:
+    pass
+PY
+    if [ -f "$SHOT" ]; then
+        cp "$SHOT" "$HERE/guest-error.ppm"
+        python3 -c "from PIL import Image; Image.open('$HERE/guest-error.ppm').save('$HERE/guest-error.png')" 2>/dev/null
+        echo "== guest console captured: $HERE/guest-error.png =="
     fi
 fi
 
 if [ $RC -ne 0 ] || grep -q "DVDKernel.ZXE missing" "$WORK/build.log" 2>/dev/null; then
     echo "== FAILED =="
-    tail -20 "$WORK/build.log"
-    [ $KEEP -eq 1 ] && echo "work dir kept: $WORK" || rm -rf "$WORK"
+    grep -iE "ERROR|missing" "$WORK/build.log" | tail -5
     exit 1
 fi
 
 echo "== OK: guest compiled the tree and produced a kernel =="
-grep -E "ISOs built" -A3 "$WORK/build.log" 2>/dev/null | head -5
-rm -rf "$WORK"
 exit 0

@@ -1,0 +1,970 @@
+//AArch64 inline assembler. Replaces the REX/ModRM/SIB synthesis of
+//ParseAsmInst with a base word plus bitfield inserts.
+//Immediates are bare expressions, not '#imm': Lex treats '#' as the
+//preprocessor introducer unless CCF_KEEP_SIGN_NUM is set, and that flag cannot
+//be held across a statement boundary.
+
+class CA64Arg
+{
+	CAsmNum	 num;
+	I64		 cls,			//A64AC_*
+			 reg,			//register number, 0..31
+			 reg_width,		//32, 64 or 128
+			 base,			//[Xn...] base register
+			 index,			//[Xn,Xm...] index register
+			 index_width,	//32 for W index, 64 for X index
+			 ext_op,		//option field value for an indexed memory operand
+			 shift_type,	//A64SH_*
+			 shift_amt,
+			 cond,
+			 sysreg,		//MRS/MSR encoding, or DC/IC/TLBI op
+			 mem_kind;		//A64M_*
+	Bool	 is_sp,
+			 imm_present,
+			 shift_present,
+			 pad[5];
+};
+
+Bool ParseA64Imm(CCompCtrl *cc, CAsmNum *num)
+{//Mirrors ParseAsmImm but writes a caller-chosen CAsmNum: one A64 operand can
+//carry both a displacement and a shift amount.
+	num->i						= 0;
+	num->machine_code			= NULL;
+	num->local_asm_undef_hash	= NULL;
+	num->global_asm_undef_hash	= NULL;
+	cc->asm_undef_hash			= NULL;
+	cc->abs_counts				= 0;
+	cc->flags &= ~(CCF_UNRESOLVED + CCF_LOCAL);
+	if (!IsLexExpression2Bin(cc, &num->machine_code))
+		LexSkipEol(cc);
+	else
+	{
+		if (cc->abs_counts.externs)
+			LexExcept(cc, "Extern Not Allowed at ");
+		if (cc->flags & CCF_UNRESOLVED)
+		{
+			if (cc->flags & CCF_LOCAL)
+				num->local_asm_undef_hash = cc->asm_undef_hash;
+			else
+				num->global_asm_undef_hash = cc->asm_undef_hash;
+			cc->asm_undef_hash = NULL;
+		}
+		else
+		{
+			num->i = Call(num->machine_code);
+			cc->asm_undef_hash = NULL;
+			Free(num->machine_code);
+			num->machine_code = NULL;
+		}
+	}
+	num->abs_counts = cc->abs_counts;
+	return TRUE;
+}
+
+CA64HashReg *A64RegFind(CCompCtrl *cc)
+{
+	if (cc->token != TK_IDENT)
+		return NULL;
+	return HashFind(cc->cur_str, a64_asm_hash, HTT_REG);
+}
+
+Bool A64ArgStart(CCompCtrl *cc)
+{//TRUE if the current token can begin an operand.
+	CHash *tmph;
+
+	if (cc->token == '[' || cc->token == TK_I64 || cc->token == TK_CHAR_CONST ||
+		cc->token == '-' || cc->token == '+' || cc->token == '(' ||
+		cc->token == '~' || cc->token == '&')
+		return TRUE;
+	if (cc->token != TK_IDENT)
+		return FALSE;
+	if (HashFind(cc->cur_str, a64_asm_hash, HTT_OPCODE))
+		return FALSE;
+	if (tmph = cc->hash_entry)
+	{
+		if (tmph->type & HTT_ASM_KEYWORD)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+U0 ParseA64Mem(CCompCtrl *cc, CA64Arg *arg)
+{//[Xn] [Xn,imm] [Xn,imm]! [Xn],imm [Xn,Xm] [Xn,Xm,LSL s] [Xn,Wm,UXTW s]
+	CA64HashReg *tmpr;
+
+	arg->cls		= A64AC_MEM;
+	arg->mem_kind	= A64M_OFF;
+	Lex(cc); //skip '['
+	if (!(tmpr = A64RegFind(cc)))
+		LexExcept(cc, "Expecting base register at ");
+	if (tmpr->reg_type != A64RT_X && tmpr->reg_type != A64RT_SP)
+		LexExcept(cc, "Base register must be X or SP at ");
+	arg->base = tmpr->reg_num;
+	Lex(cc);
+	if (cc->token == ',')
+	{
+		Lex(cc);
+		if (tmpr = A64RegFind(cc))
+		{
+			if (tmpr->reg_type != A64RT_X && tmpr->reg_type != A64RT_W)
+				LexExcept(cc, "Index register must be X or W at ");
+			arg->index = tmpr->reg_num;
+			if (tmpr->reg_type == A64RT_X)
+				arg->index_width = 64;
+			else
+				arg->index_width = 32;
+			arg->mem_kind = A64M_REG;
+			Lex(cc);
+			if (cc->token == ',')
+			{
+				Lex(cc);
+				if (!(tmpr = A64RegFind(cc)))
+					LexExcept(cc, "Expecting shift or extend at ");
+				if (tmpr->reg_type == A64RT_SHIFT)
+				{
+					if (tmpr->reg_num != A64SH_LSL)
+						LexExcept(cc, "Only LSL allowed in memory operand at ");
+					arg->ext_op = A64X_LSL;
+				}
+				else if (tmpr->reg_type == A64RT_EXT)
+					arg->ext_op = tmpr->reg_num;
+				else
+					LexExcept(cc, "Expecting shift or extend at ");
+				Lex(cc);
+				if (cc->token != ']')
+				{
+					ParseA64Imm(cc, &arg->num);
+					if (arg->num.machine_code)
+						LexExcept(cc, "Undefined shift amount at ");
+					arg->shift_amt		= arg->num.i;
+					arg->shift_present	= TRUE;
+					arg->num.i			= 0;
+				}
+			}
+		}
+		else
+		{
+			ParseA64Imm(cc, &arg->num);
+			arg->imm_present = TRUE;
+		}
+	}
+	if (cc->token != ']')
+		LexExcept(cc, "Missing ']' at ");
+	Lex(cc);
+	if (cc->token == '!')
+	{
+		arg->mem_kind = A64M_PRE;
+		Lex(cc);
+	}
+	else if (cc->token == ',')
+	{//A memory operand is always last, so a ',' here opens the post-index.
+		Lex(cc);
+		ParseA64Imm(cc, &arg->num);
+		arg->imm_present	= TRUE;
+		arg->mem_kind		= A64M_POST;
+	}
+}
+
+U0 ParseA64Arg(CCompCtrl *cc, CA64Arg *arg)
+{
+	CA64HashReg *tmpr;
+
+	MemSet(arg, 0, sizeof(CA64Arg));
+	arg->reg	= A64_NOREG;
+	arg->base	= A64_NOREG;
+	arg->index	= A64_NOREG;
+	arg->ext_op	= A64X_LSL;
+	if (cc->token == '[')
+	{
+		ParseA64Mem(cc, arg);
+		return;
+	}
+	if (tmpr = A64RegFind(cc))
+	{
+		arg->reg = tmpr->reg_num;
+		switch (tmpr->reg_type)
+		{
+			case A64RT_X:
+				arg->cls = A64AC_REG;
+				arg->reg_width = 64;
+				break;
+
+			case A64RT_W:
+				arg->cls = A64AC_REG;
+				arg->reg_width = 32;
+				break;
+
+			case A64RT_SP:
+				arg->cls = A64AC_REG;
+				arg->reg_width = 64;
+				arg->is_sp = TRUE;
+				break;
+
+			case A64RT_WSP:
+				arg->cls = A64AC_REG;
+				arg->reg_width = 32;
+				arg->is_sp = TRUE;
+				break;
+
+			case A64RT_D:
+				arg->cls = A64AC_VREG;
+				arg->reg_width = 64;
+				break;
+
+			case A64RT_S:
+				arg->cls = A64AC_VREG;
+				arg->reg_width = 32;
+				break;
+
+			case A64RT_V:
+				arg->cls = A64AC_VREG;
+				arg->reg_width = 128;
+				break;
+
+			case A64RT_COND:
+				arg->cls = A64AC_COND;
+				arg->cond = tmpr->reg_num;
+				break;
+
+			case A64RT_SYS:
+				arg->cls = A64AC_SYSREG;
+				arg->sysreg = tmpr->reg_num;
+				break;
+
+			case A64RT_SYSOP:
+				arg->cls = A64AC_SYSOP;
+				arg->sysreg = tmpr->reg_num;
+				break;
+
+			case A64RT_SHIFT:
+				arg->cls = A64AC_SHIFT;
+				arg->shift_type = tmpr->reg_num;
+				break;
+
+			case A64RT_EXT:
+				arg->cls = A64AC_EXTEND;
+				arg->ext_op = tmpr->reg_num;
+				break;
+
+			default:
+				LexExcept(cc, "Syntax error at ");
+		}
+		Lex(cc);
+		if (arg->cls == A64AC_SHIFT || arg->cls == A64AC_EXTEND)
+		{
+			if (A64ArgStart(cc))
+			{
+				ParseA64Imm(cc, &arg->num);
+				if (arg->num.machine_code)
+					LexExcept(cc, "Undefined shift amount at ");
+				arg->shift_amt		= arg->num.i;
+				arg->shift_present	= TRUE;
+				arg->num.i			= 0;
+			}
+		}
+		return;
+	}
+	ParseA64Imm(cc, &arg->num);
+	arg->cls			= A64AC_IMM;
+	arg->imm_present	= TRUE;
+}
+
+Bool A64RelDeposit(CCompCtrl *cc, CA64Ins *ins, CA64Arg *arg,
+					I64 reloc, I64 slot, I64 lo, I64 hi)
+{//Branch displacements are relative to the branch word, not to the next one.
+	I64 d;
+
+	if (arg->cls != A64AC_IMM)
+		return FALSE;
+	if (arg->num.machine_code)
+	{
+		ins->reloc_type	= reloc;
+		ins->reloc_num	= &arg->num;
+		return TRUE;
+	}
+	d = arg->num.i - cc->aotc->rip;
+	if (d & 3)
+		LexExcept(cc, "Branch target not 4-aligned at ");
+	if (!(lo <= d <= hi))
+		LexExcept(cc, "Branch out of range at ");
+	A64FieldSet(ins, slot, d >> 2);
+	return TRUE;
+}
+
+Bool A64RegDeposit(CA64Ins *ins, CA64Arg *arg, I64 slot, I64 width, Bool sp_ok)
+{
+	if (arg->cls != A64AC_REG || arg->reg_width != width)
+		return FALSE;
+	if (arg->is_sp && !sp_ok)
+		return FALSE;
+	A64FieldSet(ins, slot, arg->reg);
+	return TRUE;
+}
+
+Bool A64VecDeposit(CA64Ins *ins, CA64Arg *arg, I64 slot, I64 width)
+{
+	if (arg->cls != A64AC_VREG || arg->reg_width != width)
+		return FALSE;
+	A64FieldSet(ins, slot, arg->reg);
+	return TRUE;
+}
+
+Bool A64ArgDeposit(CCompCtrl *cc, CA64Ins *ins, CA64Arg *arg, I64 kind, CA64Form *f)
+{//Binds one parsed operand to the value slots its kind feeds. FALSE means this
+//form does not match; the caller tries the next one.
+	I64	 v, sf, n, immr, imms, w;
+
+	sf = (f->base >> 31) & 1;
+	w = 32;
+	if (sf)
+		w = 64;
+	switch (kind)
+	{
+		case A64T_XD:
+			return A64RegDeposit(ins, arg, A64V_RD, 64, FALSE);
+		case A64T_XN:
+			return A64RegDeposit(ins, arg, A64V_RN, 64, FALSE);
+		case A64T_XM:
+			return A64RegDeposit(ins, arg, A64V_RM, 64, FALSE);
+		case A64T_XA:
+			return A64RegDeposit(ins, arg, A64V_RA, 64, FALSE);
+		case A64T_XT2:
+			return A64RegDeposit(ins, arg, A64V_RT2, 64, FALSE);
+		case A64T_XS:
+			return A64RegDeposit(ins, arg, A64V_RM, 64, FALSE);
+		case A64T_WD:
+			return A64RegDeposit(ins, arg, A64V_RD, 32, FALSE);
+		case A64T_WN:
+			return A64RegDeposit(ins, arg, A64V_RN, 32, FALSE);
+		case A64T_WM:
+			return A64RegDeposit(ins, arg, A64V_RM, 32, FALSE);
+		case A64T_WA:
+			return A64RegDeposit(ins, arg, A64V_RA, 32, FALSE);
+		case A64T_WT2:
+			return A64RegDeposit(ins, arg, A64V_RT2, 32, FALSE);
+		case A64T_WS:
+			return A64RegDeposit(ins, arg, A64V_RM, 32, FALSE);
+		case A64T_XDSP:
+			return A64RegDeposit(ins, arg, A64V_RD, 64, TRUE);
+		case A64T_XNSP:
+			return A64RegDeposit(ins, arg, A64V_RN, 64, TRUE);
+		case A64T_WDSP:
+			return A64RegDeposit(ins, arg, A64V_RD, 32, TRUE);
+		case A64T_WNSP:
+			return A64RegDeposit(ins, arg, A64V_RN, 32, TRUE);
+		case A64T_DD:
+			return A64VecDeposit(ins, arg, A64V_RD, 64);
+		case A64T_DN:
+			return A64VecDeposit(ins, arg, A64V_RN, 64);
+		case A64T_DM:
+			return A64VecDeposit(ins, arg, A64V_RM, 64);
+		case A64T_SD:
+			return A64VecDeposit(ins, arg, A64V_RD, 32);
+		case A64T_SN:
+			return A64VecDeposit(ins, arg, A64V_RN, 32);
+		case A64T_SM:
+			return A64VecDeposit(ins, arg, A64V_RM, 32);
+
+		case A64T_IMM12:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (0 <= v <= 0xFFF)
+				A64FieldSet(ins, A64V_IMM12, v);
+			else if (v > 0 && !(v & 0xFFF) && (v >> 12) <= 0xFFF)
+			{
+				A64FieldSet(ins, A64V_IMM12, v >> 12);
+				A64FieldSet(ins, A64V_SH12, 1);
+			}
+			else
+				return FALSE;
+			return TRUE;
+
+		case A64T_IMM16:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= 0xFFFF))
+				return FALSE;
+			A64FieldSet(ins, A64V_IMM16, v);
+			return TRUE;
+
+		case A64T_IMM6:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= w - 1))
+				return FALSE;
+			A64FieldSet(ins, A64V_IMM6, v);
+			return TRUE;
+
+		case A64T_IMM4:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= 15))
+				return FALSE;
+			A64FieldSet(ins, A64V_IMM4, v);
+			return TRUE;
+
+		case A64T_IMM16SH:
+			if (arg->cls != A64AC_SHIFT || arg->shift_type != A64SH_LSL)
+				return FALSE;
+			v = arg->shift_amt;
+			if (v != 0 && v != 16 && v != 32 && v != 48)
+				return FALSE;
+			if (v >= w)
+				return FALSE;
+			A64FieldSet(ins, A64V_HW, v >> 4);
+			return TRUE;
+
+		case A64T_LIMM:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			if (!A64LogicalImm(arg->num.i, sf, &n, &immr, &imms))
+				return FALSE;
+			A64FieldSet(ins, A64V_N, n);
+			A64FieldSet(ins, A64V_IMMR, immr);
+			A64FieldSet(ins, A64V_IMMS, imms);
+			return TRUE;
+
+		case A64T_IMMR:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= w - 1))
+				return FALSE;
+			A64FieldSet(ins, A64V_IMMR, v);
+			return TRUE;
+
+		case A64T_IMMS:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= w - 1))
+				return FALSE;
+			A64FieldSet(ins, A64V_IMMS, v);
+			return TRUE;
+
+		case A64T_LSLIMM:	//UBFM immr = -sh mod w, imms = w-1-sh
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= w - 1))
+				return FALSE;
+			A64FieldSet(ins, A64V_IMMR, (w - v) & (w - 1));
+			A64FieldSet(ins, A64V_IMMS, w - 1 - v);
+			return TRUE;
+
+		case A64T_LSRIMM:	//UBFM immr = sh, imms = w-1
+		case A64T_ASRIMM:	//SBFM immr = sh, imms = w-1
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= w - 1))
+				return FALSE;
+			A64FieldSet(ins, A64V_IMMR, v);
+			A64FieldSet(ins, A64V_IMMS, w - 1);
+			return TRUE;
+
+		case A64T_SHIFT:
+			if (arg->cls != A64AC_SHIFT)
+				return FALSE;
+			if (!(0 <= arg->shift_amt <= w - 1))
+				return FALSE;
+			A64FieldSet(ins, A64V_SHTYPE, arg->shift_type);
+			A64FieldSet(ins, A64V_IMM6, arg->shift_amt);
+			return TRUE;
+
+		case A64T_BITNUM:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= 63))
+				return FALSE;
+			A64FieldSet(ins, A64V_B5, (v >> 5) & 1);
+			A64FieldSet(ins, A64V_B40, v & 0x1F);
+			return TRUE;
+
+		case A64T_COND:
+			if (arg->cls != A64AC_COND)
+				return FALSE;
+			v = arg->cond;
+			if (f->flags & A64F_INV_COND)
+				v = v ^ 1;
+			A64FieldSet(ins, A64V_COND, v);
+			return TRUE;
+
+		case A64T_SYSREG:
+			if (arg->cls != A64AC_SYSREG)
+				return FALSE;
+			A64FieldSet(ins, A64V_SYSREG, arg->sysreg);
+			return TRUE;
+
+		case A64T_SYSOP:
+			if (arg->cls != A64AC_SYSOP)
+				return FALSE;
+			A64FieldSet(ins, A64V_SYSREG, arg->sysreg);
+			return TRUE;
+
+		case A64T_REL26:
+			return A64RelDeposit(cc, ins, arg, IET_A64_REL26, A64V_IMM26,
+									-0x8000000, 0x7FFFFFC);
+
+		case A64T_REL19:
+			return A64RelDeposit(cc, ins, arg, IET_A64_REL19, A64V_IMM19,
+									-0x100000, 0xFFFFC);
+
+		case A64T_REL14:
+			return A64RelDeposit(cc, ins, arg, IET_A64_REL14, A64V_IMM14,
+									-0x8000, 0x7FFC);
+
+		case A64T_LIT19:
+			return A64RelDeposit(cc, ins, arg, IET_A64_LIT19, A64V_IMM19,
+									-0x100000, 0xFFFFC);
+
+		case A64T_ADR:
+			if (arg->cls != A64AC_IMM)
+				return FALSE;
+			if (arg->num.machine_code)
+			{
+				ins->reloc_type	= IET_A64_ADR;
+				ins->reloc_num	= &arg->num;
+				return TRUE;
+			}
+			v = arg->num.i - cc->aotc->rip;
+			if (!(-0x100000 <= v <= 0xFFFFF))
+				LexExcept(cc, "ADR out of range at ");
+			A64FieldSet(ins, A64V_ADRLO, v & 3);
+			A64FieldSet(ins, A64V_ADRHI, v >> 2);
+			return TRUE;
+
+		case A64T_ADRP:
+			if (arg->cls != A64AC_IMM)
+				return FALSE;
+			if (arg->num.machine_code)
+			{
+				ins->reloc_type	= IET_A64_ADRP;
+				ins->reloc_num	= &arg->num;
+				return TRUE;
+			}
+			v = (arg->num.i >> 12) - (cc->aotc->rip >> 12);
+			if (!(-0x100000 <= v <= 0xFFFFF))
+				LexExcept(cc, "ADRP out of range at ");
+			A64FieldSet(ins, A64V_ADRLO, v & 3);
+			A64FieldSet(ins, A64V_ADRHI, v >> 2);
+			return TRUE;
+
+		case A64T_MEMU:
+			if (arg->cls != A64AC_MEM || arg->mem_kind != A64M_OFF)
+				return FALSE;
+			if (arg->index != A64_NOREG || arg->num.machine_code || !f->size)
+				return FALSE;
+			v = arg->num.i;
+			if (v < 0 || v % f->size)
+				return FALSE;
+			v = v / f->size;
+			if (v > 0xFFF)
+				return FALSE;
+			A64FieldSet(ins, A64V_RN, arg->base);
+			A64FieldSet(ins, A64V_IMM12, v);
+			return TRUE;
+
+		case A64T_MEMS:
+		case A64T_MEMPRE:
+		case A64T_MEMPOST:
+			if (arg->cls != A64AC_MEM || arg->index != A64_NOREG)
+				return FALSE;
+			if (kind == A64T_MEMS && arg->mem_kind != A64M_OFF)
+				return FALSE;
+			if (kind == A64T_MEMPRE && arg->mem_kind != A64M_PRE)
+				return FALSE;
+			if (kind == A64T_MEMPOST && arg->mem_kind != A64M_POST)
+				return FALSE;
+			if (arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(-256 <= v <= 255))
+				return FALSE;
+			A64FieldSet(ins, A64V_RN, arg->base);
+			A64FieldSet(ins, A64V_IMM9, v);
+			return TRUE;
+
+		case A64T_MEMR:
+			if (arg->cls != A64AC_MEM || arg->mem_kind != A64M_REG || !f->size)
+				return FALSE;
+			A64FieldSet(ins, A64V_RN, arg->base);
+			A64FieldSet(ins, A64V_RM, arg->index);
+			A64FieldSet(ins, A64V_OPTION, arg->ext_op);
+			if (arg->shift_amt)
+			{
+				if (arg->shift_amt != Bsf(f->size))
+					return FALSE;
+				A64FieldSet(ins, A64V_S, 1);
+			}
+			return TRUE;
+
+		case A64T_MEMP:
+		case A64T_MEMPPRE:
+		case A64T_MEMPPOST:
+			if (arg->cls != A64AC_MEM || arg->index != A64_NOREG || !f->size)
+				return FALSE;
+			if (kind == A64T_MEMP && arg->mem_kind != A64M_OFF)
+				return FALSE;
+			if (kind == A64T_MEMPPRE && arg->mem_kind != A64M_PRE)
+				return FALSE;
+			if (kind == A64T_MEMPPOST && arg->mem_kind != A64M_POST)
+				return FALSE;
+			if (arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (v % f->size)
+				return FALSE;
+			v = v / f->size;
+			if (!(-64 <= v <= 63))
+				return FALSE;
+			A64FieldSet(ins, A64V_RN, arg->base);
+			A64FieldSet(ins, A64V_IMM7, v);
+			return TRUE;
+
+		case A64T_MEMB:
+			if (arg->cls != A64AC_MEM || arg->mem_kind != A64M_OFF)
+				return FALSE;
+			if (arg->index != A64_NOREG || arg->imm_present)
+				return FALSE;
+			A64FieldSet(ins, A64V_RN, arg->base);
+			return TRUE;
+
+		default:
+			return FALSE;
+	}
+	return FALSE;
+}
+
+U0 A64CodeAlign(CCompCtrl *cc)
+{//Instruction words are 4-aligned. Data directives can leave rip odd.
+	while (cc->aotc->rip & 3)
+		AOTStoreCodeU8(cc, 0);
+}
+
+U0 A64Align(CCompCtrl *cc, I64 to_rip, I64 fill)
+{//A64 padding is the word 0xD503201F, not a byte. An explicit non-NOP fill
+//keeps the x86 byte semantics so 'ALIGN n, 0' still zero-fills data.
+	CAOTCtrl *aotc = cc->aotc;
+
+	if (fill != OC_NOP)
+	{
+		while (aotc->rip < to_rip)
+			AOTStoreCodeU8(cc, fill);
+		return;
+	}
+	while ((aotc->rip & 3) && aotc->rip < to_rip)
+		AOTStoreCodeU8(cc, 0);
+	while (aotc->rip + 4 <= to_rip)
+		AOTStoreCodeU32(cc, A64_NOP);
+	while (aotc->rip < to_rip)
+		AOTStoreCodeU8(cc, 0);
+}
+
+Bool ParseA64Inst(CCompCtrl *cc, CA64HashOpcode *tmpo, CA64Arg *args, I64 argcount)
+{
+	CAOTCtrl	*aotc = cc->aotc;
+	CA64Form	*f;
+	CA64Ins		 ins;
+	I64			 i, k, kinds[4];
+	U32			 word;
+	Bool		 ok;
+
+	A64CodeAlign(cc);
+	for (i = 0; i < tmpo->form_count; i++)
+	{
+		f = &a64_form_table[tmpo->form_idx + i];
+		if (f->argc == argcount)
+		{
+			MemSet(&ins, 0, sizeof(CA64Ins));
+			kinds[0] = f->arg1;
+			kinds[1] = f->arg2;
+			kinds[2] = f->arg3;
+			kinds[3] = f->arg4;
+			ok = TRUE;
+			for (k = 0; k < argcount; k++)
+			{
+				if (!A64ArgDeposit(cc, &ins, &args[k], kinds[k], f))
+					ok = FALSE;
+			}
+			if (ok)
+			{
+				word = A64WordMake(&ins, f->base);
+				if (ins.reloc_type)
+					AsmUnresolvedAdd(cc, ins.reloc_num->machine_code,
+						ins.reloc_type, aotc->rip, aotc->rip,
+						ins.reloc_num->local_asm_undef_hash,
+						ins.reloc_num->global_asm_undef_hash,
+						cc->lex_include_stack->line_num, FALSE);
+				AOTStoreCodeU32(cc, word);
+				return TRUE;
+			}
+		}
+	}
+	LexExcept(cc, "Invalid instruction at ");
+}
+
+U0 ParseA64Blk(CCompCtrl *cc, I64 comp_flags)
+{
+	CAOTCtrl		*aotc = cc->aotc;
+	I64				 i, j, k, argcount, old_flags = cc->flags & CCF_ASM_EXPRESSIONS;
+	CA64HashOpcode	*tmpo;
+	CHashGeneric	*tmph;
+	CHashExport 	*tmpex;
+	CCodeMisc		*g_lb;
+	U8				*next_last_label;
+	CA64Arg 		 args[4];
+
+	if (!a64_asm_hash)
+		A64HashLoad;
+	aotc->seg_size = 64;
+	if (aotc->max_align_bits < 2)
+		aotc->max_align_bits = 2;	//KLoad derives load alignment from this
+	cc->flags |= CCF_ASM_EXPRESSIONS;
+	if (!(comp_flags & CMPF_ONE_ASM_INS))
+	{
+		if (cc->token != '{')
+			LexExcept(cc, "Expecting '{' at ");
+		Lex(cc);
+	}
+	while (cc->token && cc->token != '}')
+	{
+		AsmLineList(cc);
+		if (cc->token == ';')
+			Lex(cc);
+		else if (cc->token != TK_IDENT)
+			LexExcept(cc, "Syntax error at ");
+		else if (tmpo = HashFind(cc->cur_str, a64_asm_hash, HTT_OPCODE))
+		{
+			Lex(cc); //skip opcode
+			argcount = 0;
+			if (A64ArgStart(cc))
+			{
+				ParseA64Arg(cc, &args[0]);
+				argcount = 1;
+				while (cc->token == ',' && argcount < 4)
+				{
+					Lex(cc); //skip ','
+					ParseA64Arg(cc, &args[argcount]);
+					argcount++;
+				}
+			}
+			ParseA64Inst(cc, tmpo, args, argcount);
+		}
+		else if (tmph = cc->hash_entry)
+		{
+			if (tmph->type & HTT_ASM_KEYWORD)
+			{
+				i = tmph->user_data0;
+				Lex(cc); //skip keyword
+				switch (i)
+				{
+					case AKW_IMPORT:
+						while (cc->token && cc->token != ';')
+						{
+							if (cc->token != TK_IDENT)
+								LexExcept(cc, "Expecting identifier at ");
+							else
+							{
+								tmpex = CAlloc(sizeof(CHashExport));
+								tmpex->str = cc->cur_str;
+								cc->cur_str = 0;
+								tmpex->type = HTT_EXPORT_SYS_SYM | HTF_UNRESOLVED;
+								HashAdd(tmpex, cc->htc.global_hash_table);
+								tmpex->type |= HTF_IMPORT;
+								if (Lex(cc) == ',')
+									Lex(cc); //skip ','
+							}
+						}
+						if (cc->token != ';')
+							LexExcept(cc, "Missing ';' at");
+						Lex(cc); //skip ';'
+						break;
+
+					case AKW_ORG:
+						if (cc->htc.local_var_list)
+							LexExcept(cc, "ORG not allowed in function asm block ");
+						if (aotc->org != INVALID_PTR)
+							LexExcept(cc, "Just one org allowed ");
+						if (aotc->rip)
+							LexExcept(cc, "ORG must be at beginning ");
+						aotc->org = AsmLexExpression(cc);
+						if (aotc->org & 3)
+							LexExcept(cc, "ORG must be 4-aligned at ");
+						break;
+
+					case AKW_ALIGN:
+						if (cc->htc.local_var_list)
+							LexExcept(cc, "ALIGN not allowed in function asm block ");
+						i = AsmLexExpression(cc);
+						j = Bsf(i);
+						if (!i || j != Bsr(i))
+							LexExcept(cc, "ALIGN must be power of two at ");
+						if (!(cc->flags & CCF_AOT_COMPILE) && i > 8)
+							LexExcept(cc, "In JIT mode, max ALIGN is 8 ");
+						if (j > aotc->max_align_bits)
+							aotc->max_align_bits = j;
+						i = CeilU64(aotc->rip, i);
+						if (cc->token != ',')
+							LexExcept(cc, "Expecting ',' at ");
+						Lex(cc);
+						k = AsmLexExpression(cc);
+						A64Align(cc, i, k);
+						break;
+
+					case AKW_DU8:
+						ParseAsmDefine(cc, 1);
+						break;
+
+					case AKW_DU16:
+						ParseAsmDefine(cc, 2);
+						break;
+
+					case AKW_DU32:
+						ParseAsmDefine(cc, 4);
+						break;
+
+					case AKW_DU64:
+						ParseAsmDefine(cc, 8);
+						break;
+
+					case AKW_BINLOAD:
+						ParseBinLoad(cc);
+						break;
+
+					case AKW_LIST:
+						aotc->list = TRUE;
+						break;
+
+					case AKW_NOLIST:
+						aotc->list = FALSE;
+						break;
+
+					case AKW_USE64:
+						break;
+
+					default:
+						LexExcept(cc, "Syntax error at ");
+				}
+			}
+			else if (tmph->type & HTT_EXPORT_SYS_SYM)
+			{
+				A64CodeAlign(cc);
+				if (Btr(&tmph->type, HTf_UNRESOLVED))
+				{
+					if (tmph->type & HTF_LOCAL)
+					{
+						tmph(CHashExport *)->val = aotc->rip;
+						if (Lex(cc) != ':')
+							LexExcept(cc, "Expecting ':' at ");
+						Lex(cc);
+					}
+					else
+					{
+						if (tmph->type & HTF_IMPORT)
+							LexExcept(cc, "attempt to define import at ");
+						tmph(CHashExport *)->val = aotc->rip;
+						next_last_label = tmph->str;
+						Lex(cc); //skip cur_str
+						if (cc->token != ':' && cc->token != TK_DBL_COLON)
+							LexExcept(cc, "Expecting ':' at ");
+						if (cc->token == TK_DBL_COLON)
+						{
+							tmph->type |= HTF_EXPORT;
+							HashSrcFileSet(cc, tmph);
+							AOTLocalsResolve(cc);
+							aotc->last_label = next_last_label;
+						}
+						Lex(cc);
+					}
+				}
+				else if (tmph(CHashExport *)->val == aotc->rip)
+				{
+					Lex(cc); //skip cur_str
+					if (cc->token != ':' && cc->token != TK_DBL_COLON)
+						LexExcept(cc, "Expecting ':' at ");
+					Lex(cc);
+				}
+				else
+					LexExcept(cc, "Redefinition at ");
+			}
+			else
+				LexExcept(cc, "Syntax error at ");
+		}
+		else
+		{
+			A64CodeAlign(cc);
+			tmpex = CAlloc(sizeof(CHashExport));
+			tmpex->str = cc->cur_str;
+			cc->cur_str = 0;
+			tmpex->type = HTT_EXPORT_SYS_SYM;
+			tmpex->val = aotc->rip;
+			Lex(cc); //skip cur_str
+			if (cc->token != ':' && cc->token != TK_DBL_COLON)
+				LexExcept(cc, "Expecting ':' at ");
+			else
+			{
+				if (*tmpex->str == '@' && tmpex->str[1] == '@')
+				{
+					if (cc->token == TK_DBL_COLON)
+						LexExcept(cc, "No local global exports at ");
+					HashAdd(tmpex, cc->htc.local_hash_table);
+				}
+				else
+					HashAdd(tmpex, cc->htc.global_hash_table);
+				if (cc->htc.local_var_list)
+				{//AsmBlk in function? Also add goto-like label.
+					if (!(g_lb = COCGoToLabelFind(cc, tmpex->str)))
+					{
+						g_lb = COCMiscNew(cc, CMT_ASM_LABEL);
+						g_lb->str = StrNew(tmpex->str);
+					}
+					else if (g_lb->flags & CMF_DEFINED)
+						LexExcept(cc, "Duplicate goto label at ");
+					g_lb->type = CMT_ASM_LABEL;
+					g_lb->flags |= CMF_DEFINED;
+					g_lb->rip = aotc->rip;
+					g_lb->use_count++; //Disable warning on unused labels.
+					ICAdd(cc, IC_LABEL, g_lb, 0);
+				}
+				if (cc->token == TK_DBL_COLON)
+				{
+					tmpex->type |= HTF_EXPORT;
+					HashSrcFileSet(cc, tmpex);
+					AOTLocalsResolve(cc);
+					aotc->last_label = tmpex->str;
+				}
+				Lex(cc);
+			}
+		}
+		if (comp_flags & CMPF_ONE_ASM_INS)
+		{
+			if (cc->token != TK_IDENT)
+				goto a64blk_done;
+			if (!HashFind(cc->cur_str, a64_asm_hash, HTT_OPCODE))
+			{
+				if (!(tmph = cc->hash_entry))
+					goto a64blk_done;
+				if (!(tmph->type & HTT_ASM_KEYWORD))
+					goto a64blk_done;
+			}
+		}
+	}
+a64blk_done:
+	AOTLocalsResolve(cc);
+	aotc->list = FALSE;
+	cc->flags &= cc->flags & ~CCF_ASM_EXPRESSIONS | old_flags;
+}
+
+U0 ParseAnyAsmBlk(CCompCtrl *cc, I64 comp_flags)
+{
+	if (A64Target(cc) == TARGET_A64)
+		ParseA64Blk(cc, comp_flags);
+	else
+		ParseAsmBlk(cc, comp_flags);
+}

@@ -38,6 +38,7 @@ CUAsmGlobals	uasm;
 #include "OptPass5"
 #include "OptPass6"
 #include "BackLib"
+#include "BackA64Lib"
 #include "BackFA"
 #include "BackFB"
 #include "BackA"

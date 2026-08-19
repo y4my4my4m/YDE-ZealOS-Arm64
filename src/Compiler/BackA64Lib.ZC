@@ -1,0 +1,1081 @@
+/* AArch64 Intermediate Code to Machine Code, emit layer.
+
+Mirrors utils/arm64host/aarch64.py, which is byte-validated against llvm-mc
+(160 forms, ~14000 operand encodings).  Every encoder here is a pure function
+returning the 32-bit instruction word; ICA64Word is the only routine that
+touches ic_body.
+
+Register numbers are plain 0-31.  31 is XZR/WZR everywhere except the base of
+a load/store and the Rn/Rd of add/sub immediate, where it is SP/WSP.  sf picks
+the operand width: 1 for X, 0 for W.  ftype picks the float width: 1 for
+double, 0 for single.  Offsets are byte counts; branch displacements are
+relative to the branch itself.
+*/
+
+#define A64R_IP0	16	//intra-procedure scratch, holds cross-module call targets
+#define A64R_IP1	17
+#define A64R_FP		29	//frame pointer, stands in for RBP
+#define A64R_LR		30
+#define A64R_XZR	31
+#define A64R_SP		31
+
+#define A64C_EQ 	0
+#define A64C_NE 	1
+#define A64C_CS 	2
+#define A64C_HS 	2
+#define A64C_CC 	3
+#define A64C_LO 	3
+#define A64C_MI 	4
+#define A64C_PL 	5
+#define A64C_VS 	6
+#define A64C_VC 	7
+#define A64C_HI 	8
+#define A64C_LS 	9
+#define A64C_GE 	10
+#define A64C_LT 	11
+#define A64C_GT 	12
+#define A64C_LE 	13
+#define A64C_AL 	14
+
+//option field of the register-offset load/store.
+#define A64X_UXTW	2
+#define A64X_LSL	3
+#define A64X_SXTW	6
+#define A64X_SXTX	7
+
+//System registers, o0:op1:CRn:CRm:op2 packed into 16 bits as MRS/MSR take it.
+#define A64SR_TPIDR_EL1 		0x4684
+#define A64SR_TPIDR_EL0 		0x5E82
+#define A64SR_CNTVCT_EL0		0x5F02
+#define A64SR_VBAR_EL1			0x4600
+#define A64SR_TTBR0_EL1 		0x4100
+#define A64SR_TTBR1_EL1 		0x4101
+#define A64SR_SCTLR_EL1 		0x4080
+#define A64SR_TCR_EL1			0x4102
+#define A64SR_MAIR_EL1			0x4510
+#define A64SR_DAIF				0x5A11
+#define A64SR_ESR_EL1			0x4290
+#define A64SR_FAR_EL1			0x4300
+#define A64SR_ELR_EL1			0x4201
+#define A64SR_SPSR_EL1			0x4200
+#define A64SR_SP_EL0			0x4208
+#define A64SR_CURRENTEL 		0x4212
+#define A64SR_MPIDR_EL1 		0x4005
+#define A64SR_CONTEXTIDR_EL1	0x4681
+#define A64SR_CTR_EL0			0x5801 //IminLine and DminLine for the icache maintenance loop
+#define A64SR_CNTFRQ_EL0		0x5F00
+#define A64SR_CNTV_CTL_EL0		0x5F19
+#define A64SR_CNTV_CVAL_EL0 	0x5F1A
+#define A64SR_CNTV_TVAL_EL0 	0x5F18
+#define A64SR_ID_AA64ISAR0_EL1	0x4030
+#define A64SR_HCR_EL2			0x6088
+#define A64SR_SCTLR_EL2 		0x6080
+#define A64SR_VBAR_EL2			0x6600
+#define A64SR_ESR_EL2			0x6290
+#define A64SR_ELR_EL2			0x6201
+#define A64SR_SPSR_EL2			0x6200
+
+U0 ICA64Word(CIntermediateCode *tmpi, I64 w)
+{//One little-endian word per instruction; ICU32 stores exactly that.
+	ICU32(tmpi, w);
+}
+
+I64 A64LsSize(I64 sz)
+{//size field of a load/store: 1,2,4,8 bytes -> 0,1,2,3.
+	if (sz == 1)
+	{
+		return 0;
+	}
+	if (sz == 2)
+	{
+		return 1;
+	}
+	if (sz == 4)
+	{
+		return 2;
+	}
+	if (sz == 8)
+	{
+		return 3;
+	}
+	throw('Compiler');
+}
+
+//--- Move wide immediate ---------------------------------------------------
+
+I64 A64MoveWide(I64 base, I64 rd, I64 imm16, I64 shift, I64 sf)
+{//sf|opc|100101|hw|imm16|Rd. hw = shift/16, shift in {0,16,32,48}.
+	if (imm16 < 0 || imm16 > 0xFFFF || shift < 0 || shift > 48 || (shift & 15))
+	{
+		throw('Compiler');
+	}
+	return (base | (sf << 31) | ((shift / 16) << 21) | (imm16 << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Movz(I64 rd, I64 imm16, I64 shift=0, I64 sf=1)
+{//opc=10.
+	return A64MoveWide(0x52800000, rd, imm16, shift, sf);
+}
+
+I64 A64Movk(I64 rd, I64 imm16, I64 shift=0, I64 sf=1)
+{//opc=11, keeps the other halfwords.
+	return A64MoveWide(0x72800000, rd, imm16, shift, sf);
+}
+
+I64 A64Movn(I64 rd, I64 imm16, I64 shift=0, I64 sf=1)
+{//opc=00, result is ~(imm16<<shift).
+	return A64MoveWide(0x12800000, rd, imm16, shift, sf);
+}
+
+//--- Add/sub immediate -----------------------------------------------------
+
+I64 A64AddSubImm(I64 op, I64 s, I64 rd, I64 rn, I64 imm12, I64 sf, I64 sh)
+{//sf|op|S|100010|sh|imm12|Rn|Rd. sh=1 shifts imm12 left by 12.
+	if (imm12 < 0 || imm12 > 0xFFF || sh < 0 || sh > 1)
+	{
+		throw('Compiler');
+	}
+	return ((sf << 31) | (op << 30) | (s << 29) | 0x11000000 |
+			(sh << 22) | (imm12 << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64AddImm(I64 rd, I64 rn, I64 imm12, I64 sf=1, I64 sh=0)
+{
+	return A64AddSubImm(0, 0, rd, rn, imm12, sf, sh);
+}
+
+I64 A64AddsImm(I64 rd, I64 rn, I64 imm12, I64 sf=1, I64 sh=0)
+{
+	return A64AddSubImm(0, 1, rd, rn, imm12, sf, sh);
+}
+
+I64 A64SubImm(I64 rd, I64 rn, I64 imm12, I64 sf=1, I64 sh=0)
+{
+	return A64AddSubImm(1, 0, rd, rn, imm12, sf, sh);
+}
+
+I64 A64SubsImm(I64 rd, I64 rn, I64 imm12, I64 sf=1, I64 sh=0)
+{
+	return A64AddSubImm(1, 1, rd, rn, imm12, sf, sh);
+}
+
+I64 A64CmpImm(I64 rn, I64 imm12, I64 sf=1, I64 sh=0)
+{//SUBS XZR,Rn,#imm12.
+	return A64SubsImm(A64R_XZR, rn, imm12, sf, sh);
+}
+
+//--- Add/sub shifted register ----------------------------------------------
+
+I64 A64AddSubReg(I64 op, I64 s, I64 rd, I64 rn, I64 rm, I64 sf, I64 shift, I64 imm6)
+{//sf|op|S|01011|shift|0|Rm|imm6|Rn|Rd. shift: 0 LSL, 1 LSR, 2 ASR.
+	return ((sf << 31) | (op << 30) | (s << 29) | 0x0B000000 |
+			(shift << 22) | (rm << 16) | (imm6 << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64AddReg(I64 rd, I64 rn, I64 rm, I64 sf=1, I64 shift=0, I64 imm6=0)
+{
+	return A64AddSubReg(0, 0, rd, rn, rm, sf, shift, imm6);
+}
+
+I64 A64AddsReg(I64 rd, I64 rn, I64 rm, I64 sf=1, I64 shift=0, I64 imm6=0)
+{
+	return A64AddSubReg(0, 1, rd, rn, rm, sf, shift, imm6);
+}
+
+I64 A64SubReg(I64 rd, I64 rn, I64 rm, I64 sf=1, I64 shift=0, I64 imm6=0)
+{
+	return A64AddSubReg(1, 0, rd, rn, rm, sf, shift, imm6);
+}
+
+I64 A64SubsReg(I64 rd, I64 rn, I64 rm, I64 sf=1, I64 shift=0, I64 imm6=0)
+{
+	return A64AddSubReg(1, 1, rd, rn, rm, sf, shift, imm6);
+}
+
+I64 A64CmpReg(I64 rn, I64 rm, I64 sf=1)
+{//SUBS XZR,Rn,Rm.
+	return A64SubsReg(A64R_XZR, rn, rm, sf);
+}
+
+I64 A64Neg(I64 rd, I64 rm, I64 sf=1)
+{//SUB Rd,XZR,Rm.
+	return A64SubReg(rd, A64R_XZR, rm, sf);
+}
+
+//--- Logical shifted register ----------------------------------------------
+
+I64 A64LogicReg(I64 opc, I64 n, I64 rd, I64 rn, I64 rm, I64 sf, I64 shift, I64 imm6)
+{//sf|opc|01010|shift|N|Rm|imm6|Rn|Rd. N=1 inverts Rm.
+	return ((sf << 31) | (opc << 29) | 0x0A000000 | (shift << 22) |
+			(n << 21) | (rm << 16) | (imm6 << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64AndReg(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{
+	return A64LogicReg(0, 0, rd, rn, rm, sf, 0, 0);
+}
+
+I64 A64OrrReg(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{
+	return A64LogicReg(1, 0, rd, rn, rm, sf, 0, 0);
+}
+
+I64 A64EorReg(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{
+	return A64LogicReg(2, 0, rd, rn, rm, sf, 0, 0);
+}
+
+I64 A64AndsReg(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{
+	return A64LogicReg(3, 0, rd, rn, rm, sf, 0, 0);
+}
+
+I64 A64TstReg(I64 rn, I64 rm, I64 sf=1)
+{//ANDS XZR,Rn,Rm.
+	return A64LogicReg(3, 0, A64R_XZR, rn, rm, sf, 0, 0);
+}
+
+I64 A64MovReg(I64 rd, I64 rm, I64 sf=1)
+{//ORR Rd,XZR,Rm. Does not reach SP; use ADD Rd,Rn,#0 for that.
+	return A64OrrReg(rd, A64R_XZR, rm, sf);
+}
+
+I64 A64MovSp(I64 rd, I64 rn, I64 sf=1)
+{//ADD Rd,Rn,#0, the only move that names SP.
+	return A64AddImm(rd, rn, 0, sf, 0);
+}
+
+I64 A64Mvn(I64 rd, I64 rm, I64 sf=1)
+{//ORN Rd,XZR,Rm.
+	return A64LogicReg(1, 1, rd, A64R_XZR, rm, sf, 0, 0);
+}
+
+//--- Data processing, 2 and 3 source ---------------------------------------
+
+I64 A64Madd(I64 rd, I64 rn, I64 rm, I64 ra, I64 sf=1)
+{//sf|00|11011|000|Rm|0|Ra|Rn|Rd. Rd = Ra + Rn*Rm.
+	return ((sf << 31) | 0x1B000000 | (rm << 16) | (ra << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Msub(I64 rd, I64 rn, I64 rm, I64 ra, I64 sf=1)
+{//o0=1. Rd = Ra - Rn*Rm.
+	return ((sf << 31) | 0x1B008000 | (rm << 16) | (ra << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Mul(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{//MADD Rd,Rn,Rm,XZR.
+	return A64Madd(rd, rn, rm, A64R_XZR, sf);
+}
+
+I64 A64Sdiv(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{//sf|0|0|11010110|Rm|000011|Rn|Rd. Division by zero yields 0, no trap.
+	return ((sf << 31) | 0x1AC00C00 | (rm << 16) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Udiv(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{//opcode 000010.
+	return ((sf << 31) | 0x1AC00800 | (rm << 16) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+//--- Variable shift --------------------------------------------------------
+
+I64 A64ShiftReg(I64 op2, I64 rd, I64 rn, I64 rm, I64 sf)
+{//sf|0|0|11010110|Rm|0010|op2|Rn|Rd. Shift amount is Rm mod the width.
+	return ((sf << 31) | 0x1AC02000 | (rm << 16) | (op2 << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Lslv(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{
+	return A64ShiftReg(0, rd, rn, rm, sf);
+}
+
+I64 A64Lsrv(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{
+	return A64ShiftReg(1, rd, rn, rm, sf);
+}
+
+I64 A64Asrv(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{
+	return A64ShiftReg(2, rd, rn, rm, sf);
+}
+
+//--- Bitfield: immediate shifts and extends via UBFM/SBFM ------------------
+
+I64 A64Bfm(I64 opc, I64 rd, I64 rn, I64 immr, I64 imms, I64 sf)
+{//sf|opc|100110|N|immr|imms|Rn|Rd. N tracks sf. opc: 0 SBFM, 1 BFM, 2 UBFM.
+	return ((sf << 31) | (opc << 29) | 0x13000000 | (sf << 22) |
+			(immr << 16) | (imms << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Sbfm(I64 rd, I64 rn, I64 immr, I64 imms, I64 sf=1)
+{
+	return A64Bfm(0, rd, rn, immr, imms, sf);
+}
+
+I64 A64Ubfm(I64 rd, I64 rn, I64 immr, I64 imms, I64 sf=1)
+{
+	return A64Bfm(2, rd, rn, immr, imms, sf);
+}
+
+I64 A64LslImm(I64 rd, I64 rn, I64 sh, I64 sf=1)
+{//UBFM with immr = -sh mod width, imms = width-1-sh.
+	I64 w = 32;
+
+	if (sf)
+	{
+		w = 64;
+	}
+	if (sh < 0 || sh >= w)
+	{
+		throw('Compiler');
+	}
+	return A64Bfm(2, rd, rn, (w - sh) & (w - 1), w - 1 - sh, sf);
+}
+
+I64 A64LsrImm(I64 rd, I64 rn, I64 sh, I64 sf=1)
+{//UBFM with immr = sh, imms = width-1.
+	I64 w = 32;
+
+	if (sf)
+	{
+		w = 64;
+	}
+	if (sh < 0 || sh >= w)
+	{
+		throw('Compiler');
+	}
+	return A64Bfm(2, rd, rn, sh, w - 1, sf);
+}
+
+I64 A64AsrImm(I64 rd, I64 rn, I64 sh, I64 sf=1)
+{//SBFM with immr = sh, imms = width-1.
+	I64 w = 32;
+
+	if (sf)
+	{
+		w = 64;
+	}
+	if (sh < 0 || sh >= w)
+	{
+		throw('Compiler');
+	}
+	return A64Bfm(0, rd, rn, sh, w - 1, sf);
+}
+
+I64 A64Sxtb(I64 rd, I64 rn, I64 sf=1)
+{//SBFM Rd,Rn,#0,#7.
+	return A64Bfm(0, rd, rn, 0, 7, sf);
+}
+
+I64 A64Sxth(I64 rd, I64 rn, I64 sf=1)
+{//SBFM Rd,Rn,#0,#15.
+	return A64Bfm(0, rd, rn, 0, 15, sf);
+}
+
+I64 A64Sxtw(I64 rd, I64 rn)
+{//SBFM Xd,Xn,#0,#31.
+	return A64Bfm(0, rd, rn, 0, 31, 1);
+}
+
+I64 A64Uxtb(I64 rd, I64 rn)
+{//UBFM Wd,Wn,#0,#7. The W form zeroes the top 32 bits.
+	return A64Bfm(2, rd, rn, 0, 7, 0);
+}
+
+I64 A64Uxth(I64 rd, I64 rn)
+{//UBFM Wd,Wn,#0,#15.
+	return A64Bfm(2, rd, rn, 0, 15, 0);
+}
+
+I64 A64Uxtw(I64 rd, I64 rn)
+{//MOV Wd,Wn. The W form zeroes the top 32 bits.
+	return A64OrrReg(rd, A64R_XZR, rn, 0);
+}
+
+//--- Conditional select and set --------------------------------------------
+
+I64 A64Csel(I64 rd, I64 rn, I64 rm, I64 cond, I64 sf=1)
+{//sf|0|0|11010100|Rm|cond|00|Rn|Rd.
+	return ((sf << 31) | 0x1A800000 | (rm << 16) | (cond << 12) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Csinc(I64 rd, I64 rn, I64 rm, I64 cond, I64 sf=1)
+{//op2=01.
+	return ((sf << 31) | 0x1A800400 | (rm << 16) | (cond << 12) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Csinv(I64 rd, I64 rn, I64 rm, I64 cond, I64 sf=1)
+{//op=1, op2=00.
+	return ((sf << 31) | 0x5A800000 | (rm << 16) | (cond << 12) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Csneg(I64 rd, I64 rn, I64 rm, I64 cond, I64 sf=1)
+{//op=1, op2=01.
+	return ((sf << 31) | 0x5A800400 | (rm << 16) | (cond << 12) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Cset(I64 rd, I64 cond, I64 sf=1)
+{//CSINC Rd,XZR,XZR with the condition inverted; bit 0 of cond is the inverse.
+	return A64Csinc(rd, A64R_XZR, A64R_XZR, cond ^ 1, sf);
+}
+
+I64 A64Csetm(I64 rd, I64 cond, I64 sf=1)
+{//CSINV Rd,XZR,XZR,invert(cond). All ones when the condition holds.
+	return A64Csinv(rd, A64R_XZR, A64R_XZR, cond ^ 1, sf);
+}
+
+//--- Load/store, unsigned scaled offset ------------------------------------
+
+I64 A64LdstUimm(I64 sz, I64 opc, I64 rt, I64 rn, I64 off)
+{//size|111|V|01|opc|imm12|Rn|Rt. imm12 is off scaled by the access size.
+	I64 imm12;
+
+	if (off < 0 || off % sz)
+	{
+		throw('Compiler');
+	}
+	imm12 = off / sz;
+	if (imm12 > 0xFFF)
+	{
+		throw('Compiler');
+	}
+	return ((A64LsSize(sz) << 30) | 0x39000000 | (opc << 22) |
+			(imm12 << 10) | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Str(I64 rt, I64 rn, I64 off=0, I64 sz=8)
+{//opc=00.
+	return A64LdstUimm(sz, 0, rt, rn, off);
+}
+
+I64 A64Ldr(I64 rt, I64 rn, I64 off=0, I64 sz=8)
+{//opc=01, zero extending.
+	return A64LdstUimm(sz, 1, rt, rn, off);
+}
+
+I64 A64Ldrsw(I64 rt, I64 rn, I64 off=0)
+{//opc=10 at size=10, sign extends 32 to 64.
+	return A64LdstUimm(4, 2, rt, rn, off);
+}
+
+I64 A64Ldrs(I64 rt, I64 rn, I64 off=0, I64 sz=1)
+{//opc=10, sign extend to 64. Only sizes 1,2,4 have a signed form.
+	if (sz == 8)
+	{
+		throw('Compiler');
+	}
+	return A64LdstUimm(sz, 2, rt, rn, off);
+}
+
+//--- Load/store, register offset -------------------------------------------
+
+I64 A64LdstReg(I64 sz, I64 opc, I64 rt, I64 rn, I64 rm, I64 option, I64 shift)
+{//size|111|V|00|opc|1|Rm|option|S|10|Rn|Rt. S=1 scales Rm by the access size.
+	I64 s = 0;
+
+	if (shift)
+	{
+		s = 1;
+	}
+	return ((A64LsSize(sz) << 30) | 0x38200800 | (opc << 22) | (rm << 16) |
+			(option << 13) | (s << 12) | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64LdrReg(I64 rt, I64 rn, I64 rm, I64 sz=8, I64 option=A64X_LSL, I64 shift=0)
+{
+	return A64LdstReg(sz, 1, rt, rn, rm, option, shift);
+}
+
+I64 A64StrReg(I64 rt, I64 rn, I64 rm, I64 sz=8, I64 option=A64X_LSL, I64 shift=0)
+{
+	return A64LdstReg(sz, 0, rt, rn, rm, option, shift);
+}
+
+I64 A64LdrswReg(I64 rt, I64 rn, I64 rm, I64 option=A64X_LSL, I64 shift=0)
+{
+	return A64LdstReg(4, 2, rt, rn, rm, option, shift);
+}
+
+//--- Load/store, pre and post index ----------------------------------------
+
+I64 A64LdstIdx(I64 sz, I64 opc, I64 rt, I64 rn, I64 imm9, I64 post)
+{//size|111|V|00|opc|0|imm9|idx|Rn|Rt. idx=11 pre-index, 01 post-index.
+ //imm9 is a signed byte count, not scaled.
+	I64 idx = 3;
+
+	if (post)
+	{
+		idx = 1;
+	}
+	if (imm9 < -256 || imm9 > 255)
+	{
+		throw('Compiler');
+	}
+	return ((A64LsSize(sz) << 30) | 0x38000000 | (opc << 22) | ((imm9 & 0x1FF) << 12) |
+			(idx << 10) | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64LdrPre(I64 rt, I64 rn, I64 imm9, I64 sz=8)
+{
+	return A64LdstIdx(sz, 1, rt, rn, imm9, FALSE);
+}
+
+I64 A64LdrPost(I64 rt, I64 rn, I64 imm9, I64 sz=8)
+{
+	return A64LdstIdx(sz, 1, rt, rn, imm9, TRUE);
+}
+
+I64 A64StrPre(I64 rt, I64 rn, I64 imm9, I64 sz=8)
+{
+	return A64LdstIdx(sz, 0, rt, rn, imm9, FALSE);
+}
+
+I64 A64StrPost(I64 rt, I64 rn, I64 imm9, I64 sz=8)
+{
+	return A64LdstIdx(sz, 0, rt, rn, imm9, TRUE);
+}
+
+//--- Load/store pair, X registers only -------------------------------------
+
+I64 A64Ldstp(I64 l, I64 rt, I64 rt2, I64 rn, I64 off)
+{//opc|101|V|010|L|imm7|Rt2|Rn|Rt, opc=10 for X pairs, signed offset form.
+ //imm7 is off/8, so off is a multiple of 8 in -512..504.
+	if ((off & 7) || off < -512 || off > 504)
+	{
+		throw('Compiler');
+	}
+	return (0xA9000000 | (l << 22) | (((off / 8) & 0x7F) << 15) |
+			(rt2 << 10) | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Stp(I64 rt, I64 rt2, I64 rn, I64 off=0)
+{
+	return A64Ldstp(0, rt, rt2, rn, off);
+}
+
+I64 A64Ldp(I64 rt, I64 rt2, I64 rn, I64 off=0)
+{
+	return A64Ldstp(1, rt, rt2, rn, off);
+}
+
+I64 A64LdstpIdx(I64 l, I64 rt, I64 rt2, I64 rn, I64 off, I64 post)
+{//Pre-index base 0xA9800000, post-index 0xA8800000. The prologue pair is
+ //STP X29,X30,[SP,#-16]! / LDP X29,X30,[SP],#16.
+	I64 base = 0xA9800000;
+
+	if (post)
+	{
+		base = 0xA8800000;
+	}
+	if ((off & 7) || off < -512 || off > 504)
+	{
+		throw('Compiler');
+	}
+	return (base | (l << 22) | (((off / 8) & 0x7F) << 15) |
+			(rt2 << 10) | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64StpPre(I64 rt, I64 rt2, I64 rn, I64 off)
+{
+	return A64LdstpIdx(0, rt, rt2, rn, off, FALSE);
+}
+
+I64 A64LdpPost(I64 rt, I64 rt2, I64 rn, I64 off)
+{
+	return A64LdstpIdx(1, rt, rt2, rn, off, TRUE);
+}
+
+I64 A64StpPost(I64 rt, I64 rt2, I64 rn, I64 off)
+{
+	return A64LdstpIdx(0, rt, rt2, rn, off, TRUE);
+}
+
+I64 A64LdpPre(I64 rt, I64 rt2, I64 rn, I64 off)
+{
+	return A64LdstpIdx(1, rt, rt2, rn, off, FALSE);
+}
+
+//--- PC-relative literal load ----------------------------------------------
+
+I64 A64LdrLit(I64 rt, I64 off, I64 sf=1)
+{//opc|011|V|00|imm19|Rt, sf sits at bit 30. off is a byte displacement from
+ //the instruction, +-1MB. Absolute addresses reach the code through this load
+ //so the whole-byte IET_ relocations keep patching a plain 8-byte word.
+	return ((sf << 30) | 0x18000000 | (((off >> 2) & 0x7FFFF) << 5) | rt) & 0xFFFFFFFF;
+}
+
+//--- PC-relative address ---------------------------------------------------
+
+I64 A64Adr(I64 rd, I64 off)
+{//op|immlo|10000|immhi|Rd. Byte displacement from the instruction, +-1MB.
+	return (0x10000000 | ((off & 3) << 29) | (((off >> 2) & 0x7FFFF) << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Adrp(I64 rd, I64 page_off)
+{//op=1. page_off is a byte displacement between the 4KB pages, +-4GB.
+	I64 v = page_off >> 12;
+
+	return (0x90000000 | ((v & 3) << 29) | (((v >> 2) & 0x7FFFF) << 5) | rd) & 0xFFFFFFFF;
+}
+
+//--- Branches --------------------------------------------------------------
+
+I64 A64B(I64 off)
+{//000101|imm26. Byte displacement from the branch, +-128MB.
+	return (0x14000000 | ((off >> 2) & 0x3FFFFFF)) & 0xFFFFFFFF;
+}
+
+I64 A64Bl(I64 off)
+{//op=1, writes X30.
+	return (0x94000000 | ((off >> 2) & 0x3FFFFFF)) & 0xFFFFFFFF;
+}
+
+I64 A64BCond(I64 cond, I64 off)
+{//01010100|imm19|0|cond. Byte displacement, +-1MB.
+	return (0x54000000 | (((off >> 2) & 0x7FFFF) << 5) | cond) & 0xFFFFFFFF;
+}
+
+I64 A64Cbz(I64 rt, I64 off, I64 sf=1)
+{//sf|011010|op|imm19|Rt.
+	return ((sf << 31) | 0x34000000 | (((off >> 2) & 0x7FFFF) << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Cbnz(I64 rt, I64 off, I64 sf=1)
+{//op=1.
+	return ((sf << 31) | 0x35000000 | (((off >> 2) & 0x7FFFF) << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Tbz(I64 rt, I64 bit, I64 off)
+{//b5|011011|op|b40|imm14|Rt. Byte displacement, +-32KB.
+	return ((((bit >> 5) & 1) << 31) | 0x36000000 | ((bit & 0x1F) << 19) |
+			(((off >> 2) & 0x3FFF) << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Tbnz(I64 rt, I64 bit, I64 off)
+{//op=1.
+	return ((((bit >> 5) & 1) << 31) | 0x37000000 | ((bit & 0x1F) << 19) |
+			(((off >> 2) & 0x3FFF) << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Ret(I64 rn=A64R_LR)
+{//1101011|0010|11111|000000|Rn|00000. Cannot pop; a callee-pop epilogue is
+ //ADD SP,SP,#n then RET, and the ADD immediate caps at 4095.
+	return (0xD65F0000 | (rn << 5)) & 0xFFFFFFFF;
+}
+
+I64 A64Br(I64 rn)
+{//opc=0000.
+	return (0xD61F0000 | (rn << 5)) & 0xFFFFFFFF;
+}
+
+I64 A64Blr(I64 rn)
+{//opc=0001, writes X30. Cross-module calls are LDR X16,lit then BLR X16.
+	return (0xD63F0000 | (rn << 5)) & 0xFFFFFFFF;
+}
+
+//--- Exclusives ------------------------------------------------------------
+
+I64 A64Ldxr(I64 rt, I64 rn, I64 sz=8)
+{//size|001000|0|1|0|11111|0|11111|Rn|Rt.
+	return ((A64LsSize(sz) << 30) | 0x085F7C00 | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Stxr(I64 rs, I64 rt, I64 rn, I64 sz=8)
+{//Rs receives 0 on success.
+	return ((A64LsSize(sz) << 30) | 0x08007C00 | (rs << 16) | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Ldaxr(I64 rt, I64 rn, I64 sz=8)
+{//Acquire ordering.
+	return ((A64LsSize(sz) << 30) | 0x085FFC00 | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Stlxr(I64 rs, I64 rt, I64 rn, I64 sz=8)
+{//Release ordering.
+	return ((A64LsSize(sz) << 30) | 0x0800FC00 | (rs << 16) | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+//--- System register move --------------------------------------------------
+
+I64 A64SysReg(I64 o0, I64 op1, I64 crn, I64 crm, I64 op2)
+{//o0:op1:CRn:CRm:op2 packed into 16 bits. Encoded op0 is o0+2.
+	return (o0 << 14) | (op1 << 11) | (crn << 7) | (crm << 3) | op2;
+}
+
+I64 A64Mrs(I64 rt, I64 sysreg)
+{//1101010100|1|1|o0|op1|CRn|CRm|op2|Rt.
+	return (0xD5300000 | (sysreg << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Msr(I64 sysreg, I64 rt)
+{//L=0.
+	return (0xD5100000 | (sysreg << 5) | rt) & 0xFFFFFFFF;
+}
+
+//--- Hints and barriers ----------------------------------------------------
+
+I64 A64Nop()
+{
+	return 0xD503201F;
+}
+
+I64 A64Wfi()
+{
+	return 0xD503207F;
+}
+
+I64 A64Wfe()
+{
+	return 0xD503205F;
+}
+
+I64 A64Sev()
+{
+	return 0xD503209F;
+}
+
+I64 A64Brk(I64 imm16)
+{//11010100|001|imm16|00000.
+	return (0xD4200000 | ((imm16 & 0xFFFF) << 5)) & 0xFFFFFFFF;
+}
+
+I64 A64Barrier(I64 op, I64 crm)
+{//1101010100|0|00|011|0011|CRm|1|opc2|11111. crm=0xF is the full system domain.
+	return (0xD503309F | (op << 5) | (crm << 8)) & 0xFFFFFFFF;
+}
+
+I64 A64Dmb(I64 crm=0xF)
+{//opc2=101.
+	return A64Barrier(1, crm);
+}
+
+I64 A64Dsb(I64 crm=0xF)
+{//opc2=100.
+	return A64Barrier(0, crm);
+}
+
+I64 A64Isb()
+{
+	return 0xD5033FDF;
+}
+
+//--- DAIF immediate mask ---------------------------------------------------
+
+I64 A64MsrDaifSet(I64 imm4)
+{//MSR immediate, op1=011, CRm=imm4, op2=110. Replaces CLI.
+	return (0xD503401F | ((imm4 & 0xF) << 8) | (6 << 5)) & 0xFFFFFFFF;
+}
+
+I64 A64MsrDaifClr(I64 imm4)
+{//op2=111. Replaces STI.
+	return (0xD503401F | ((imm4 & 0xF) << 8) | (7 << 5)) & 0xFFFFFFFF;
+}
+
+//--- Byte reverse, count ---------------------------------------------------
+
+I64 A64Rev(I64 rd, I64 rn, I64 sf=1)
+{//sf|1|0|11010110|00000|0000|opc|Rn|Rd. opc tracks sf: 10 for X, 01 for W.
+	return ((sf << 31) | 0x5AC00800 | (sf << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Rev16(I64 rd, I64 rn, I64 sf=1)
+{//opc=01.
+	return ((sf << 31) | 0x5AC00400 | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Clz(I64 rd, I64 rn, I64 sf=1)
+{//opcode 000100.
+	return ((sf << 31) | 0x5AC01000 | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Rbit(I64 rd, I64 rn, I64 sf=1)
+{//opcode 000000.
+	return ((sf << 31) | 0x5AC00000 | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+//--- Logical immediate -----------------------------------------------------
+
+I64 A64Mask(I64 n)
+{//Low n bits set; n=64 gives all ones, since 1<<64 is not a shift x86 or A64 does.
+	if (n >= 64)
+	{
+		return -1;
+	}
+	return (1 << n) - 1;
+}
+
+Bool A64IsShiftedMask(I64 v)
+{//TRUE for one contiguous run of ones that does not wrap bit 63.
+	I64 m;
+
+	if (!v)
+	{
+		return FALSE;
+	}
+	m = (v - 1) | v;
+	if ((m + 1) & m)
+	{
+		return FALSE;
+	}
+	return TRUE;
+}
+
+I64 A64CountOnesFrom(I64 v, I64 start)
+{//Consecutive set bits from bit start upward. Bit-tested, so the sign of >> does not matter.
+	I64 i = start;
+
+	while (i < 64 && ((v >> i) & 1))
+	{
+		i++;
+	}
+	return i - start;
+}
+
+I64 A64CountTrailingZeros(I64 v)
+{//Index of the lowest set bit, 64 for zero. Bsf is avoided so the encoder
+ //needs no intermediate code the A64 backend has not emitted yet.
+	I64 i = 0;
+
+	while (i < 64 && !((v >> i) & 1))
+	{
+		i++;
+	}
+	return i;
+}
+
+I64 A64CountLeadingOnes(I64 v)
+{//Consecutive set bits from bit 63 down.
+	I64 i = 0;
+
+	while (i < 64 && ((v >> (63 - i)) & 1))
+	{
+		i++;
+	}
+	return i;
+}
+
+Bool A64LogicalImm(I64 val, I64 sf, I64 *n_out, I64 *immr_out, I64 *imms_out)
+{/*N:immr:imms for a bitmask immediate: a run of ones rotated within an
+element of 2,4,8,16,32 or 64 bits, replicated across the register.
+Forward search after ARM processLogicalImmediate, not the table inversion
+aarch64.py builds; the two name the same triple for every encodable value
+(all 5334 64-bit and 1302 32-bit ones) and reject the same rest.
+imms carries the element size: 0SSSSS is 32, 10SSSS 16, 110SSS 8, 1110SS 4,
+11110S 2, and N=1 with imms=SSSSSS is 64.*/
+	I64  width, imm, size, m, i, ones, lead, nimms;
+	Bool sized = FALSE;
+
+	width = 32;
+	if (sf)
+	{
+		width = 64;
+	}
+	imm = val & A64Mask(width);
+	if (!imm || imm == A64Mask(width))
+	{
+		return FALSE;
+	}
+	size = width;
+	while (!sized)
+	{
+		size >>= 1;
+		m = A64Mask(size);
+		if ((imm & m) != ((imm >> size) & m))
+		{
+			size <<= 1;
+			sized = TRUE;
+		}
+		else if (size <= 2)
+		{
+			sized = TRUE;
+		}
+	}
+	m = A64Mask(size);
+	imm &= m;
+	if (A64IsShiftedMask(imm))
+	{
+		i = A64CountTrailingZeros(imm);
+		ones = A64CountOnesFrom(imm, i);
+	}
+	else
+	{
+		imm |= ~m;
+		if (!A64IsShiftedMask(~imm))
+		{
+			return FALSE;
+		}
+		lead = A64CountLeadingOnes(imm);
+		i = 64 - lead;
+		ones = A64CountOnesFrom(imm, 0);
+		ones = lead + ones - (64 - size);
+	}
+	nimms = ((~(size - 1)) << 1) | (ones - 1);
+	*n_out = ((nimms >> 6) & 1) ^ 1;
+	*immr_out = (size - i) & (size - 1);
+	*imms_out = nimms & 0x3F;
+	return TRUE;
+}
+
+I64 A64LogicImm(I64 opc, I64 rd, I64 rn, I64 val, I64 sf)
+{//sf|opc|100100|N|immr|imms|Rn|Rd.
+	I64 n, immr, imms;
+
+	if (!A64LogicalImm(val, sf, &n, &immr, &imms))
+	{
+		throw('Compiler');
+	}
+	return ((sf << 31) | (opc << 29) | 0x12000000 | (n << 22) |
+			(immr << 16) | (imms << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64AndImm(I64 rd, I64 rn, I64 val, I64 sf=1)
+{
+	return A64LogicImm(0, rd, rn, val, sf);
+}
+
+I64 A64OrrImm(I64 rd, I64 rn, I64 val, I64 sf=1)
+{
+	return A64LogicImm(1, rd, rn, val, sf);
+}
+
+I64 A64EorImm(I64 rd, I64 rn, I64 val, I64 sf=1)
+{
+	return A64LogicImm(2, rd, rn, val, sf);
+}
+
+I64 A64AndsImm(I64 rd, I64 rn, I64 val, I64 sf=1)
+{
+	return A64LogicImm(3, rd, rn, val, sf);
+}
+
+I64 A64TstImm(I64 rn, I64 val, I64 sf=1)
+{//ANDS XZR,Rn,#imm.
+	return A64LogicImm(3, A64R_XZR, rn, val, sf);
+}
+
+//--- Cache and TLB maintenance ---------------------------------------------
+
+I64 A64Sys(I64 op1, I64 crn, I64 crm, I64 op2, I64 rt=A64R_XZR)
+{//1101010100|0|01|op1|CRn|CRm|op2|Rt.
+	return (0xD5080000 | (op1 << 16) | (crn << 12) | (crm << 8) |
+			(op2 << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64DcCvau(I64 rt)
+{//Clean data cache to point of unification. The JIT needs DC CVAU then DSB
+ //then IC IVAU then DSB then ISB around emitted code; A64 icaches are not
+ //coherent with the data side.
+	return A64Sys(3, 7, 11, 1, rt);
+}
+
+I64 A64DcCivac(I64 rt)
+{//Clean and invalidate to point of coherency.
+	return A64Sys(3, 7, 14, 1, rt);
+}
+
+I64 A64DcIvac(I64 rt)
+{//Invalidate to point of coherency. EL1 only.
+	return A64Sys(0, 7, 6, 1, rt);
+}
+
+I64 A64IcIvau(I64 rt)
+{//Invalidate instruction cache by VA to point of unification.
+	return A64Sys(3, 7, 5, 1, rt);
+}
+
+I64 A64IcIallu()
+{//Invalidate all instruction caches to point of unification.
+	return A64Sys(0, 7, 5, 0, A64R_XZR);
+}
+
+I64 A64TlbiVmalle1()
+{
+	return A64Sys(0, 8, 7, 0, A64R_XZR);
+}
+
+I64 A64TlbiVmalle1is()
+{//Inner shareable.
+	return A64Sys(0, 8, 3, 0, A64R_XZR);
+}
+
+I64 A64TlbiVaae1is(I64 rt)
+{//By VA, all ASIDs, inner shareable. Rt holds VA>>12.
+	return A64Sys(0, 8, 3, 3, rt);
+}
+
+//--- Scalar floating point -------------------------------------------------
+
+I64 A64FpDs(I64 base, I64 rd, I64 rn, I64 rm, I64 ftype)
+{//base|ftype|1|Rm|opcode|10|Rn|Rd. ftype: 0 single, 1 double.
+	return (base | (ftype << 22) | (rm << 16) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Fadd(I64 rd, I64 rn, I64 rm, I64 ftype=1)
+{
+	return A64FpDs(0x1E202800, rd, rn, rm, ftype);
+}
+
+I64 A64Fsub(I64 rd, I64 rn, I64 rm, I64 ftype=1)
+{
+	return A64FpDs(0x1E203800, rd, rn, rm, ftype);
+}
+
+I64 A64Fmul(I64 rd, I64 rn, I64 rm, I64 ftype=1)
+{
+	return A64FpDs(0x1E200800, rd, rn, rm, ftype);
+}
+
+I64 A64Fdiv(I64 rd, I64 rn, I64 rm, I64 ftype=1)
+{
+	return A64FpDs(0x1E201800, rd, rn, rm, ftype);
+}
+
+I64 A64Fcmp(I64 rn, I64 rm, I64 ftype=1)
+{//Sets NZCV; unordered gives C and V set.
+	return (0x1E202000 | (ftype << 22) | (rm << 16) | (rn << 5)) & 0xFFFFFFFF;
+}
+
+I64 A64Fneg(I64 rd, I64 rn, I64 ftype=1)
+{
+	return (0x1E214000 | (ftype << 22) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64Fsqrt(I64 rd, I64 rn, I64 ftype=1)
+{
+	return (0x1E21C000 | (ftype << 22) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64FmovReg(I64 rd, I64 rn, I64 ftype=1)
+{
+	return (0x1E204000 | (ftype << 22) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64FmovToGpr(I64 rd, I64 vn)
+{//FMOV Xd,Dn. Bit pattern move, no conversion.
+	return (0x9E660000 | (vn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64FmovFromGpr(I64 vd, I64 rn)
+{//FMOV Dd,Xn.
+	return (0x9E670000 | (rn << 5) | vd) & 0xFFFFFFFF;
+}
+
+I64 A64Scvtf(I64 vd, I64 rn, I64 ftype=1, I64 sf=1)
+{//Signed integer to float, round to nearest even.
+	return ((sf << 31) | 0x1E220000 | (ftype << 22) | (rn << 5) | vd) & 0xFFFFFFFF;
+}
+
+I64 A64Fcvtzs(I64 rd, I64 vn, I64 ftype=1, I64 sf=1)
+{//Float to signed integer, round toward zero, matching x86 CVTTSD2SI.
+	return ((sf << 31) | 0x1E380000 | (ftype << 22) | (vn << 5) | rd) & 0xFFFFFFFF;
+}
+
+I64 A64LdrFp(I64 vt, I64 rn, I64 off=0, I64 sz=8)
+{//size|111|V=1|01|opc|imm12|Rn|Rt, offset scaled by the access size.
+	return ((A64LsSize(sz) << 30) | 0x3D400000 | ((off / sz) << 10) | (rn << 5) | vt) & 0xFFFFFFFF;
+}
+
+I64 A64StrFp(I64 vt, I64 rn, I64 off=0, I64 sz=8)
+{
+	return ((A64LsSize(sz) << 30) | 0x3D000000 | ((off / sz) << 10) | (rn << 5) | vt) & 0xFFFFFFFF;
+}
