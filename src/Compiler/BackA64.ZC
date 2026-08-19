@@ -202,6 +202,10 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	CIntermediateCode	*tmpi, *tmpi_next;
 	CCodeMisc			*lb;
 	I64					 rip = 0, count, a, b, argbytes;
+	//ZealC locals are function-scoped, so everything the opcode arms use has to
+	//be declared here rather than inside a case.
+	I64					 cond, bt_base, bt_gpr_base, bt_idx, bt_ptr, bt_res_used;
+	I64					 sw_p1, sw_p2, sw_sz;
 
 	no_warn reg_offsets;
 	if (_debug)
@@ -369,6 +373,672 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 					if (a != REG_RAX)
 						ICA64Word(tmpi, A64MovReg(REG_RAX, a));
 				}
+				break;
+
+			case IC_SHL:
+				//ICShift moves the count into RCX before the value, so arg2 is
+				//materialised first: an MDf_STACK operand is the top of the
+				//operand stack. LSLV masks Rm mod 64 as SHL masks CL.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64Lslv(A64R_T0, a, b));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+			case IC_SHR:
+				//ICShift takes the SAR template unless the class is unsigned or
+				//ICF_USE_UNSIGNED is set.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				if ((tmpi->ic_class->raw_type & RTF_UNSIGNED) ||
+					(tmpi->ic_flags & ICF_USE_UNSIGNED))
+				{
+					ICA64Word(tmpi, A64Lsrv(A64R_T0, a, b));
+				}
+				else
+				{
+					ICA64Word(tmpi, A64Asrv(A64R_T0, a, b));
+				}
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+			case IC_SHL_CONST:
+				//OptPass012 folds chained SHL_CONST by adding the counts, so
+				//ic_data can exceed 63. x86 masks the imm8 to 6 bits in
+				//hardware; A64LslImm throws above 63.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64LslImm(A64R_T0, a, (tmpi->ic_data & 63)));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+			case IC_SHR_CONST:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				if ((tmpi->ic_class->raw_type & RTF_UNSIGNED) ||
+					(tmpi->ic_flags & ICF_USE_UNSIGNED))
+				{
+					ICA64Word(tmpi, A64LsrImm(A64R_T0, a, (tmpi->ic_data & 63)));
+				}
+				else
+				{
+					ICA64Word(tmpi, A64AsrImm(A64R_T0, a, (tmpi->ic_data & 63)));
+				}
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+			case IC_DIV:
+				//ICDiv: RCX = arg2, RAX = arg1, DIV/IDIV RCX, quotient to res.
+				//Signedness comes from ic_class alone.
+				//SDIV/UDIV return 0 on a zero divisor and I64_MIN on
+				//I64_MIN / -1; x86 raises #DE for both.
+				if (tmpi->ic_flags & ICF_USE_INT)
+				{
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					if (tmpi->ic_class->raw_type & RTF_UNSIGNED)
+					{
+						ICA64Word(tmpi, A64Udiv(A64R_T0, a, b));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64Sdiv(A64R_T0, a, b));
+					}
+					A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				}
+				else
+				{
+					//F64 divide, ICFDiv on x86. No float lowering here.
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				break;
+			case IC_MOD:
+				//ICMod is ICDiv taking RDX instead of RAX. A64 has no remainder
+				//instruction: divide, then MSUB Rd,Rquot,Rdiv,Rnum.
+				if (tmpi->ic_flags & ICF_USE_INT)
+				{
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					if (tmpi->ic_class->raw_type & RTF_UNSIGNED)
+					{
+						ICA64Word(tmpi, A64Udiv(A64R_T2, a, b));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64Sdiv(A64R_T2, a, b));
+					}
+					ICA64Word(tmpi, A64Msub(A64R_T0, A64R_T2, b, a));
+					A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				}
+				else
+				{
+					//F64 modulo, ICFMod expands FPREM. No float lowering here.
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				break;
+			case IC_MOD_U64:
+				//ModU64(U64 *q, U64 d). arg2 is q and arg1 is d: internal function
+				//argument code is appended right to left, so the leftmost parameter
+				//lands in arg2. *q takes the quotient, the remainder is the value.
+				//res_count is 0, so the value stays in x0 for the following
+				//IC_CALL_END. Four values are live across the MSUB against three
+				//scratches, so q spills; 16 keeps SP aligned for SCTLR_EL1.SA.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64StrPre(b, REGA64_SP, -16));
+				ICA64Word(tmpi, A64Ldr(A64R_T2, b, 0, 8));
+				ICA64Word(tmpi, A64Udiv(A64R_T1, A64R_T2, a));
+				ICA64Word(tmpi, A64Msub(A64R_T2, A64R_T1, a, A64R_T2));
+				ICA64Word(tmpi, A64LdrPost(A64R_T0, REGA64_SP, 16));
+				ICA64Word(tmpi, A64Str(A64R_T1, A64R_T0, 0, 8));
+				ICA64Word(tmpi, A64MovReg(A64Reg(REG_RAX), A64R_T2));
+				break;
+			case IC_ABS_I64:
+				//res_count is 0: the value stays in x0 for the following
+				//IC_CALL_END, as TEST/JNS/NEG on RAX leaves it.
+				//AbsI64(I64_MIN) is I64_MIN on both targets.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpImm(a, 0));
+				ICA64Word(tmpi, A64Csneg(A64Reg(REG_RAX), a, a, A64C_GE));
+				break;
+			case IC_SIGN_I64:
+				//CMP_TEMPLATE_SIGN_I64 (Templates.ZC @@60) yields -1, 0 or 1 in
+				//RAX. CSET gives the >0 case, CSINV supplies -1 below zero.
+				//Neither CSET nor CSINV disturbs the flags CMP set.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpImm(a, 0));
+				ICA64Word(tmpi, A64Cset(A64R_T1, A64C_GT));
+				ICA64Word(tmpi, A64Csinv(A64Reg(REG_RAX), A64R_T1, REGA64_XZR, A64C_GE));
+				break;
+			case IC_MIN_I64:
+				//ICMinMax is CMP then CMOVcc. All four conditions are symmetric in
+				//their operands, so only the pop order matters: arg2 is the top of
+				//the operand stack and is materialised first.
+				//0x4F is CMOVG: signed min.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				ICA64Word(tmpi, A64Csel(A64Reg(REG_RAX), a, b, A64C_LE));
+				break;
+			case IC_MAX_I64:
+				//0x4C is CMOVL: signed max.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				ICA64Word(tmpi, A64Csel(A64Reg(REG_RAX), a, b, A64C_GE));
+				break;
+			case IC_MIN_U64:
+				//0x47 is CMOVA: unsigned min.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				ICA64Word(tmpi, A64Csel(A64Reg(REG_RAX), a, b, A64C_LS));
+				break;
+			case IC_MAX_U64:
+				//0x42 is CMOVB: unsigned max.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				ICA64Word(tmpi, A64Csel(A64Reg(REG_RAX), a, b, A64C_HS));
+				break;
+			case IC_SQR_I64:
+			case IC_SQR_U64:
+				//ICSqr passes SLASH_OP_IMUL or SLASH_OP_MUL, which differ only in
+				//the RDX half; nothing reads it. res_count is 0, value in x0.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64Mul(A64Reg(REG_RAX), a, a));
+				break;
+
+			case IC_EQU_EQU:
+			case IC_NOT_EQU:
+			case IC_LESS:
+			case IC_GREATER_EQU:
+			case IC_GREATER:
+			case IC_LESS_EQU:
+				//ICComp and ICFCmp. x86 zeroes RAX, compares arg1 against arg2
+				//and jumps over an INC on the inverse condition, so cond is the
+				//condition that yields 1.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				if (tmpi->ic_flags & ICF_POP_CMP)
+				{//arg1 is the operand the previous link of 50<i<j<=100 pushed.
+					ICA64Word(tmpi, A64Ldr(A64R_T0, REGA64_SP, 0, 8));
+					ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, 16));
+					a = A64R_T0;
+				}
+				else
+				{
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				}
+				if (!(tmpi->ic_flags & ICF_USE_INT) &&
+					(tmpi->ic_code != IC_EQU_EQU) && (tmpi->ic_code != IC_NOT_EQU))
+				{//F64. OptPass789A has no float arm for == and !=, so those stay
+				 //a 64-bit bit pattern compare. FCMP sets C and V when unordered
+				 //and x87 FCOMIP sets CF, ZF and PF, so LT and HI rather than MI
+				 //and GT give the x86 answer for a NaN operand.
+					cond = A64C_LT;
+					if (tmpi->ic_code == IC_GREATER_EQU)
+					{
+						cond = A64C_GE;
+					}
+					else if (tmpi->ic_code == IC_GREATER)
+					{
+						cond = A64C_HI;
+					}
+					else if (tmpi->ic_code == IC_LESS_EQU)
+					{
+						cond = A64C_LS;
+					}
+					//v16 and v17 are scratch, outside VREGGA64_FLT_STACK.
+					ICA64Word(tmpi, A64FmovFromGpr(16, a));
+					ICA64Word(tmpi, A64FmovFromGpr(17, b));
+					ICA64Word(tmpi, A64Fcmp(16, 17));
+				}
+				else
+				{
+					cond = A64C_EQ;
+					if (tmpi->ic_code == IC_NOT_EQU)
+					{
+						cond = A64C_NE;
+					}
+					else if ((tmpi->ic_class->raw_type & RTF_UNSIGNED) ||
+							 (tmpi->ic_flags & ICF_USE_UNSIGNED))
+					{
+						if (tmpi->ic_code == IC_LESS)
+						{
+							cond = A64C_LO;
+						}
+						else if (tmpi->ic_code == IC_GREATER_EQU)
+						{
+							cond = A64C_HS;
+						}
+						else if (tmpi->ic_code == IC_GREATER)
+						{
+							cond = A64C_HI;
+						}
+						else if (tmpi->ic_code == IC_LESS_EQU)
+						{
+							cond = A64C_LS;
+						}
+					}
+					else
+					{
+						if (tmpi->ic_code == IC_LESS)
+						{
+							cond = A64C_LT;
+						}
+						else if (tmpi->ic_code == IC_GREATER_EQU)
+						{
+							cond = A64C_GE;
+						}
+						else if (tmpi->ic_code == IC_GREATER)
+						{
+							cond = A64C_GT;
+						}
+						else if (tmpi->ic_code == IC_LESS_EQU)
+						{
+							cond = A64C_LE;
+						}
+					}
+					ICA64Word(tmpi, A64CmpReg(a, b));
+				}
+				ICA64Word(tmpi, A64Cset(A64R_T0, cond));
+				if (tmpi->ic_flags & ICF_PUSH_CMP)
+				{//arg2 becomes the next link's arg1. Staged in T1 because the res
+				 //store can name arg2's register.
+					if (b != A64R_T1)
+					{
+						ICA64Word(tmpi, A64MovReg(A64R_T1, b));
+					}
+				}
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				if (tmpi->ic_flags & ICF_PUSH_CMP)
+				{//After the res store, so a stack res sits under the operand as in
+				 //ICMov's MDf_STACK case. 16 not 8 keeps SP aligned, matching
+				 //A64ArgToReg's MDf_STACK.
+					ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 16));
+					ICA64Word(tmpi, A64Str(A64R_T1, REGA64_SP, 0, 8));
+				}
+				break;
+			case IC_PUSH_CMP:
+				//The compare carrying ICF_PUSH_CMP already pushed the operand.
+				//OptPass789A emits nothing here beyond an in place I64 to F64
+				//conversion of that stack slot, FILD U64 [RSP] / FSTP U64 [RSP].
+				if (tmpi->res.type.mode && (tmpi->ic_flags & ICF_RES_TO_F64))
+				{
+					ICA64Word(tmpi, A64Ldr(A64R_T0, REGA64_SP, 0, 8));
+					ICA64Word(tmpi, A64Scvtf(16, A64R_T0));
+					ICA64Word(tmpi, A64FmovToGpr(A64R_T0, 16));
+					ICA64Word(tmpi, A64Str(A64R_T0, REGA64_SP, 0, 8));
+				}
+				break;
+			case IC_AND_AND:
+			case IC_OR_OR:
+			case IC_XOR_XOR:
+				//ICAndAnd, ICOrOr, ICXorXor. Each operand is reduced to 0 or 1
+				//and the result is 0 or 1, so || is not a bitwise OR of the raw
+				//values and ^^ is not a bitwise XOR of them.
+				//arg2 is materialised first to match the x86 pop order when both
+				//operands are MDF_STACK.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				if (tmpi->ic_code == IC_OR_OR)
+				{//x86 sets ZF from OR RCX,r2 and returns ZF==0.
+					ICA64Word(tmpi, A64OrrReg(A64R_T0, a, b));
+					ICA64Word(tmpi, A64CmpImm(A64R_T0, 0));
+					ICA64Word(tmpi, A64Cset(A64R_T0, A64C_NE));
+				}
+				else
+				{
+					ICA64Word(tmpi, A64CmpImm(a, 0));
+					ICA64Word(tmpi, A64Cset(A64R_T0, A64C_NE));
+					ICA64Word(tmpi, A64CmpImm(b, 0));
+					ICA64Word(tmpi, A64Cset(A64R_T1, A64C_NE));
+					if (tmpi->ic_code == IC_AND_AND)
+					{
+						ICA64Word(tmpi, A64AndReg(A64R_T0, A64R_T0, A64R_T1));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64EorReg(A64R_T0, A64R_T0, A64R_T1));
+					}
+				}
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+			case IC_NOT:
+				//ICNot. res = arg1 == 0, TEST then SETE then MOVZX on x86.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpImm(a, 0));
+				ICA64Word(tmpi, A64Cset(A64R_T0, A64C_EQ));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+			case IC_TO_BOOL:
+				//ICToBool. Result in RAX; intermediate_code_table gives TO_BOOL
+				//res_count 0, so the enclosing IC_CALL_END moves it.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpImm(a, 0));
+				ICA64Word(tmpi, A64Cset(A64Reg(REG_RAX), A64C_NE));
+				break;
+			case IC_TOUPPER:
+				//ICToUpper. RAX = arg1, less 32 when 'a' <= arg1 <= 'z'. x86 uses
+				//two signed compares and two branches; the unsigned range test is
+				//exact over all 64 bits and needs no branch. No res.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				b = A64Reg(REG_RAX);
+				if (a != b)
+				{
+					ICA64Word(tmpi, A64MovReg(b, a));
+				}
+				ICA64Word(tmpi, A64SubImm(A64R_T1, b, 'a'));
+				ICA64Word(tmpi, A64CmpImm(A64R_T1, 'z' - 'a'));
+				ICA64Word(tmpi, A64SubImm(A64R_T2, b, 'a' - 'A'));
+				ICA64Word(tmpi, A64Csel(b, A64R_T2, b, A64C_LS));
+				break;
+			case IC_TO_I64:
+				//ICToI64 -> ICFConvert to_int. F64 bit pattern in a GPR to I64,
+				//truncating toward zero as FISTTP does. Result in RAX, no res.
+				//v16 is scratch, outside VREGGA64_FLT_STACK.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64FmovFromGpr(16, a));
+				ICA64Word(tmpi, A64Fcvtzs(A64Reg(REG_RAX), 16));
+				break;
+			case IC_TO_F64:
+				//ICToF64 -> ICFConvert to_f64. I64 to F64 bit pattern, FILD then
+				//FSTP on x86. Result in RAX, no res.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64Scvtf(16, a));
+				ICA64Word(tmpi, A64FmovToGpr(A64Reg(REG_RAX), 16));
+				break;
+			case IC_POSTFIX_TYPECAST:
+				//ICMov res <- arg1. ICMov sign or zero extends a memory source by
+				//its raw_type and forces a register source to RT_I64, so only the
+				//DISP/SIB/RIP modes extend here. A64ArgToReg carries no type.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				if (tmpi->arg1.type & MDG_DISP_SIB_RIP)
+				{
+					b = tmpi->arg1.type.raw_type;
+					if (b == RT_I8)
+					{
+						ICA64Word(tmpi, A64Sxtb(A64R_T0, a));
+						a = A64R_T0;
+					}
+					else if (b == RT_U8)
+					{
+						ICA64Word(tmpi, A64Uxtb(A64R_T0, a));
+						a = A64R_T0;
+					}
+					else if (b == RT_I16)
+					{
+						ICA64Word(tmpi, A64Sxth(A64R_T0, a));
+						a = A64R_T0;
+					}
+					else if (b == RT_U16)
+					{
+						ICA64Word(tmpi, A64Uxth(A64R_T0, a));
+						a = A64R_T0;
+					}
+					else if (b == RT_I32)
+					{
+						ICA64Word(tmpi, A64Sxtw(A64R_T0, a));
+						a = A64R_T0;
+					}
+					else if (b == RT_U32)
+					{
+						ICA64Word(tmpi, A64Uxtw(A64R_T0, a));
+						a = A64R_T0;
+					}
+				}
+				A64RegToArg(cc, tmpi, &tmpi->res, a);
+				break;
+
+			case IC_BT:
+			case IC_BTS:
+			case IC_BTR:
+			case IC_BTC:
+			case IC_LBTS:
+			case IC_LBTR:
+			case IC_LBTC:
+				//arg1 is the bit offset, arg2 the bit base: a pointer, or the
+				//field itself under ICF_BY_VAL. A memory bit base selects bit
+				//(off & 7) of byte base + (off >> 3), off signed. A register bit
+				//base masks off modulo 64. x86 takes its masked imm8 form for
+				//any disp < 64 including negatives; this path never masks, so a
+				//negative constant offset addresses the byte below the base
+				//where x86 wraps to bit 63 of the base byte.
+				bt_res_used = TRUE;
+				if (tmpi->next->ic_flags & ICF_RES_NOT_USED)
+				{
+					bt_res_used = FALSE;
+				}
+				bt_gpr_base = FALSE;
+				bt_base = A64R_T0;
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					switch (Bsr(tmpi->arg2.type))
+					{
+						case MDf_REG:
+							bt_gpr_base = TRUE;
+							bt_base = A64Reg(tmpi->arg2.reg & 0xFF);
+							break;
+
+						case MDf_DISP:
+							bt_ptr = A64Reg(tmpi->arg2.reg & 0xFF);
+							if (0 <= tmpi->arg2.disp <= 0xFFF)
+							{
+								ICA64Word(tmpi, A64AddImm(A64R_T0, bt_ptr, tmpi->arg2.disp));
+							}
+							else
+							{//ADD shifted-register reads 31 as XZR, so the base
+							//goes through ADD Rd,Rn,#0 to keep SP.
+								A64EmitImm64(tmpi, A64R_T2, tmpi->arg2.disp);
+								ICA64Word(tmpi, A64MovSp(A64R_T0, bt_ptr));
+								ICA64Word(tmpi, A64AddReg(A64R_T0, A64R_T0, A64R_T2));
+							}
+							break;
+
+						case MDf_RIP_DISP32:
+							//disp is the absolute address of the field.
+							A64EmitImm64(tmpi, A64R_T0, tmpi->arg2.disp);
+							break;
+
+						default:
+							//MDF_SIB, MDF_IMM and MDF_STACK bit bases. x86 loads
+							//these into a register and bit-tests the register,
+							//which drops the memory bit base. Not reproduced.
+							ICA64Word(tmpi, A64_BRK_BASE | (((0xE200 | tmpi->arg2.type) & 0xFFFF) << 5));
+							break;
+					}
+				}
+				else
+				{
+					bt_base = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T0);
+				}
+				bt_idx = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+				if (bt_gpr_base)
+				{//LSLV masks the shift amount modulo 64.
+					ICA64Word(tmpi, A64Movz(A64R_T2, 1));
+					ICA64Word(tmpi, A64Lslv(A64R_T1, A64R_T2, bt_idx));
+				}
+				else
+				{//ASR rounds toward -inf, so a negative offset addresses the
+				//byte before the base, as on x86.
+					ICA64Word(tmpi, A64AsrImm(A64R_T2, bt_idx, 3));
+					ICA64Word(tmpi, A64AddReg(A64R_T0, bt_base, A64R_T2));
+					ICA64Word(tmpi, A64AndImm(A64R_T2, bt_idx, 7));
+					ICA64Word(tmpi, A64Movz(A64R_T1, 1));
+					ICA64Word(tmpi, A64Lslv(A64R_T1, A64R_T1, A64R_T2));
+				}
+				if (bt_gpr_base)
+				{
+					ICA64Word(tmpi, A64TstReg(bt_base, A64R_T1));
+					if (tmpi->ic_code == IC_BTS || tmpi->ic_code == IC_LBTS)
+					{
+						ICA64Word(tmpi, A64OrrReg(bt_base, bt_base, A64R_T1));
+					}
+					else if (tmpi->ic_code == IC_BTR || tmpi->ic_code == IC_LBTR)
+					{//BIC: AND with the inverted Rm.
+						ICA64Word(tmpi, A64LogicReg(0, 1, bt_base, bt_base, A64R_T1, 1, 0, 0));
+					}
+					else if (tmpi->ic_code == IC_BTC || tmpi->ic_code == IC_LBTC)
+					{
+						ICA64Word(tmpi, A64EorReg(bt_base, bt_base, A64R_T1));
+					}
+				}
+				else if (tmpi->ic_code == IC_BT)
+				{
+					ICA64Word(tmpi, A64Ldr(A64R_T2, A64R_T0, 0, 1));
+					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
+				}
+				else if (tmpi->ic_flags & ICF_LOCK)
+				{//LDAXRB/STLXRB retry loop. Byte granularity imposes no
+				//alignment requirement, unlike the 64-bit exclusives. x13
+				//carries the store status and sits outside the A64Reg image.
+				//The CBNZ displacement of -16 is four words back to the LDAXRB.
+					ICA64Word(tmpi, A64Ldaxr(A64R_T2, A64R_T0, 1));
+					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
+					if (tmpi->ic_code == IC_LBTS || tmpi->ic_code == IC_BTS)
+					{
+						ICA64Word(tmpi, A64OrrReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					else if (tmpi->ic_code == IC_LBTR || tmpi->ic_code == IC_BTR)
+					{
+						ICA64Word(tmpi, A64LogicReg(0, 1, A64R_T2, A64R_T2, A64R_T1, 1, 0, 0));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64EorReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					ICA64Word(tmpi, A64Stlxr(REGA64_X13, A64R_T2, A64R_T0, 1));
+					ICA64Word(tmpi, A64Cbnz(REGA64_X13, -16, 0));
+					//x86 LOCK is a full fence; acquire plus release is not.
+					ICA64Word(tmpi, A64Dmb());
+				}
+				else
+				{
+					ICA64Word(tmpi, A64Ldr(A64R_T2, A64R_T0, 0, 1));
+					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
+					if (tmpi->ic_code == IC_BTS)
+					{
+						ICA64Word(tmpi, A64OrrReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					else if (tmpi->ic_code == IC_BTR)
+					{
+						ICA64Word(tmpi, A64LogicReg(0, 1, A64R_T2, A64R_T2, A64R_T1, 1, 0, 0));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64EorReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					ICA64Word(tmpi, A64Str(A64R_T2, A64R_T0, 0, 1));
+				}
+				if (bt_res_used)
+				{//CF after BT is the old bit, so SETC becomes CSET NE off the
+				//TST. Nothing between the TST and here writes NZCV.
+					ICA64Word(tmpi, A64Cset(REG_RAX, A64C_NE));
+					if (tmpi->res.type.mode)
+					{
+						A64RegToArg(cc, tmpi, &tmpi->res, REG_RAX);
+					}
+				}
+				break;
+			case IC_BSF:
+				//x86 is BSF then JNE over a NOT, so a zero source yields -1, not
+				//the 64 that RBIT+CLZ gives. CSINV restores it. Result is left
+				//in RAX; the x86 arm writes no res either.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpImm(a, 0));
+				ICA64Word(tmpi, A64Rbit(REG_RAX, a));
+				ICA64Word(tmpi, A64Clz(REG_RAX, REG_RAX));
+				ICA64Word(tmpi, A64Csinv(REG_RAX, REG_RAX, REGA64_XZR, A64C_NE));
+				break;
+			case IC_BSR:
+				//63 - CLZ, and -1 on a zero source as x86's BSR/JNE/NOT gives.
+				//CLZ is 0..63 for a non-zero source, so 63 - n is 63 EOR n and
+				//needs no scratch. Result is left in RAX.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpImm(a, 0));
+				ICA64Word(tmpi, A64Clz(REG_RAX, a));
+				ICA64Word(tmpi, A64EorImm(REG_RAX, REG_RAX, 63));
+				ICA64Word(tmpi, A64Csinv(REG_RAX, REG_RAX, REGA64_XZR, A64C_NE));
+				break;
+			case IC_POPCNT:
+				//A64 has no scalar population count. SWAR: pairs, nibbles, then
+				//bytes, then the byte sums folded down. Total is at most 64, so
+				//the folding adds cannot carry out of the low byte. Result is
+				//left in RAX.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64LsrImm(A64R_T1, a, 1));
+				ICA64Word(tmpi, A64AndImm(A64R_T1, A64R_T1, 0x5555555555555555));
+				ICA64Word(tmpi, A64SubReg(REG_RAX, a, A64R_T1));
+				ICA64Word(tmpi, A64AndImm(A64R_T1, REG_RAX, 0x3333333333333333));
+				ICA64Word(tmpi, A64LsrImm(A64R_T2, REG_RAX, 2));
+				ICA64Word(tmpi, A64AndImm(A64R_T2, A64R_T2, 0x3333333333333333));
+				ICA64Word(tmpi, A64AddReg(REG_RAX, A64R_T1, A64R_T2));
+				ICA64Word(tmpi, A64LsrImm(A64R_T1, REG_RAX, 4));
+				ICA64Word(tmpi, A64AddReg(REG_RAX, REG_RAX, A64R_T1));
+				ICA64Word(tmpi, A64AndImm(REG_RAX, REG_RAX, 0x0F0F0F0F0F0F0F0F));
+				ICA64Word(tmpi, A64AddReg(REG_RAX, REG_RAX, REG_RAX, 1, 1, 8));
+				ICA64Word(tmpi, A64AddReg(REG_RAX, REG_RAX, REG_RAX, 1, 1, 16));
+				ICA64Word(tmpi, A64AddReg(REG_RAX, REG_RAX, REG_RAX, 1, 1, 32));
+				ICA64Word(tmpi, A64AndImm(REG_RAX, REG_RAX, 0x7F));
+				break;
+			case IC_SWAP_U8:
+			case IC_SWAP_U16:
+			case IC_SWAP_U32:
+			case IC_SWAP_I64:
+				//Both args are pointers. ICSwap materialises arg2 first, so the
+				//operand stack pops in the same order here. Loads zero extend
+				//and stores write the low bytes, matching the MOVZX/MOV pair.
+				//x13 holds the second value and sits outside the A64Reg image.
+				sw_sz = 8;
+				if (tmpi->ic_code == IC_SWAP_U8)
+				{
+					sw_sz = 1;
+				}
+				else if (tmpi->ic_code == IC_SWAP_U16)
+				{
+					sw_sz = 2;
+				}
+				else if (tmpi->ic_code == IC_SWAP_U32)
+				{
+					sw_sz = 4;
+				}
+				sw_p2 = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				sw_p1 = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64Ldr(A64R_T2, sw_p1, 0, sw_sz));
+				ICA64Word(tmpi, A64Ldr(REGA64_X13, sw_p2, 0, sw_sz));
+				ICA64Word(tmpi, A64Str(A64R_T2, sw_p2, 0, sw_sz));
+				ICA64Word(tmpi, A64Str(REGA64_X13, sw_p1, 0, sw_sz));
+				break;
+			case IC_RDTSC:
+				//CNTVCT_EL0 ticks at CNTFRQ_EL0, not at the core clock, so the
+				//value is a timebase count and not a cycle count. Result in RAX.
+				ICA64Word(tmpi, A64Mrs(REG_RAX, A64SR_CNTVCT_EL0));
+				break;
+			case IC_CLFLUSH:
+				//arg1 is the address. DC CIVAC cleans and invalidates the one
+				//line to the point of coherency. DSB because DC is not ordered
+				//against later accesses on its own.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64DcCivac(a));
+				ICA64Word(tmpi, A64Dsb());
+				break;
+			case IC_INVLPG:
+				//arg1 is the address. TLBI takes VA>>12 in bits 43:0; bits 47:44
+				//are the translation level hint and must be zero for "any level",
+				//so a TTBR1 address needs masking after the shift. The leading
+				//DSB orders the caller's page table store against the invalidate.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64LsrImm(A64R_T0, a, 12));
+				ICA64Word(tmpi, A64AndImm(A64R_T0, A64R_T0, 0xFFFFFFFFFFF));
+				ICA64Word(tmpi, A64Dsb());
+				ICA64Word(tmpi, A64TlbiVaae1is(A64R_T0));
+				ICA64Word(tmpi, A64Dsb());
+				ICA64Word(tmpi, A64Isb());
+				break;
+			case IC_IN_U8:
+			case IC_IN_U16:
+			case IC_IN_U32:
+			case IC_OUT_U8:
+			case IC_OUT_U16:
+			case IC_OUT_U32:
+				//AArch64 has no I/O port space. Device registers are memory
+				//mapped, so there is nothing to lower these to; BRK #ic_code
+				//names the gap in the disassembly and traps if reached.
+				ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
 				break;
 
 			default:

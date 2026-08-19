@@ -130,6 +130,15 @@ CASES = [
     prog(["stur d0, [x1, #-8]"], [a.stur_fp(0, 1, -8)]),
     prog(["str d1, [x2, #32760]"], [a.str_fp(1, 2, 32760)]),
     prog(["ldr d1, [x2, #32760]"], [a.ldr_fp(1, 2, 32760)]),
+    # BIC, CCMP, NEON popcount, LSE atomics
+    prog(["bic x0, x1, x2"], [a.bic(0, 1, 2)]),
+    prog(["ccmp x1, x2, #0, eq"], [a.ccmp_reg(1, 2, 0, "eq")]),
+    prog(["ccmp x1, #5, #0, eq"], [a.ccmp_imm(1, 5, 0, "eq")]),
+    prog(["cnt v0.8b, v1.8b"], [a.cnt_8b(0, 1)]),
+    prog(["addv b0, v1.8b"], [a.addv_b(0, 1)]),
+    prog([".arch armv8.1-a", "ldsetal x0, x1, [x2]"], [a.ldsetal(0, 1, 2)]),
+    prog([".arch armv8.1-a", "ldclral x0, x1, [x2]"], [a.ldclral(0, 1, 2)]),
+    prog([".arch armv8.1-a", "ldeoral x0, x1, [x2]"], [a.ldeoral(0, 1, 2)]),
     # test-bit branches
     prog(["tbz x3, #5, 1f", "nop", "1:", "ret"], [a.tbz(3, 5, 8), a.nop(), a.ret()]),
     prog(["tbnz x3, #40, 1f", "nop", "1:", "ret"], [a.tbnz(3, 40, 8), a.nop(), a.ret()]),

@@ -388,6 +388,58 @@ I64 A64Uxtw(I64 rd, I64 rn)
 	return A64OrrReg(rd, A64R_XZR, rn, 0);
 }
 
+//--- BIC, CCMP, NEON popcount, LSE atomics ----------------------------------
+//Encodings validated against llvm-mc via utils/arm64host/difftest.py.
+
+I64 A64Bic(I64 rd, I64 rn, I64 rm, I64 sf=1)
+{//Logical shifted register with N=1: AND against the inverted Rm.
+	return A64LogicReg(0, 1, rd, rn, rm, sf, 0, 0);
+}
+
+I64 A64CcmpReg(I64 rn, I64 rm, I64 nzcv, I64 cond, I64 sf=1)
+{//sf|1|1|11010010|Rm|cond|0|0|Rn|0|nzcv. Flags if cond, else the given nzcv.
+	return ((sf << 31) | 0x7A400000 | (rm << 16) | (cond << 12) |
+			(rn << 5) | (nzcv & 0xF)) & 0xFFFFFFFF;
+}
+
+I64 A64CcmpImm(I64 rn, I64 imm5, I64 nzcv, I64 cond, I64 sf=1)
+{//As A64CcmpReg with a 5-bit unsigned immediate in the Rm field.
+	return ((sf << 31) | 0x7A400800 | ((imm5 & 0x1F) << 16) | (cond << 12) |
+			(rn << 5) | (nzcv & 0xF)) & 0xFFFFFFFF;
+}
+
+I64 A64CntV8b(I64 vd, I64 vn)
+{//CNT Vd.8B, Vn.8B. AArch64 has no scalar population count.
+	return (0x0E205800 | (vn << 5) | vd) & 0xFFFFFFFF;
+}
+
+I64 A64AddvB(I64 vd, I64 vn)
+{//ADDV Bd, Vn.8B, the horizontal sum that completes a popcount.
+	return (0x0E31B800 | (vn << 5) | vd) & 0xFFFFFFFF;
+}
+
+I64 A64LseRmw(I64 opc, I64 rs, I64 rt, I64 rn, I64 sz)
+{//size|111|0|00|A=1|R=1|1|Rs|0|opc|00|Rn|Rt. Acquire-release read-modify-write,
+//replacing the LOCK-prefixed bit operations.
+	return (((A64LsSize(sz)) << 30) | 0x38E00000 | (opc << 12) | (rs << 16) |
+			(rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64LdsetAl(I64 rs, I64 rt, I64 rn, I64 sz=8)
+{
+	return A64LseRmw(3, rs, rt, rn, sz);
+}
+
+I64 A64LdclrAl(I64 rs, I64 rt, I64 rn, I64 sz=8)
+{
+	return A64LseRmw(1, rs, rt, rn, sz);
+}
+
+I64 A64LdeorAl(I64 rs, I64 rt, I64 rn, I64 sz=8)
+{
+	return A64LseRmw(2, rs, rt, rn, sz);
+}
+
 //--- Conditional select and set --------------------------------------------
 
 I64 A64Csel(I64 rd, I64 rn, I64 rm, I64 cond, I64 sf=1)

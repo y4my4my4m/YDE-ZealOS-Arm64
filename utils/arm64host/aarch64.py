@@ -603,6 +603,52 @@ def stlxr(rs, rt, rn, sz=8):
     return _w((sz_f << 30) | 0x0800FC00 | (rs << 16) | (rn << 5) | rt)
 
 
+# --- BIC, CCMP, NEON popcount helpers, LSE atomics ------------------------
+
+def bic(rd, rn, rm, sf=1):
+    """AND with the inverted Rm: logical shifted register with N=1."""
+    return _logic_reg(0, 1, rd, rn, rm, sf)
+
+
+def ccmp_reg(rn, rm, nzcv, cond, sf=1):
+    return _w((sf << 31) | 0x7A400000 | (rm << 16) | (_COND[cond] << 12) |
+              (rn << 5) | (nzcv & 0xF))
+
+
+def ccmp_imm(rn, imm5, nzcv, cond, sf=1):
+    return _w((sf << 31) | 0x7A400800 | ((imm5 & 0x1F) << 16) |
+              (_COND[cond] << 12) | (rn << 5) | (nzcv & 0xF))
+
+
+def cnt_8b(vd, vn):
+    """CNT Vd.8B, Vn.8B. A64 has no scalar popcount."""
+    return _w(0x0E205800 | (vn << 5) | vd)
+
+
+def addv_b(vd, vn):
+    """ADDV Bd, Vn.8B, the horizontal sum that completes a popcount."""
+    return _w(0x0E31B800 | (vn << 5) | vd)
+
+
+# LSE read-modify-write, acquire-release. Replaces the LOCK-prefixed BTS/BTR/BTC.
+def _lse(opc, rs, rt, rn, sz):
+    sz_f = _LS_SIZE[sz]
+    return _w((sz_f << 30) | 0x38E00000 | (opc << 12) | (rs << 16) |
+              (rn << 5) | rt)
+
+
+def ldsetal(rs, rt, rn, sz=8):
+    return _lse(3, rs, rt, rn, sz)
+
+
+def ldclral(rs, rt, rn, sz=8):
+    return _lse(1, rs, rt, rn, sz)
+
+
+def ldeoral(rs, rt, rn, sz=8):
+    return _lse(2, rs, rt, rn, sz)
+
+
 # --- Conditional select variants ------------------------------------------
 def csinc(rd, rn, rm, cond, sf=1):
     return _w((sf << 31) | 0x1A800400 | (rm << 16) | (_COND[cond] << 12) |
