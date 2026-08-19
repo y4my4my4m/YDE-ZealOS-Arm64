@@ -17,7 +17,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 TIMEOUT=${TIMEOUT:-400}
 WORK="$(mktemp -d)"
-trap 'echo "work kept: $WORK"' EXIT
 
 BUILD="$REPO/build/.xcheck-build-iso.sh"
 # Keep the vdisk after the run so the probe output can be pulled out of it, and
@@ -31,6 +30,32 @@ s = s.replace('\trm -rf "$TMPDIR"',
 open(dst, 'w').write(s)
 EOF
 chmod +x "$BUILD"
+
+# The probe ladder is injected here rather than living in the tree, so the
+# normal verify-guest.sh cycle stays fast and AutoFullDistro5.ZC stays pristine.
+AF5="$REPO/src/Misc/Auto/AutoFullDistro5.ZC"
+cp "$AF5" "$WORK/AutoFullDistro5.ZC.orig"
+restore_af5() { cp "$WORK/AutoFullDistro5.ZC.orig" "$AF5"; }
+python3 - "$AF5" <<'EOF'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='latin1').read()
+probes = ""
+for n in (1, 2, 3, 4):
+    probes += (
+        'try\n{\n'
+        '\tComp("/Compiler/A64P%d", , "/Tmp/A64P%d.ZXE", , TARGET_A64);\n'
+        '\tFileWrite("/Tmp/P%dOK", "1", 1);\n'
+        '}\ncatch\n{\n'
+        '\tFileWrite("/Tmp/P%dBAD", "1", 1);\n'
+        '\tFs->catch_except = TRUE;\n}\n\n' % (n, n, n, n))
+probes += ('try\n{\n'
+           '\tComp("/Compiler/A64P3", , "/Tmp/X64P3.ZXE", , TARGET_X64);\n'
+           '}\ncatch\n{\n\tFs->catch_except = TRUE;\n}\n\n')
+s = s.replace('OutU8(0x501,0x31);', probes + 'OutU8(0x501,0x31);', 1)
+open(p, 'w', encoding='latin1').write(s)
+EOF
+trap 'restore_af5; echo "work kept: $WORK"' EXIT
 
 echo "== cross-compiling the A64 probe inside x86 YDE =="
 MON="$WORK/mon"

@@ -360,9 +360,15 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 
 			case IC_RETURN_VAL:
 			case IC_RETURN_VAL2:
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
-				if (a != REG_RAX)
-					ICA64Word(tmpi, A64MovReg(REG_RAX, a));
+				//arg1 is empty when the value is already in the return slot, so
+				//there is nothing to move. Calling A64ArgToReg on a null operand
+				//is what produced the BRK #0xDEAD in the first disassembly.
+				if (tmpi->arg1.type)
+				{
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					if (a != REG_RAX)
+						ICA64Word(tmpi, A64MovReg(REG_RAX, a));
+				}
 				break;
 
 			default:
