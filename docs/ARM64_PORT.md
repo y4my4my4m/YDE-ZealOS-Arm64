@@ -301,7 +301,20 @@ move to pass 2. Instrument max `ic_count` per opcode in the same run to size
 
 ## Verification
 
+ZealC can only be verified by running it, because the compiler is the OS.
+`utils/arm64host/verify-guest.sh` drives the whole loop headless -- boot x86 YDE
+from `build/AUTO.ISO`, mcopy `src/` in, recompile the tree inside the guest,
+extract `DVDKernel.ZXE` -- and exits non-zero if the guest failed to build. It
+wraps `build/build-iso.sh` with serial capture so a compile error shows its
+diagnostic rather than only surfacing as a missing kernel. About 4 minutes with
+KVM. Run the host-side linters first; they catch the common language and
+declaration-order traps in seconds.
+
 ```
+python3 utils/zctest/zclint.py <file.ZC>  # ZealC language traps
+python3 utils/zealc-order.py              # single-pass declaration order
+./utils/arm64host/verify-guest.sh         # compile the tree inside x86 YDE
+
 python3 utils/arm64host/difftest.py      # instruction forms vs llvm-mc
 python3 utils/arm64host/exhaustive.py    # operand spaces vs llvm-mc
 
