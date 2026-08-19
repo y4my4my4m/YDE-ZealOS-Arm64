@@ -334,7 +334,10 @@ I64 A64BrDisp(CIntermediateCode *tmpi, CCodeMisc *lb, I64 rip)
 
 U0 A64EmitBrAlways(CIntermediateCode *tmpi, I64 rip, U8 *buf)
 {//B reaches +/-128MB, so no long form is needed.
-	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip);
+	//rip is the offset at the START of this IC, but an arm may already have
+	//emitted a compare, so the branch sits further on. A64 displacements are
+	//relative to the branch itself, hence the ic_count.
+	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip + tmpi->ic_count);
 
 	no_warn buf;
 
@@ -348,7 +351,10 @@ U0 A64EmitBrAlways(CIntermediateCode *tmpi, I64 rip, U8 *buf)
 U0 A64EmitBrCond(CIntermediateCode *tmpi, I64 rip, I64 cond, U8 *buf)
 {//Short form is one B.cond within +/-1MB. The long form inverts the condition
 //over an unconditional B, which reaches +/-128MB and costs two instructions.
-	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip);
+	//rip is the offset at the START of this IC, but an arm may already have
+	//emitted a compare, so the branch sits further on. A64 displacements are
+	//relative to the branch itself, hence the ic_count.
+	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip + tmpi->ic_count);
 
 	no_warn buf;
 
@@ -365,7 +371,10 @@ U0 A64EmitBrCond(CIntermediateCode *tmpi, I64 rip, I64 cond, U8 *buf)
 
 U0 A64EmitBrCbz(CIntermediateCode *tmpi, I64 rip, I64 rt, Bool nonzero, U8 *buf)
 {//CBZ/CBNZ reach +/-1MB; the long form is the inverted test over a B.
-	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip);
+	//rip is the offset at the START of this IC, but an arm may already have
+	//emitted a compare, so the branch sits further on. A64 displacements are
+	//relative to the branch itself, hence the ic_count.
+	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip + tmpi->ic_count);
 
 	no_warn buf;
 
@@ -396,7 +405,10 @@ U0 A64EmitBrCbz(CIntermediateCode *tmpi, I64 rip, I64 rt, Bool nonzero, U8 *buf)
 
 U0 A64EmitBrTbz(CIntermediateCode *tmpi, I64 rip, I64 rt, I64 bit, Bool set, U8 *buf)
 {//TBZ/TBNZ reach only +/-32KB, so the long form matters far more often here.
-	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip);
+	//rip is the offset at the START of this IC, but an arm may already have
+	//emitted a compare, so the branch sits further on. A64 displacements are
+	//relative to the branch itself, hence the ic_count.
+	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip + tmpi->ic_count);
 
 	no_warn buf;
 
@@ -1818,6 +1830,39 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
 				break;
 
+			case IC_LEA:
+				//Effective address, not the value at it. Pass 4 folds an addition
+				//into a SIB operand (x86 renders a = b + c as LEA a,[b+c]), so
+				//this has to synthesise base + index<<scale + disp.
+				//CICArg.reg packs the base in the low byte and
+				//index | scale << 6 in the high byte.
+				if (!(tmpi->arg1.type & MDG_MASK))
+				{
+					A64EmitImm64(tmpi, A64R_T0, tmpi->arg1.disp);
+				}
+				else if (Bsr(tmpi->arg1.type) == MDf_SIB)
+				{
+					base = A64Reg(tmpi->arg1.reg & 0xFF);
+					bt_idx = A64Reg((tmpi->arg1.reg >> 8) & 0x3F);
+					sw_sz = (tmpi->arg1.reg >> 14) & 3;
+					ICA64Word(tmpi, A64AddReg(A64R_T0, base, bt_idx, 1, 0, sw_sz));
+					if (tmpi->arg1.disp)
+					{
+						A64EmitAddConst(tmpi, A64R_T0, A64R_T0, tmpi->arg1.disp);
+					}
+				}
+				else if (Bsr(tmpi->arg1.type) == MDf_DISP)
+				{
+					A64EmitAddConst(tmpi, A64R_T0,
+									A64Reg(tmpi->arg1.reg & 0xFF), tmpi->arg1.disp);
+				}
+				else
+				{
+					A64EmitImm64(tmpi, A64R_T0, tmpi->arg1.disp);
+				}
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
 			default:
 				//An unlowered opcode emits BRK #ic_code instead of aborting, so
 				//the module still builds and its disassembly names every gap by
@@ -1905,6 +1950,13 @@ U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_typ
 		}
 	}
 	while (code_size < last_code_size);
+	//One more sizing pass before the emit. A branch that shrinks on the last
+	//iteration moves every label after it, and the loop above stops as soon as
+	//the size stops changing, so the addresses it leaves behind describe the
+	//layout from before that shrink. Emitting against them puts the branch
+	//target past its label.
+	COCHeaderPut(cc, 9, FALSE);
+	code_size = OptPass789A64(cc, reg_offsets, NULL, NULL);
 
 	if (cc->flags & CCF_AOT_COMPILE)
 		res = MAlloc(code_size);
