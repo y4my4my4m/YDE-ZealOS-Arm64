@@ -64,5 +64,10 @@ runkstart: kstart.elf vars.fd
 runsmoke: smoke.bin
 	$(QEMU) $(QFLAGS) -display none -serial stdio -kernel smoke.bin
 
+# Boot headless and screendump the framebuffer over the monitor socket.
+shot: kstart.elf vars.fd
+	./mkdisk.sh kstart.elf
+	./screenshot.sh
+
 clean:
 	rm -f *.o *.elf *.bin *.img *.iso vars.fd probe_out.txt out.txt limine.h

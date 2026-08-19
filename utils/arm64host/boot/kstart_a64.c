@@ -34,6 +34,11 @@ static volatile struct limine_hhdm_request hhdm_request = {
     .id = LIMINE_HHDM_REQUEST_ID, .revision = 0
 };
 
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_framebuffer_request fb_request = {
+    .id = LIMINE_FRAMEBUFFER_REQUEST_ID, .revision = 0
+};
+
 extern char a64_vectors[];
 extern char sec_stub[], sec_stub_end[];
 
@@ -62,6 +67,122 @@ static void puthex(uint64_t v)
 }
 
 static void line(const char *l, uint64_t v) { puts_raw(l); puthex(v); puts_raw("\r\n"); }
+
+// --- Framebuffer ------------------------------------------------------------
+// Limine hands over a plain linear surface (addr/width/height/pitch/bpp), the
+// same shape CKernel carries at KernelA.HH:568-572, so the DE's surface
+// contract is already satisfied on this target. Drawing here proves the pixel
+// path end to end well before ZealC can emit AArch64.
+
+static uint32_t *fb_base;
+static uint64_t fb_w, fb_h, fb_stride;
+
+// 8x8 glyphs, MSB-first per row. Only the characters this splash uses.
+static const unsigned char font8x8[][8] = {
+    {0,0,0,0,0,0,0,0},                                    /*   */
+    {0x18,0x3C,0x66,0x66,0x7E,0x66,0x66,0x00},            /* A */
+    {0x3C,0x66,0x60,0x60,0x60,0x66,0x3C,0x00},            /* C */
+    {0x78,0x6C,0x66,0x66,0x66,0x6C,0x78,0x00},            /* D */
+    {0x7E,0x60,0x60,0x7C,0x60,0x60,0x7E,0x00},            /* E */
+    {0x3C,0x66,0x60,0x6E,0x66,0x66,0x3C,0x00},            /* G */
+    {0x66,0x66,0x66,0x7E,0x66,0x66,0x66,0x00},            /* H */
+    {0x3C,0x18,0x18,0x18,0x18,0x18,0x3C,0x00},            /* I */
+    {0x66,0x6C,0x78,0x70,0x78,0x6C,0x66,0x00},            /* K */
+    {0x60,0x60,0x60,0x60,0x60,0x60,0x7E,0x00},            /* L */
+    {0x63,0x77,0x7F,0x6B,0x63,0x63,0x63,0x00},            /* M */
+    {0x3C,0x66,0x66,0x66,0x66,0x66,0x3C,0x00},            /* O */
+    {0x7C,0x66,0x66,0x7C,0x60,0x60,0x60,0x00},            /* P */
+    {0x7C,0x66,0x66,0x7C,0x78,0x6C,0x66,0x00},            /* R */
+    {0x3C,0x66,0x60,0x3C,0x06,0x66,0x3C,0x00},            /* S */
+    {0x7E,0x18,0x18,0x18,0x18,0x18,0x18,0x00},            /* T */
+    {0x66,0x66,0x66,0x66,0x66,0x66,0x3C,0x00},            /* U */
+    {0x66,0x66,0x66,0x3C,0x18,0x18,0x18,0x00},            /* Y */
+    {0x18,0x38,0x18,0x18,0x18,0x18,0x3C,0x00},            /* 1 */
+    {0x3C,0x66,0x06,0x0C,0x18,0x30,0x7E,0x00},            /* 2 */
+    {0x0C,0x1C,0x3C,0x6C,0x7E,0x0C,0x0C,0x00},            /* 4 */
+    {0x3C,0x66,0x60,0x7C,0x66,0x66,0x3C,0x00},            /* 6 */
+    {0x00,0x18,0x18,0x00,0x00,0x18,0x18,0x00},            /* : */
+    {0x00,0x00,0x00,0x7E,0x00,0x00,0x00,0x00},            /* - */
+};
+static const char font_map[] = " ACDEGHIKLMOPRSTUY1246:-";
+
+static int glyph_index(char c)
+{
+    for (int i = 0; font_map[i]; i++) {
+        if (font_map[i] == c)
+            return i;
+    }
+    return 0;
+}
+
+static void fb_init(void)
+{
+    if (!fb_request.response || !fb_request.response->framebuffer_count)
+        return;
+    struct limine_framebuffer *fb = fb_request.response->framebuffers[0];
+    fb_base = (uint32_t *)fb->address;
+    fb_w = fb->width;
+    fb_h = fb->height;
+    fb_stride = fb->pitch / 4;
+}
+
+static void fb_px(uint64_t x, uint64_t y, uint32_t c)
+{
+    if (fb_base && x < fb_w && y < fb_h)
+        fb_base[y * fb_stride + x] = c;
+}
+
+static void fb_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t c)
+{
+    for (uint64_t j = 0; j < h; j++)
+        for (uint64_t i = 0; i < w; i++)
+            fb_px(x + i, y + j, c);
+}
+
+static void fb_text(uint64_t x, uint64_t y, const char *s, uint32_t c, uint64_t scale)
+{
+    for (; *s; s++) {
+        const unsigned char *g = font8x8[glyph_index(*s)];
+        for (uint64_t row = 0; row < 8; row++)
+            for (uint64_t col = 0; col < 8; col++)
+                if (g[row] & (0x80 >> col))
+                    fb_rect(x + col * scale, y + row * scale, scale, scale, c);
+        x += 8 * scale;
+    }
+}
+
+static void fb_splash(void)
+{
+    if (!fb_base) {
+        puts_raw("no framebuffer\r\n");
+        return;
+    }
+
+    // Vertical gradient background.
+    for (uint64_t y = 0; y < fb_h; y++) {
+        uint32_t v = (uint32_t)(y * 40 / fb_h);
+        uint32_t c = (v << 16) | ((v + 6) << 8) | (v + 16);
+        fb_rect(0, y, fb_w, 1, c);
+    }
+
+    fb_text(fb_w / 2 - 8 * 4 * 5, 90, "YDE", 0x30D5C8, 8);
+    fb_text(fb_w / 2 - 8 * 3 * 7, 190, "AARCH64", 0xE0E0F0, 3);
+
+    static const char *rows[] = {
+        "EL1 - MMU",
+        "GIC - TIMER",
+        "SMP - PSCI",
+    };
+    for (int i = 0; i < 3; i++)
+        fb_text(fb_w / 2 - 8 * 2 * 6, 280 + i * 40, rows[i], 0x90A0B0, 2);
+
+    // Milestone bar.
+    fb_rect(fb_w / 2 - 200, 430, 400, 6, 0x203040);
+    fb_rect(fb_w / 2 - 200, 430, 400, 6, 0x30D5C8);
+    fb_text(fb_w / 2 - 8 * 2 * 3, 470, "OK", 0x30D5C8, 2);
+
+    puts_raw("framebuffer splash drawn\r\n");
+}
 
 // --- Translation table construction ---------------------------------------
 // 4KB granule, 48-bit VA: L0 entries span 512GB, L1 entries span 1GB. Mapping
@@ -566,6 +687,12 @@ void _start(void)
         puts_raw(*flag ? "secondary core signalled in\r\n"
                        : "secondary core did NOT start\r\n");
     }
+
+    puts_raw("\r\n-- framebuffer --\r\n");
+    fb_init();
+    line("FB base       : ", (uint64_t)fb_base);
+    line("FB size       : ", (fb_w << 32) | fb_h);
+    fb_splash();
 
     puts_raw("\r\n=== KStartA64 prototype OK ===\r\n");
     for (;;)

@@ -5,7 +5,9 @@
 *.img
 *.iso
 *.fd
-# captured serial logs
+# captured serial logs and screenshots
 *.txt
+*.ppm
+*.png
 # copied from zealbooter/src at build time
 limine.h
