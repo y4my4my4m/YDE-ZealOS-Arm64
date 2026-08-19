@@ -425,6 +425,34 @@ U0 A64EmitBrTbz(CIntermediateCode *tmpi, I64 rip, I64 rt, I64 bit, Bool set, U8 
 	ICA64Word(tmpi, A64B(disp - 4));
 }
 
+U0 A64PushRegs(CIntermediateCode *tmpi, I64 mask)
+{//Each register takes a 16-byte slot rather than 8. SP has to stay 16-byte
+//aligned while SCTLR_EL1.SA is set, and pairing registers would require the
+//mask's population count to be even.
+	I64 i;
+
+	for (i = 0; i < REG_REGS_NUM; i++)
+	{
+		if (Bt(&mask, i))
+		{
+			ICA64Word(tmpi, A64StrPre(A64Reg(i), REGA64_SP, -16));
+		}
+	}
+}
+
+U0 A64PopRegs(CIntermediateCode *tmpi, I64 mask)
+{//Reverse order, so the pops match the pushes.
+	I64 i;
+
+	for (i = REG_REGS_NUM - 1; i >= 0; i--)
+	{
+		if (Bt(&mask, i))
+		{
+			ICA64Word(tmpi, A64LdrPost(A64Reg(i), REGA64_SP, 16));
+		}
+	}
+}
+
 I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_debug)
 {
 	CIntermediateCode	*tmpi, *tmpi_next;
@@ -1523,6 +1551,63 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
 				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0,
 							  tmpi->res.type.raw_type);
+				break;
+
+			case IC_CALL:
+				//The target is an absolute address. BL would reach it only
+				//within +/-128MB of the emitted code, and the final address is
+				//not known here, so it always goes through the IP0 scratch.
+				//No AOT relocation is registered yet, so this is correct only at
+				//the link address.
+				A64EmitImm64(tmpi, A64R_IP0, tmpi->ic_data);
+				ICA64Word(tmpi, A64Blr(A64R_IP0));
+				break;
+
+			case IC_CALL_INDIRECT:
+				//Target sits on the stack at ic_data.
+				A64EmitLoadDisp(tmpi, A64R_IP0, REGA64_SP, tmpi->ic_data, 8);
+				ICA64Word(tmpi, A64Blr(A64R_IP0));
+				break;
+
+			case IC_CALL_INDIRECT2:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_IP0);
+				ICA64Word(tmpi, A64Blr(a));
+				break;
+
+			case IC_CALL_END:
+				A64PopRegs(tmpi, tmpi->ic_data);
+				if (tmpi->res.type.mode)
+				{//ZealC returns in the x0 slot.
+					A64RegToArg(cc, tmpi, &tmpi->res, A64Reg(REG_RAX));
+				}
+				break;
+
+			case IC_CALL_END2:
+				break;
+
+			case IC_PUSH_REGS:
+				A64PushRegs(tmpi, tmpi->ic_data);
+				break;
+
+			case IC_POP_REGS:
+				A64PopRegs(tmpi, tmpi->ic_data);
+				break;
+
+			case IC_ADD_RSP:
+				//Argument-area cleanup. Rounded to 16 to match the slot size the
+				//pushes use and to keep SP aligned.
+				A64EmitAddConst(tmpi, REGA64_SP, REGA64_SP,
+								(tmpi->ic_data + 15) & -16);
+				break;
+
+			case IC_ADD_RSP1:
+				//Marker only; the callee popped the arguments.
+				break;
+
+			case IC_CALL_IMPORT:
+			case IC_CALL_EXTERN:
+				//Both need an import relocation the A64 path does not emit yet.
+				ICA64Word(tmpi, A64_BRK_BASE | (((0x9000 | tmpi->ic_code) & 0xFFFF) << 5));
 				break;
 
 			default:
