@@ -118,6 +118,18 @@ CASES = [
     prog(["1:", "nop", "b 1b", "ret"], [a.nop(), a.b(-4), a.ret()]),
     # adr/adrp (pc-relative; target 8 ahead)
     prog(["adr x0, 1f", "nop", "1:", "ret"], [a.adr(0, 8), a.nop(), a.ret()]),
+    # unscaled signed offsets, the form ZealC locals need
+    prog(["ldur x0, [x1, #-8]"], [a.ldur(0, 1, -8)]),
+    prog(["stur x0, [x1, #-8]"], [a.stur(0, 1, -8)]),
+    prog(["ldur w0, [x1, #-4]"], [a.ldur(0, 1, -4, sz=4)]),
+    prog(["ldur x0, [x1, #255]"], [a.ldur(0, 1, 255)]),
+    prog(["ldur x0, [x1, #-256]"], [a.ldur(0, 1, -256)]),
+    prog(["ldursb x0, [x1, #-1]"], [a.ldurs(0, 1, -1, sz=1)]),
+    prog(["ldursh x0, [x1, #-2]"], [a.ldurs(0, 1, -2, sz=2)]),
+    prog(["ldur d0, [x1, #-8]"], [a.ldur_fp(0, 1, -8)]),
+    prog(["stur d0, [x1, #-8]"], [a.stur_fp(0, 1, -8)]),
+    prog(["str d1, [x2, #32760]"], [a.str_fp(1, 2, 32760)]),
+    prog(["ldr d1, [x2, #32760]"], [a.ldr_fp(1, 2, 32760)]),
     # test-bit branches
     prog(["tbz x3, #5, 1f", "nop", "1:", "ret"], [a.tbz(3, 5, 8), a.nop(), a.ret()]),
     prog(["tbnz x3, #40, 1f", "nop", "1:", "ret"], [a.tbnz(3, 40, 8), a.nop(), a.ret()]),

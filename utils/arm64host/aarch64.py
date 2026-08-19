@@ -247,6 +247,38 @@ def ldrsw(rt, rn, off=0):
     return _ldst_uimm(4, 2, rt, rn, off)
 
 
+# --- Load/store unscaled signed offset: size|111|V|00|opc|0|imm9|00|Rn|Rt ---
+# ZealC locals sit at negative displacements from the frame pointer, which the
+# scaled unsigned form cannot encode.
+
+def _ldst_unscaled(size_bytes, opc, rt, rn, imm9, v=0):
+    sz = _LS_SIZE[size_bytes]
+    base = 0x3C000000 if v else 0x38000000
+    assert -256 <= imm9 <= 255
+    return _w((sz << 30) | base | (opc << 22) | ((imm9 & 0x1FF) << 12) |
+              (rn << 5) | rt)
+
+
+def ldur(rt, rn, imm9, sz=8):
+    return _ldst_unscaled(sz, 1, rt, rn, imm9)
+
+
+def stur(rt, rn, imm9, sz=8):
+    return _ldst_unscaled(sz, 0, rt, rn, imm9)
+
+
+def ldurs(rt, rn, imm9, sz=1):
+    return _ldst_unscaled(sz, 2, rt, rn, imm9)
+
+
+def ldur_fp(vt, rn, imm9, sz=8):
+    return _ldst_unscaled(sz, 1, vt, rn, imm9, v=1)
+
+
+def stur_fp(vt, rn, imm9, sz=8):
+    return _ldst_unscaled(sz, 0, vt, rn, imm9, v=1)
+
+
 # --- Load/store pair signed offset: opc|101|V|010|L|imm7|Rt2|Rn|Rt ---------
 def _ldstp(L, rt, rt2, rn, off):
     imm7 = (off // 8) & 0x7F

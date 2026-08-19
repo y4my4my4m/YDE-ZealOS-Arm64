@@ -531,6 +531,42 @@ I64 A64StrPost(I64 rt, I64 rn, I64 imm9, I64 sz=8)
 	return A64LdstIdx(sz, 0, rt, rn, imm9, TRUE);
 }
 
+//--- Load/store, unscaled signed offset ------------------------------------
+
+I64 A64LdstUnscaled(I64 sz, I64 opc, I64 rt, I64 rn, I64 imm9)
+{//size|111|V|00|opc|0|imm9|00|Rn|Rt. Indexed form with idx=00, no writeback.
+//imm9 is a signed byte count and is not scaled. ZealC locals live at negative
+//displacements from the frame pointer (ParseVar.ZC:673-681), so the scaled
+//unsigned form cannot address them.
+	I64 size_field = A64LsSize(sz);
+
+	if (imm9 < -256 || imm9 > 255)
+	{
+		throw('Compiler');
+	}
+	return ((size_field << 30) | 0x38000000 | (opc << 22) |
+			((imm9 & 0x1FF) << 12) | (rn << 5) | rt) & 0xFFFFFFFF;
+}
+
+I64 A64Ldur(I64 rt, I64 rn, I64 imm9, I64 sz=8)
+{
+	return A64LdstUnscaled(sz, 1, rt, rn, imm9);
+}
+
+I64 A64Stur(I64 rt, I64 rn, I64 imm9, I64 sz=8)
+{
+	return A64LdstUnscaled(sz, 0, rt, rn, imm9);
+}
+
+I64 A64Ldurs(I64 rt, I64 rn, I64 imm9, I64 sz=1)
+{//Sign extend to 64. Only sizes 1, 2 and 4 have a signed form.
+	if (sz == 8)
+	{
+		throw('Compiler');
+	}
+	return A64LdstUnscaled(sz, 2, rt, rn, imm9);
+}
+
 //--- Load/store pair, X registers only -------------------------------------
 
 I64 A64Ldstp(I64 l, I64 rt, I64 rt2, I64 rn, I64 off)
@@ -770,7 +806,7 @@ I64 A64MsrDaifClr(I64 imm4)
 //--- Byte reverse, count ---------------------------------------------------
 
 I64 A64Rev(I64 rd, I64 rn, I64 sf=1)
-{//sf|1|0|11010110|00000|0000|opc|Rn|Rd. opc tracks sf: 10 for X, 01 for W.
+{//sf|1|0|11010110|00000|0000|opc|Rn|Rd. opc tracks sf: 11 for X, 10 for W.
 	return ((sf << 31) | 0x5AC00800 | (sf << 10) | (rn << 5) | rd) & 0xFFFFFFFF;
 }
 
@@ -943,12 +979,53 @@ I64 A64Fcvtzs(I64 rd, I64 vn, I64 ftype=1, I64 sf=1)
 	return ((sf << 31) | 0x1E380000 | (ftype << 22) | (vn << 5) | rd) & 0xFFFFFFFF;
 }
 
+I64 A64LdstFpUimm(I64 sz, I64 opc, I64 vt, I64 rn, I64 off)
+{//size|111|V=1|01|opc|imm12|Rn|Rt. imm12 is off scaled by the access size.
+//An unchecked offset overflows imm12 into bit 22, which is opc, so a store
+//would silently encode as a load.
+	I64 size_field = A64LsSize(sz), imm12;
+
+	if (off < 0 || off % sz)
+	{
+		throw('Compiler');
+	}
+	imm12 = off / sz;
+	if (imm12 > 0xFFF)
+	{
+		throw('Compiler');
+	}
+	return ((size_field << 30) | 0x3D000000 | (opc << 22) |
+			(imm12 << 10) | (rn << 5) | vt) & 0xFFFFFFFF;
+}
+
 I64 A64LdrFp(I64 vt, I64 rn, I64 off=0, I64 sz=8)
-{//size|111|V=1|01|opc|imm12|Rn|Rt, offset scaled by the access size.
-	return ((A64LsSize(sz) << 30) | 0x3D400000 | ((off / sz) << 10) | (rn << 5) | vt) & 0xFFFFFFFF;
+{
+	return A64LdstFpUimm(sz, 1, vt, rn, off);
 }
 
 I64 A64StrFp(I64 vt, I64 rn, I64 off=0, I64 sz=8)
 {
-	return ((A64LsSize(sz) << 30) | 0x3D000000 | ((off / sz) << 10) | (rn << 5) | vt) & 0xFFFFFFFF;
+	return A64LdstFpUimm(sz, 0, vt, rn, off);
+}
+
+I64 A64LdstUnscaledFp(I64 sz, I64 opc, I64 vt, I64 rn, I64 imm9)
+{//As A64LdstUnscaled with V=1.
+	I64 size_field = A64LsSize(sz);
+
+	if (imm9 < -256 || imm9 > 255)
+	{
+		throw('Compiler');
+	}
+	return ((size_field << 30) | 0x3C000000 | (opc << 22) |
+			((imm9 & 0x1FF) << 12) | (rn << 5) | vt) & 0xFFFFFFFF;
+}
+
+I64 A64LdurFp(I64 vt, I64 rn, I64 imm9, I64 sz=8)
+{
+	return A64LdstUnscaledFp(sz, 1, vt, rn, imm9);
+}
+
+I64 A64SturFp(I64 vt, I64 rn, I64 imm9, I64 sz=8)
+{
+	return A64LdstUnscaledFp(sz, 0, vt, rn, imm9);
 }
