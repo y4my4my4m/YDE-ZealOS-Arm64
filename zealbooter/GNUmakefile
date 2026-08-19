@@ -5,6 +5,12 @@
 # Change as needed.
 override OUTPUT := kernel
 
+# Target architecture: x86_64 or aarch64.
+ARCH ?= x86_64
+ifeq ($(filter $(ARCH),x86_64 aarch64),)
+    $(error ARCH must be x86_64 or aarch64, got '$(ARCH)')
+endif
+
 # User controllable toolchain and toolchain prefix.
 TOOLCHAIN :=
 TOOLCHAIN_PREFIX :=
@@ -48,7 +54,7 @@ override CC_IS_CLANG := $(shell ! $(CC) --version 2>/dev/null | grep -q '^Target
 # If the C compiler is Clang, set the target as needed.
 ifeq ($(CC_IS_CLANG),1)
     override CC += \
-        -target x86_64-unknown-none-elf
+        -target $(ARCH)-unknown-none-elf
 endif
 
 # Internal C flags that should not be changed by the user.
@@ -62,7 +68,10 @@ override CFLAGS += \
     -fno-lto \
     -fno-PIC \
     -ffunction-sections \
-    -fdata-sections \
+    -fdata-sections
+
+ifeq ($(ARCH),x86_64)
+override CFLAGS += \
     -m64 \
     -march=x86-64 \
     -mabi=sysv \
@@ -72,6 +81,13 @@ override CFLAGS += \
     -mno-sse2 \
     -mno-red-zone \
     -mcmodel=kernel
+else
+# -mgeneral-regs-only keeps the prekernel off the FP/NEON file, so it never
+# touches state the kernel has not enabled yet.
+override CFLAGS += \
+    -mgeneral-regs-only \
+    -mcmodel=small
+endif
 
 # Internal C preprocessor flags that should not be changed by the user.
 override CPPFLAGS := \
@@ -88,8 +104,14 @@ override NASMFLAGS += \
     -Wall
 
 # Internal linker flags that should not be changed by the user.
+ifeq ($(ARCH),x86_64)
+    override LD_EMULATION := elf_x86_64
+else
+    override LD_EMULATION := aarch64elf
+endif
+
 override LDFLAGS += \
-    -m elf_x86_64 \
+    -m $(LD_EMULATION) \
     -nostdlib \
     -static \
     -z max-page-size=0x1000 \
@@ -101,6 +123,10 @@ override LDFLAGS += \
 override SRCFILES := $(shell find -L src -type f 2>/dev/null | LC_ALL=C sort)
 override CFILES := $(filter %.c,$(SRCFILES))
 override ASFILES := $(filter %.S,$(SRCFILES))
+ifneq ($(ARCH),x86_64)
+# trampoline.S walks the x86 mode ladder; AArch64 enters the kernel directly.
+override ASFILES := $(filter-out src/trampoline.S,$(ASFILES))
+endif
 override NASMFILES := $(filter %.asm,$(SRCFILES))
 override OBJ := $(addprefix obj/,$(CFILES:.c=.c.o) $(ASFILES:.S=.S.o) $(NASMFILES:.asm=.asm.o))
 override HEADER_DEPS := $(addprefix obj/,$(CFILES:.c=.c.d) $(ASFILES:.S=.S.d))

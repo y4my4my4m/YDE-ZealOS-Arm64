@@ -1,5 +1,5 @@
-/* Tell the linker that we want an x86_64 ELF64 output file */
-OUTPUT_FORMAT(elf64-x86-64)
+/* Output format comes from the linker's -m emulation flag so this script
+   serves both x86_64 and aarch64. */
 
 /* We want the symbol kmain to be our entry point */
 ENTRY(kmain)

@@ -1,0 +1,11 @@
+# build artifacts
+*.o
+*.elf
+*.bin
+*.img
+*.iso
+*.fd
+# captured serial logs
+*.txt
+# copied from zealbooter/src at build time
+limine.h

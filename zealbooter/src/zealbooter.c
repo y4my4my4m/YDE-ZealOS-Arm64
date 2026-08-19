@@ -4,6 +4,7 @@
 #include <limine.h>
 #include <lib.h>
 
+#if defined(__x86_64__)
 static inline void outl(uint16_t port, uint32_t val) {
     __asm__ volatile ("outl %0, %1" : : "a"(val), "Nd"(port));
 }
@@ -12,6 +13,58 @@ static inline uint32_t inl(uint16_t port) {
     __asm__ volatile ("inl %1, %0" : "=a"(val) : "Nd"(port));
     return val;
 }
+#endif
+
+static inline void halt_forever(void) {
+    for (;;) {
+#if defined(__aarch64__)
+        __asm__ volatile ("wfi");
+#else
+        __asm__ volatile ("hlt");
+#endif
+    }
+}
+
+#if defined(__aarch64__)
+// Apply the IET_ABS_ADDR relocations to the kernel image at its final address.
+// x86 does this inside the kernel (KStart32.ZC:109-114) after the mode ladder;
+// AArch64 has no mode ladder and no assembler for the kernel yet, so it runs
+// here instead. Layout written by CMain.ZC:525-529 is packed: a type byte, a
+// U32 count at offset 1, a zero byte, then U32 offsets from offset 6.
+static void patch_abs_addrs(uint32_t boot_base, uint32_t patch_table_base) {
+    const uint8_t *pt = (const uint8_t *)(uintptr_t)patch_table_base;
+    uint32_t count;
+    memcpy(&count, pt + 1, sizeof(count));
+    const uint8_t *list = pt + 6;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t off;
+        memcpy(&off, list + i * sizeof(off), sizeof(off));
+        uint32_t *target = (uint32_t *)(uintptr_t)(off + boot_base);
+        *target += boot_base;
+    }
+}
+
+// AArch64 instruction caches are not coherent with the data side, and Limine
+// hands off with both caches enabled. The kernel image is written here as
+// data, so it must be cleaned to the point of unification and the I-cache
+// invalidated before the first instruction fetch from it. Line sizes come from
+// CTR_EL0: IminLine and DminLine are log2 words and can differ.
+static void sync_icache(uintptr_t addr, size_t len) {
+    uint64_t ctr;
+    __asm__ volatile ("mrs %0, ctr_el0" : "=r"(ctr));
+    const size_t dline = 4u << ((ctr >> 16) & 0xf);
+    const size_t iline = 4u << (ctr & 0xf);
+
+    for (uintptr_t p = addr & ~(uintptr_t)(dline - 1); p < addr + len; p += dline)
+        __asm__ volatile ("dc cvau, %0" :: "r"(p) : "memory");
+    __asm__ volatile ("dsb ish" ::: "memory");
+
+    for (uintptr_t p = addr & ~(uintptr_t)(iline - 1); p < addr + len; p += iline)
+        __asm__ volatile ("ic ivau, %0" :: "r"(p) : "memory");
+    __asm__ volatile ("dsb ish" ::: "memory");
+    __asm__ volatile ("isb" ::: "memory");
+}
+#endif
 
 __attribute__((used, section(".limine_requests_start")))
 static volatile uint64_t limine_requests_start_marker[] = LIMINE_REQUESTS_START_MARKER;
@@ -171,7 +224,9 @@ struct CKernel {
 #define RLF_VESA  0b010
 #define RLF_32BIT 0b100
 
+#if defined(__x86_64__)
 extern symbol trampoline, trampoline_end;
+#endif
 
 struct E801 {
     size_t lowermem;
@@ -208,7 +263,12 @@ void kmain(void) {
     struct limine_file *module_kernel = module_request.response->modules[0];
     struct CKernel *kernel = module_kernel->address;
 
+#if defined(__x86_64__)
     const size_t trampoline_size = (uintptr_t)trampoline_end - (uintptr_t)trampoline;
+#else
+    // No mode ladder on AArch64, so nothing to relocate a trampoline for.
+    const size_t trampoline_size = 0;
+#endif
     const size_t boot_stack_size = 32768;
     const size_t final_size = align_up_u64(module_kernel->size + trampoline_size, 16) + boot_stack_size;
 
@@ -234,7 +294,7 @@ void kmain(void) {
     }
     if (final_address == (uintptr_t)-1) {
         printf("ERROR: could not find valid final address");
-        for (;;) { asm("hlt"); }
+        halt_forever();
     }
 
 	printf("final_address: 0x%X\n", final_address);
@@ -397,6 +457,11 @@ void kmain(void) {
     // top-of-space uncached alias doesn't overlap the BAR). The kernel then just
     // flips the BAR's identity page to uncached (see XhciMmioMap). Legacy 0xCF8
     // config access works on UEFI here, so a plain brute scan finds them.
+    //
+    // AArch64 has no port I/O space; the equivalent scan walks PCIe ECAM, whose
+    // base comes from the DTB or UEFI rather than a fixed port pair. Absent
+    // that, mem_physical_space covers RAM and the framebuffer only.
+#if defined(__x86_64__)
     for (uint32_t bus = 0; bus < 256; bus++)
         for (uint32_t dev = 0; dev < 32; dev++)
             for (uint32_t fun = 0; fun < 8; fun++) {
@@ -417,13 +482,16 @@ void kmain(void) {
                 if (kernel->mem_physical_space < top)
                     kernel->mem_physical_space = top;
             }
+#endif
 
     kernel->mem_physical_space = align_up_u64(kernel->mem_physical_space, 0x200000);
 
+#if defined(__x86_64__)
     void *sys_gdt_ptr = (void *)&kernel->sys_gdt_ptr - (uintptr_t)module_kernel->address;
     sys_gdt_ptr += final_address;
 
     printf("sys_gdt_ptr: 0x%X\n", sys_gdt_ptr);
+#endif
 
     void *sys_smbios_entry = (void *)smbios_request.response->entry_32;
     if (sys_smbios_entry != NULL) {
@@ -432,9 +500,11 @@ void kmain(void) {
 
     memcpy(kernel->sys_disk_uuid, &module_kernel->gpt_disk_uuid, sizeof(kernel->sys_disk_uuid));
 
+#if defined(__x86_64__)
     void *const trampoline_phys = (void *)final_address + module_kernel->size;
 
 	printf("trampoline_phys: 0x%X\n", trampoline_phys);
+#endif
 
     const uintptr_t boot_stack = final_address + final_size;
 
@@ -449,10 +519,13 @@ void kmain(void) {
 
     kernel->sys_bootloader_id = BL_LIMINE;
 
+#if defined(__x86_64__)
     memcpy(trampoline_phys, trampoline, trampoline_size);
+#endif
     memcpy((void *)final_address, kernel, module_kernel->size);
 
 //    printf("\nDEBUG: halting."); for (;;);
+#if defined(__x86_64__)
     asm volatile (
         "jmp *%0"
         :
@@ -460,6 +533,22 @@ void kmain(void) {
           "c"(sys_gdt_ptr), "d"(boot_stack),
           "S"(kernel->boot_patch_table_base), "D"(kernel->boot_base)
         : "memory");
+#else
+    // Limine enters at EL1 with the MMU and both caches already on, so there
+    // is no mode ladder to walk and no GDT to load: relocate the image, make
+    // it visible to the instruction side, then branch to it.
+    patch_abs_addrs(kernel->boot_base, kernel->boot_patch_table_base);
+    sync_icache(final_address, module_kernel->size);
+
+    printf("entering kernel at 0x%X, sp 0x%X\n", entry_point, boot_stack);
+
+    __asm__ volatile (
+        "mov sp, %1\n"
+        "br  %0\n"
+        :
+        : "r"(entry_point), "r"(boot_stack)
+        : "memory");
+#endif
 
     __builtin_unreachable();
 }
