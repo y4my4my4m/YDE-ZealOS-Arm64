@@ -1,0 +1,8 @@
+#exe {
+	Cd(__DIR__);;
+}
+#include "/Kernel/KernelA.HH"
+
+I64 a64_probe_a;
+
+a64_probe_a = 42;

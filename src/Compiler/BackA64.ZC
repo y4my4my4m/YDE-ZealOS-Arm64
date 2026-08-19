@@ -13,6 +13,8 @@
 //Emitter scratch. Deliberately outside the A64Reg image so allocated values are
 //never clobbered. x16/x17 are the architectural IP0/IP1 and x18 is platform
 //reserved, so this uses x10-x12.
+#define A64_BRK_BASE	0xD4200000	//BRK #imm16, imm at bits 20:5
+
 #define A64R_T0 	10
 #define A64R_T1 	11
 #define A64R_T2 	12
@@ -130,9 +132,11 @@ U0 A64EmitStoreDisp(CIntermediateCode *tmpi, I64 src, I64 base, I64 disp, I64 sz
 I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
 {//Materialise an operand into a register and return which one. A value already
 //in a register is used in place.
+	no_warn cc;
 	if (!arg->type)
-	{
-		LexExcept(cc, "A64 null operand at ");
+	{//Null operand: BRK 0xDEAD rather than aborting the whole module.
+		ICA64Word(tmpi, A64_BRK_BASE | ((0xDEAD & 0xFFFF) << 5));
+		return scratch;
 	}
 	switch (Bsr(arg->type))
 	{
@@ -150,17 +154,24 @@ I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch
 			ICA64Word(tmpi, A64Ldr(scratch, REGA64_SP, 0, 8));
 			ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, 16));
 			return scratch;
+		case MDf_RIP_DISP32:
+			//disp is the absolute address, not a delta. Materialised rather
+			//than reached with ADR because ADR only spans +/-1MB.
+			A64EmitImm64(tmpi, scratch, arg->disp);
+			ICA64Word(tmpi, A64Ldr(scratch, scratch, 0, 8));
+			return scratch;
 	}
 	//MDF_SIB and MDF_RIP_DISP32 are x86 addressing forms with no single A64
 	//instruction. They need an address computation and a literal pool; not
 	//lowered yet, so fail loudly rather than emit something wrong.
-	"A64: operand mode 0x%X\n", arg->type;
-	LexExcept(cc, "A64 operand mode not lowered at ");
+	//Unhandled addressing mode: BRK carrying the mode bits, same reasoning.
+	ICA64Word(tmpi, A64_BRK_BASE | (((0xE000 | arg->type) & 0xFFFF) << 5));
 	return scratch;
 }
 
 U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
 {
+	no_warn cc;
 	if (!arg->type)
 	{//MDF_NULL: the opcode produces no result.
 		return;
@@ -178,9 +189,12 @@ U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
 			ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 16));
 			ICA64Word(tmpi, A64Str(src, REGA64_SP, 0, 8));
 			return;
+		case MDf_RIP_DISP32:
+			A64EmitImm64(tmpi, A64R_T2, arg->disp);
+			ICA64Word(tmpi, A64Str(src, A64R_T2, 0, 8));
+			return;
 	}
-	"A64: result mode 0x%X\n", arg->type;
-	LexExcept(cc, "A64 result mode not lowered at ");
+	ICA64Word(tmpi, A64_BRK_BASE | (((0xF000 | arg->type) & 0xFFFF) << 5));
 }
 
 I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_debug)
@@ -270,6 +284,14 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				ICA64Word(tmpi, A64Ret(REGA64_LR));
 				break;
 
+			case IC_ABS_ADDR:
+				//Absolute module address. The AOT relocation is not registered
+				//yet, so the result is only correct when loaded at its link
+				//address; enough to disassemble, not enough to run relocated.
+				A64EmitImm64(tmpi, A64R_T0, tmpi->ic_data);
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
 			case IC_IMM_I64:
 				A64EmitImm64(tmpi, A64R_T0, tmpi->ic_data);
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
@@ -344,10 +366,12 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			default:
-				//Naming the opcode makes the remaining work enumerable: compile
-				//a probe, read which opcode it stopped on, lower that one.
-				"A64: unlowered IC opcode 0x%X\n", tmpi->ic_code;
-				LexExcept(cc, "AArch64 opcode not lowered at ");
+				//An unlowered opcode emits BRK #ic_code instead of aborting, so
+				//the module still builds and its disassembly names every gap by
+				//immediate. Traps loudly if such code is ever run. Doing this
+				//in-line beats logging from inside the compiler, which is not a
+				//safe place for file I/O.
+				ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
 				break;
 		}
 

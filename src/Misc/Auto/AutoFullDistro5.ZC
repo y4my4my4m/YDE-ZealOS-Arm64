@@ -82,4 +82,68 @@ U0 MakeMyISO()
 	Free(out_iso_filename);
 }
 MakeMyISO;
+
+//AArch64 cross-compile probe. Runs after the x86 build so a failure here cannot
+//affect the ISO. The result is extracted and disassembled on the host.
+//A ladder of increasingly complete probes for TARGET_A64. The outcome is
+//signalled by which marker files exist, not by formatted text: StrPrint and
+//StrCat on globals from this script killed the build before it could write.
+
+try
+{
+	Comp("/Compiler/A64P1", , "/Tmp/A64P1.ZXE", , TARGET_A64);
+	FileWrite("/Tmp/P1OK", "1", 1);
+}
+catch
+{
+	FileWrite("/Tmp/P1BAD", "1", 1);
+	Fs->catch_except = TRUE;
+}
+
+try
+{
+	Comp("/Compiler/A64P2", , "/Tmp/A64P2.ZXE", , TARGET_A64);
+	FileWrite("/Tmp/P2OK", "1", 1);
+}
+catch
+{
+	FileWrite("/Tmp/P2BAD", "1", 1);
+	Fs->catch_except = TRUE;
+}
+
+try
+{
+	Comp("/Compiler/A64P3", , "/Tmp/A64P3.ZXE", , TARGET_A64);
+	FileWrite("/Tmp/P3OK", "1", 1);
+}
+catch
+{
+	FileWrite("/Tmp/P3BAD", "1", 1);
+	Fs->catch_except = TRUE;
+}
+
+try
+{
+	Comp("/Compiler/A64P4", , "/Tmp/A64P4.ZXE", , TARGET_A64);
+	FileWrite("/Tmp/P4OK", "1", 1);
+}
+catch
+{
+	FileWrite("/Tmp/P4BAD", "1", 1);
+	Fs->catch_except = TRUE;
+}
+
+//x86 control for the first probe that fails, so a difference is attributable
+//to the back end rather than to the source.
+try
+{
+	Comp("/Compiler/A64P3", , "/Tmp/X64P3.ZXE", , TARGET_X64);
+	FileWrite("/Tmp/X3OK", "1", 1);
+}
+catch
+{
+	FileWrite("/Tmp/X3BAD", "1", 1);
+	Fs->catch_except = TRUE;
+}
+
 OutU8(0x501,0x31);
