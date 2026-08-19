@@ -962,8 +962,10 @@ a64blk_done:
 }
 
 U0 ParseAnyAsmBlk(CCompCtrl *cc, I64 comp_flags)
-{
-	if (A64Target(cc) == TARGET_A64)
+{//COCTarget, not a local predicate: an asm block inside code the compiler is
+//about to run on the host must assemble for the host, which covers
+//LexExpression2Bin as well as exe blocks.
+	if (COCTarget(cc) == TARGET_A64)
 		ParseA64Blk(cc, comp_flags);
 	else
 		ParseAsmBlk(cc, comp_flags);

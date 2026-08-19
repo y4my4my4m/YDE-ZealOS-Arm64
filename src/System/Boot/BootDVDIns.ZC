@@ -11,11 +11,11 @@
 #define BOOT_DIR					"/Boot"
 #define BOOT_DIR_DVD_KERNEL_ZXE	BOOT_DIR "/DVD" KERNEL_ZXE
 
-U0 MakeAll(I64 target=TARGET_X64)
+U0 MakeAll()
 {
-	if (Comp("/Compiler/Compiler", "Compiler",, ':', target))
+	if (Comp("/Compiler/Compiler", "Compiler",, ':'))
 		throw;
-	if (Comp("/Kernel/Kernel", "Kernel",, ':', target))
+	if (Comp("/Kernel/Kernel", "Kernel",, ':'))
 		throw;
 }
 

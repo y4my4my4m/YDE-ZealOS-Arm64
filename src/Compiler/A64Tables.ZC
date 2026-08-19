@@ -2,9 +2,6 @@
 //byte-validated against llvm-mc; base words here must equal the words that
 //file produces with every variable field zero.
 
-#define TARGET_X64	0
-#define TARGET_A64	1
-
 #define A64_NOP		0xD503201F
 
 //Value slots. Every A64 operand field has one canonical (lsb, width), so the
@@ -623,23 +620,6 @@ CA64Name a64_sysop_table[A64_SYSOPS_NUM] = {
 };
 
 CHashTable	*a64_asm_hash = NULL;
-I64			 a64_target = TARGET_X64;
-
-I64 A64Target(CCompCtrl *cc)
-{//#exe blocks JIT on the host, so they always assemble for the host.
-	if (cc->flags & CCF_EXE_BLK)
-		return TARGET_X64;
-	return a64_target;
-}
-
-public I64 A64TargetSet(I64 target)
-{//Set by Comp() from its target argument; the value applies to the whole
-//compilation unit.
-	I64 old = a64_target;
-
-	a64_target = target;
-	return old;
-}
 
 U0 A64FieldSet(CA64Ins *ins, I64 slot, I64 val)
 {
