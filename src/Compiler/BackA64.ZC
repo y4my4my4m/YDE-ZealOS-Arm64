@@ -1091,7 +1091,108 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 							A64EmitImm64(tmpi, A64R_T0, tmpi->arg2.disp);
 							break;
 
-						case IC_JMP:
+			default:
+							//MDF_SIB, MDF_IMM and MDF_STACK bit bases. x86 loads
+							//these into a register and bit-tests the register,
+							//which drops the memory bit base. Not reproduced.
+							ICA64Word(tmpi, A64_BRK_BASE | (((0xE200 | tmpi->arg2.type) & 0xFFFF) << 5));
+							break;
+					}
+				}
+				else
+				{
+					bt_base = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T0);
+				}
+				bt_idx = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+				if (bt_gpr_base)
+				{//LSLV masks the shift amount modulo 64.
+					ICA64Word(tmpi, A64Movz(A64R_T2, 1));
+					ICA64Word(tmpi, A64Lslv(A64R_T1, A64R_T2, bt_idx));
+				}
+				else
+				{//ASR rounds toward -inf, so a negative offset addresses the
+				//byte before the base, as on x86.
+					ICA64Word(tmpi, A64AsrImm(A64R_T2, bt_idx, 3));
+					ICA64Word(tmpi, A64AddReg(A64R_T0, bt_base, A64R_T2));
+					ICA64Word(tmpi, A64AndImm(A64R_T2, bt_idx, 7));
+					ICA64Word(tmpi, A64Movz(A64R_T1, 1));
+					ICA64Word(tmpi, A64Lslv(A64R_T1, A64R_T1, A64R_T2));
+				}
+				if (bt_gpr_base)
+				{
+					ICA64Word(tmpi, A64TstReg(bt_base, A64R_T1));
+					if (tmpi->ic_code == IC_BTS || tmpi->ic_code == IC_LBTS)
+					{
+						ICA64Word(tmpi, A64OrrReg(bt_base, bt_base, A64R_T1));
+					}
+					else if (tmpi->ic_code == IC_BTR || tmpi->ic_code == IC_LBTR)
+					{//BIC: AND with the inverted Rm.
+						ICA64Word(tmpi, A64LogicReg(0, 1, bt_base, bt_base, A64R_T1, 1, 0, 0));
+					}
+					else if (tmpi->ic_code == IC_BTC || tmpi->ic_code == IC_LBTC)
+					{
+						ICA64Word(tmpi, A64EorReg(bt_base, bt_base, A64R_T1));
+					}
+				}
+				else if (tmpi->ic_code == IC_BT)
+				{
+					ICA64Word(tmpi, A64Ldr(A64R_T2, A64R_T0, 0, 1));
+					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
+				}
+				else if (tmpi->ic_flags & ICF_LOCK)
+				{//LDAXRB/STLXRB retry loop. Byte granularity imposes no
+				//alignment requirement, unlike the 64-bit exclusives. x13
+				//carries the store status and sits outside the A64Reg image.
+				//The CBNZ displacement of -16 is four words back to the LDAXRB.
+					ICA64Word(tmpi, A64Ldaxr(A64R_T2, A64R_T0, 1));
+					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
+					if (tmpi->ic_code == IC_LBTS || tmpi->ic_code == IC_BTS)
+					{
+						ICA64Word(tmpi, A64OrrReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					else if (tmpi->ic_code == IC_LBTR || tmpi->ic_code == IC_BTR)
+					{
+						ICA64Word(tmpi, A64LogicReg(0, 1, A64R_T2, A64R_T2, A64R_T1, 1, 0, 0));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64EorReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					ICA64Word(tmpi, A64Stlxr(REGA64_X13, A64R_T2, A64R_T0, 1));
+					ICA64Word(tmpi, A64Cbnz(REGA64_X13, -16, 0));
+					//x86 LOCK is a full fence; acquire plus release is not.
+					ICA64Word(tmpi, A64Dmb());
+				}
+				else
+				{
+					ICA64Word(tmpi, A64Ldr(A64R_T2, A64R_T0, 0, 1));
+					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
+					if (tmpi->ic_code == IC_BTS)
+					{
+						ICA64Word(tmpi, A64OrrReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					else if (tmpi->ic_code == IC_BTR)
+					{
+						ICA64Word(tmpi, A64LogicReg(0, 1, A64R_T2, A64R_T2, A64R_T1, 1, 0, 0));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64EorReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					ICA64Word(tmpi, A64Str(A64R_T2, A64R_T0, 0, 1));
+				}
+				if (bt_res_used)
+				{//CF after BT is the old bit, so SETC becomes CSET NE off the
+				//TST. Nothing between the TST and here writes NZCV.
+					ICA64Word(tmpi, A64Cset(REG_RAX, A64C_NE));
+					if (tmpi->res.type.mode)
+					{
+						A64RegToArg(cc, tmpi, &tmpi->res, REG_RAX);
+					}
+				}
+				break;
+
+			case IC_JMP:
 				//B reaches +/-128MB, so the only shrink left is dropping a branch
 				//to the next instruction.
 				lb = OptLabelFwd(tmpi->ic_data);
@@ -1610,106 +1711,6 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				ICA64Word(tmpi, A64_BRK_BASE | (((0x9000 | tmpi->ic_code) & 0xFFFF) << 5));
 				break;
 
-			default:
-							//MDF_SIB, MDF_IMM and MDF_STACK bit bases. x86 loads
-							//these into a register and bit-tests the register,
-							//which drops the memory bit base. Not reproduced.
-							ICA64Word(tmpi, A64_BRK_BASE | (((0xE200 | tmpi->arg2.type) & 0xFFFF) << 5));
-							break;
-					}
-				}
-				else
-				{
-					bt_base = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T0);
-				}
-				bt_idx = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
-				if (bt_gpr_base)
-				{//LSLV masks the shift amount modulo 64.
-					ICA64Word(tmpi, A64Movz(A64R_T2, 1));
-					ICA64Word(tmpi, A64Lslv(A64R_T1, A64R_T2, bt_idx));
-				}
-				else
-				{//ASR rounds toward -inf, so a negative offset addresses the
-				//byte before the base, as on x86.
-					ICA64Word(tmpi, A64AsrImm(A64R_T2, bt_idx, 3));
-					ICA64Word(tmpi, A64AddReg(A64R_T0, bt_base, A64R_T2));
-					ICA64Word(tmpi, A64AndImm(A64R_T2, bt_idx, 7));
-					ICA64Word(tmpi, A64Movz(A64R_T1, 1));
-					ICA64Word(tmpi, A64Lslv(A64R_T1, A64R_T1, A64R_T2));
-				}
-				if (bt_gpr_base)
-				{
-					ICA64Word(tmpi, A64TstReg(bt_base, A64R_T1));
-					if (tmpi->ic_code == IC_BTS || tmpi->ic_code == IC_LBTS)
-					{
-						ICA64Word(tmpi, A64OrrReg(bt_base, bt_base, A64R_T1));
-					}
-					else if (tmpi->ic_code == IC_BTR || tmpi->ic_code == IC_LBTR)
-					{//BIC: AND with the inverted Rm.
-						ICA64Word(tmpi, A64LogicReg(0, 1, bt_base, bt_base, A64R_T1, 1, 0, 0));
-					}
-					else if (tmpi->ic_code == IC_BTC || tmpi->ic_code == IC_LBTC)
-					{
-						ICA64Word(tmpi, A64EorReg(bt_base, bt_base, A64R_T1));
-					}
-				}
-				else if (tmpi->ic_code == IC_BT)
-				{
-					ICA64Word(tmpi, A64Ldr(A64R_T2, A64R_T0, 0, 1));
-					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
-				}
-				else if (tmpi->ic_flags & ICF_LOCK)
-				{//LDAXRB/STLXRB retry loop. Byte granularity imposes no
-				//alignment requirement, unlike the 64-bit exclusives. x13
-				//carries the store status and sits outside the A64Reg image.
-				//The CBNZ displacement of -16 is four words back to the LDAXRB.
-					ICA64Word(tmpi, A64Ldaxr(A64R_T2, A64R_T0, 1));
-					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
-					if (tmpi->ic_code == IC_LBTS || tmpi->ic_code == IC_BTS)
-					{
-						ICA64Word(tmpi, A64OrrReg(A64R_T2, A64R_T2, A64R_T1));
-					}
-					else if (tmpi->ic_code == IC_LBTR || tmpi->ic_code == IC_BTR)
-					{
-						ICA64Word(tmpi, A64LogicReg(0, 1, A64R_T2, A64R_T2, A64R_T1, 1, 0, 0));
-					}
-					else
-					{
-						ICA64Word(tmpi, A64EorReg(A64R_T2, A64R_T2, A64R_T1));
-					}
-					ICA64Word(tmpi, A64Stlxr(REGA64_X13, A64R_T2, A64R_T0, 1));
-					ICA64Word(tmpi, A64Cbnz(REGA64_X13, -16, 0));
-					//x86 LOCK is a full fence; acquire plus release is not.
-					ICA64Word(tmpi, A64Dmb());
-				}
-				else
-				{
-					ICA64Word(tmpi, A64Ldr(A64R_T2, A64R_T0, 0, 1));
-					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
-					if (tmpi->ic_code == IC_BTS)
-					{
-						ICA64Word(tmpi, A64OrrReg(A64R_T2, A64R_T2, A64R_T1));
-					}
-					else if (tmpi->ic_code == IC_BTR)
-					{
-						ICA64Word(tmpi, A64LogicReg(0, 1, A64R_T2, A64R_T2, A64R_T1, 1, 0, 0));
-					}
-					else
-					{
-						ICA64Word(tmpi, A64EorReg(A64R_T2, A64R_T2, A64R_T1));
-					}
-					ICA64Word(tmpi, A64Str(A64R_T2, A64R_T0, 0, 1));
-				}
-				if (bt_res_used)
-				{//CF after BT is the old bit, so SETC becomes CSET NE off the
-				//TST. Nothing between the TST and here writes NZCV.
-					ICA64Word(tmpi, A64Cset(REG_RAX, A64C_NE));
-					if (tmpi->res.type.mode)
-					{
-						A64RegToArg(cc, tmpi, &tmpi->res, REG_RAX);
-					}
-				}
-				break;
 			case IC_BSF:
 				//x86 is BSF then JNE over a NOT, so a zero source yields -1, not
 				//the 64 that RBIT+CLZ gives. CSINV restores it. Result is left
