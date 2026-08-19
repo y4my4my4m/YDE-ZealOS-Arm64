@@ -165,8 +165,11 @@ static void fb_splash(void)
         fb_rect(0, y, fb_w, 1, c);
     }
 
-    fb_text(fb_w / 2 - 8 * 4 * 5, 90, "YDE", 0x30D5C8, 8);
-    fb_text(fb_w / 2 - 8 * 3 * 7, 190, "AARCH64", 0xE0E0F0, 3);
+    // Deliberately not branded YDE: no ZealC runs here. This is the C
+    // substrate probe, and a splash reading "YDE" invites the reading that the
+    // OS booted.
+    fb_text(fb_w / 2 - 8 * 4 * 3, 90, "A64", 0x30D5C8, 8);
+    fb_text(fb_w / 2 - 8 * 3 * 9, 190, "PROTOTYPE", 0xE0E0F0, 3);
 
     static const char *rows[] = {
         "EL1 - MMU",
@@ -694,7 +697,7 @@ void _start(void)
     line("FB size       : ", (fb_w << 32) | fb_h);
     fb_splash();
 
-    puts_raw("\r\n=== KStartA64 prototype OK ===\r\n");
+    puts_raw("\r\n=== A64 substrate OK (C prototype, no ZealC) ===\r\n");
     for (;;)
         __asm__ volatile("wfi");
 }
