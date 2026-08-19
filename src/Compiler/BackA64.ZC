@@ -13,6 +13,8 @@
 //Emitter scratch. Deliberately outside the A64Reg image so allocated values are
 //never clobbered. x16/x17 are the architectural IP0/IP1 and x18 is platform
 //reserved, so this uses x10-x12.
+#define A64_BR_UNKNOWN	0x7FFFFFFFFFFFFFFF	//label not yet placed
+
 #define A64_BRK_BASE	0xD4200000	//BRK #imm16, imm at bits 20:5
 
 #define A64R_T0 	10
@@ -197,6 +199,231 @@ U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
 	ICA64Word(tmpi, A64_BRK_BASE | (((0xF000 | arg->type) & 0xFFFF) << 5));
 }
 
+//--- Size-aware access ------------------------------------------------------
+//Operands carry a raw type; a byte store must not write eight bytes. x86 gets
+//this from the operand-size prefix, so the size has to be reconstructed here.
+
+I64 A64RtSize(I64 rt)
+{//Bytes an lvalue of this raw type occupies.
+	switch (rt & RTG_MASK)
+	{
+		case RT_I8:
+		case RT_U8:
+			return 1;
+		case RT_I16:
+		case RT_U16:
+			return 2;
+		case RT_I32:
+		case RT_U32:
+			return 4;
+	}
+	return 8;
+}
+
+U0 A64EmitLoadRt(CIntermediateCode *tmpi, I64 dst, I64 base, I64 disp, I64 rt)
+{//Sign or zero extend on the way in, matching the raw type.
+	I64 sz = A64RtSize(rt);
+
+	if (sz == 8 || (rt & RTF_UNSIGNED))
+	{
+		A64EmitLoadDisp(tmpi, dst, base, disp, sz);
+		return;
+	}
+	if (-256 <= disp <= 255)
+	{
+		ICA64Word(tmpi, A64Ldurs(dst, base, disp, sz));
+		return;
+	}
+	A64EmitImm64(tmpi, A64R_T2, disp);
+	ICA64Word(tmpi, A64AddReg(A64R_T2, base, A64R_T2));
+	ICA64Word(tmpi, A64Ldurs(dst, A64R_T2, 0, sz));
+}
+
+U0 A64EmitStoreRt(CIntermediateCode *tmpi, I64 src, I64 base, I64 disp, I64 rt)
+{
+	A64EmitStoreDisp(tmpi, src, base, disp, A64RtSize(rt));
+}
+
+U0 A64EmitExtendRt(CIntermediateCode *tmpi, I64 dst, I64 rt)
+{//Narrow a 64-bit register to the raw type, as an x86 partial-register write
+//would have. UBFM/SBFM with an immediate width.
+	I64 sz = A64RtSize(rt), bits;
+
+	if (sz == 8)
+	{
+		return;
+	}
+	bits = sz << 3;
+	if (rt & RTF_UNSIGNED)
+	{
+		ICA64Word(tmpi, A64AndImm(dst, dst, (1 << bits) - 1));
+		return;
+	}
+	ICA64Word(tmpi, A64LslImm(dst, dst, 64 - bits));
+	ICA64Word(tmpi, A64AsrImm(dst, dst, 64 - bits));
+}
+
+I64 A64ArgToRegRt(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch, I64 rt)
+{//As A64ArgToReg but honouring the raw type for memory forms, so a byte load
+//does not read eight bytes.
+	if (arg->type && Bsr(arg->type) == MDf_DISP)
+	{
+		A64EmitLoadRt(tmpi, scratch, A64Reg(arg->reg & 0xFF), arg->disp, rt);
+		return scratch;
+	}
+	return A64ArgToReg(cc, tmpi, arg, scratch);
+}
+
+U0 A64RegToArgRt(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src, I64 rt)
+{
+	if (arg->type && Bsr(arg->type) == MDf_DISP)
+	{
+		A64EmitStoreRt(tmpi, src, A64Reg(arg->reg & 0xFF), arg->disp, rt);
+		return;
+	}
+	A64RegToArg(cc, tmpi, arg, src);
+}
+
+U0 A64EmitAddConst(CIntermediateCode *tmpi, I64 dst, I64 src, I64 val)
+{//ADD/SUB take a 12-bit immediate; anything wider goes through a scratch.
+	if (0 <= val <= 4095)
+	{
+		ICA64Word(tmpi, A64AddImm(dst, src, val));
+		return;
+	}
+	if (-4095 <= val < 0)
+	{
+		ICA64Word(tmpi, A64SubImm(dst, src, -val));
+		return;
+	}
+	A64EmitImm64(tmpi, A64R_T2, val);
+	ICA64Word(tmpi, A64AddReg(dst, src, A64R_T2));
+}
+
+//--- Branches ---------------------------------------------------------------
+//Pass 9 is a shrink-only fixed point: ParseLib raises "Pass:9 Code Size" if the
+//code grows between passes. So a branch may only ever move from the long form
+//to the short one, never back. The choice is made sticky through ICF_SHORT_JMP,
+//exactly as the x86 emitter does at OptPass789A.ZC:296-306, and an unresolved
+//label (addr still INVALID_PTR on an early pass) takes the long form.
+
+I64 A64CmpCond(CIntermediateCode *tmpi, I64 signed_cond, I64 unsigned_cond)
+{//Pick the condition by the operand signedness the IC carries.
+	if (tmpi->ic_flags & ICF_USE_UNSIGNED)
+	{
+		return unsigned_cond;
+	}
+	if (tmpi->ic_class && (tmpi->ic_class->raw_type & RTF_UNSIGNED))
+	{
+		return unsigned_cond;
+	}
+	return signed_cond;
+}
+
+I64 A64BrDisp(CIntermediateCode *tmpi, CCodeMisc *lb, I64 rip)
+{//Byte displacement from here to the label, or A64_BR_UNKNOWN while the label
+//address is still unresolved on an early pass.
+	no_warn tmpi;
+	if (!lb || lb->addr == INVALID_PTR)
+	{
+		return A64_BR_UNKNOWN;
+	}
+	return lb->addr - rip;
+}
+
+U0 A64EmitBrAlways(CIntermediateCode *tmpi, I64 rip, U8 *buf)
+{//B reaches +/-128MB, so no long form is needed.
+	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip);
+
+	no_warn buf;
+
+	if (disp == A64_BR_UNKNOWN)
+	{
+		disp = 0;
+	}
+	ICA64Word(tmpi, A64B(disp));
+}
+
+U0 A64EmitBrCond(CIntermediateCode *tmpi, I64 rip, I64 cond, U8 *buf)
+{//Short form is one B.cond within +/-1MB. The long form inverts the condition
+//over an unconditional B, which reaches +/-128MB and costs two instructions.
+	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip);
+
+	no_warn buf;
+
+	if (tmpi->ic_flags & ICF_SHORT_JMP ||
+		(disp != A64_BR_UNKNOWN && -1048576 <= disp <= 1048572))
+	{
+		tmpi->ic_flags |= ICF_SHORT_JMP;
+		ICA64Word(tmpi, A64BCond(cond, disp));
+		return;
+	}
+	ICA64Word(tmpi, A64BCond(cond ^ 1, 8));
+	ICA64Word(tmpi, A64B(disp - 4));
+}
+
+U0 A64EmitBrCbz(CIntermediateCode *tmpi, I64 rip, I64 rt, Bool nonzero, U8 *buf)
+{//CBZ/CBNZ reach +/-1MB; the long form is the inverted test over a B.
+	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip);
+
+	no_warn buf;
+
+	if (tmpi->ic_flags & ICF_SHORT_JMP ||
+		(disp != A64_BR_UNKNOWN && -1048576 <= disp <= 1048572))
+	{
+		tmpi->ic_flags |= ICF_SHORT_JMP;
+		if (nonzero)
+		{
+			ICA64Word(tmpi, A64Cbnz(rt, disp));
+		}
+		else
+		{
+			ICA64Word(tmpi, A64Cbz(rt, disp));
+		}
+		return;
+	}
+	if (nonzero)
+	{
+		ICA64Word(tmpi, A64Cbz(rt, 8));
+	}
+	else
+	{
+		ICA64Word(tmpi, A64Cbnz(rt, 8));
+	}
+	ICA64Word(tmpi, A64B(disp - 4));
+}
+
+U0 A64EmitBrTbz(CIntermediateCode *tmpi, I64 rip, I64 rt, I64 bit, Bool set, U8 *buf)
+{//TBZ/TBNZ reach only +/-32KB, so the long form matters far more often here.
+	I64 disp = A64BrDisp(tmpi, OptLabelFwd(tmpi->ic_data), rip);
+
+	no_warn buf;
+
+	if (tmpi->ic_flags & ICF_SHORT_JMP ||
+		(disp != A64_BR_UNKNOWN && -32768 <= disp <= 32764))
+	{
+		tmpi->ic_flags |= ICF_SHORT_JMP;
+		if (set)
+		{
+			ICA64Word(tmpi, A64Tbnz(rt, bit, disp));
+		}
+		else
+		{
+			ICA64Word(tmpi, A64Tbz(rt, bit, disp));
+		}
+		return;
+	}
+	if (set)
+	{
+		ICA64Word(tmpi, A64Tbz(rt, bit, 8));
+	}
+	else
+	{
+		ICA64Word(tmpi, A64Tbnz(rt, bit, 8));
+	}
+	ICA64Word(tmpi, A64B(disp - 4));
+}
+
 I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_debug)
 {
 	CIntermediateCode	*tmpi, *tmpi_next;
@@ -206,6 +433,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	//be declared here rather than inside a case.
 	I64					 cond, bt_base, bt_gpr_base, bt_idx, bt_ptr, bt_res_used;
 	I64					 sw_p1, sw_p2, sw_sz;
+	I64					 base, bitn, lvoff, mask, rt, step, disp, bits;
 
 	no_warn reg_offsets;
 	if (_debug)
@@ -834,7 +1062,191 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 							A64EmitImm64(tmpi, A64R_T0, tmpi->arg2.disp);
 							break;
 
-						default:
+						case IC_JMP:
+				//B reaches +/-128MB, so the only shrink left is dropping a branch
+				//to the next instruction.
+				lb = OptLabelFwd(tmpi->ic_data);
+				if (!buf && (lb->addr == (rip + 4)))
+				{
+					tmpi->ic_code = IC_NOP1;
+				}
+				else
+				{
+					ICA64Word(tmpi, A64B(A64BrDisp(tmpi, lb, rip)));
+				}
+				break;
+			case IC_BR_ZERO:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				A64EmitBrCbz(tmpi, rip, a, FALSE, buf);
+				break;
+			case IC_BR_NOT_ZERO:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				A64EmitBrCbz(tmpi, rip, a, TRUE, buf);
+				break;
+			case IC_BR_EQU_EQU:
+				//ICCompAndBranch has no ICF_USE_F64 path for equality: a double
+				//compares as its bit pattern.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, A64C_EQ, buf);
+				break;
+			case IC_BR_NOT_EQU:
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, A64C_NE, buf);
+				break;
+			case IC_BR_LESS:
+				if (tmpi->ic_flags & ICF_USE_F64)
+				{//ICFCmpAndBranch has no counterpart: no float operand path exists.
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				else
+				{
+					cond = A64CmpCond(tmpi, A64C_LT, A64C_LO);
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64CmpReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+			case IC_BR_GREATER_EQU:
+				if (tmpi->ic_flags & ICF_USE_F64)
+				{
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				else
+				{
+					cond = A64CmpCond(tmpi, A64C_GE, A64C_HS);
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64CmpReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+			case IC_BR_GREATER:
+				if (tmpi->ic_flags & ICF_USE_F64)
+				{
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				else
+				{
+					cond = A64CmpCond(tmpi, A64C_GT, A64C_HI);
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64CmpReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+			case IC_BR_LESS_EQU:
+				if (tmpi->ic_flags & ICF_USE_F64)
+				{
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				else
+				{
+					cond = A64CmpCond(tmpi, A64C_LE, A64C_LS);
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64CmpReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+			case IC_BR_EQU_EQU2:
+				//has_res: arg2 is also the result, stored after the branch so it
+				//lands only on the fall-through path.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, A64C_EQ, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_NOT_EQU2:
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, A64C_NE, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_LESS2:
+				//OptLib only forms the 2-variants when ICF_USE_F64 is clear, so
+				//there is no float path here.
+				cond = A64CmpCond(tmpi, A64C_LT, A64C_LO);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, cond, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_GREATER_EQU2:
+				cond = A64CmpCond(tmpi, A64C_GE, A64C_HS);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, cond, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_GREATER2:
+				cond = A64CmpCond(tmpi, A64C_GT, A64C_HI);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, cond, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_LESS_EQU2:
+				cond = A64CmpCond(tmpi, A64C_LE, A64C_LS);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, cond, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_AND_ZERO:
+			case IC_BR_AND_NOT_ZERO:
+				//TEST arg1,arg2 then JZ/JNZ. A one-bit immediate mask is TBZ/TBNZ.
+				cond = A64C_EQ;
+				if (tmpi->ic_code == IC_BR_AND_NOT_ZERO)
+				{
+					cond = A64C_NE;
+				}
+				mask = 0;
+				bitn = -1;
+				if (Bsr(tmpi->arg2.type) == MDf_IMM)
+				{
+					mask = tmpi->arg2.disp;
+				}
+				else if (Bsr(tmpi->arg1.type) == MDf_IMM)
+				{
+					mask = tmpi->arg1.disp;
+				}
+				if (mask && !(mask & (mask - 1)))
+				{
+					bitn = Bsf(mask);
+				}
+				if (bitn >= 0)
+				{
+					if (Bsr(tmpi->arg2.type) == MDf_IMM)
+					{
+						a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					}
+					else
+					{
+						a = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T0);
+					}
+					A64EmitBrTbz(tmpi, rip, a, bitn, ToBool(cond == A64C_NE), buf);
+				}
+				else
+				{
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64TstReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+
+			default:
 							//MDF_SIB, MDF_IMM and MDF_STACK bit bases. x86 loads
 							//these into a register and bit-tests the register,
 							//which drops the memory bit base. Not reproduced.

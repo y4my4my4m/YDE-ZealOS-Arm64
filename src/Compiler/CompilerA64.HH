@@ -123,4 +123,26 @@ public class CRegModel
 		*regs_dname;	//DefineList name for %Z display and native pin names
 };
 
+
+//Condition codes, as encoded in the cond field of B.cond, CSEL, CCMP.
+#define A64C_EQ 	0
+#define A64C_NE 	1
+#define A64C_CS 	2	//unsigned >=, also HS
+#define A64C_CC 	3	//unsigned <,  also LO
+#define A64C_MI 	4
+#define A64C_PL 	5
+#define A64C_VS 	6
+#define A64C_VC 	7
+#define A64C_HI 	8	//unsigned >
+#define A64C_LS 	9	//unsigned <=
+#define A64C_GE 	10
+#define A64C_LT 	11
+#define A64C_GT 	12
+#define A64C_LE 	13
+#define A64C_AL 	14
+
+//Aliases the ARM manual also uses; the arms reference both spellings.
+#define A64C_HS 	A64C_CS
+#define A64C_LO 	A64C_CC
+
 #help_index ""
