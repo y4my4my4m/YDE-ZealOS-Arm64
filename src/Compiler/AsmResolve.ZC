@@ -2,8 +2,14 @@ U0 AsmResolve(CCompCtrl *cc, CAsmUnresolvedRef *tmpu, U8 *label, Bool undefined)
 {
 	CAOTImportExport	*tmpie;
 	CAsmUndefHash		*tmpauh;
-	I64					 res = Call(tmpu->machine_code);
+	I64					 res;
 
+	if (tmpu->type >= IET_A64_BASE)
+	{//A64 fixups insert into bitfields; the byte stores below cannot express them.
+		A64Resolve(cc, tmpu, label, undefined);
+		return;
+	}
+	res = Call(tmpu->machine_code);
 	if (undefined)
 	{
 		tmpauh = tmpu->asm_undef_hash;

@@ -9,16 +9,16 @@
 #define BOOT_DIR				"/Boot"
 #define BOOT_DIR_KERNEL_ZXE	BOOT_DIR "/" KERNEL_ZXE
 
-U0 CompComp()
+U0 CompComp(I64 target=TARGET_X64)
 {
-	if (Comp("/Compiler/Compiler", "Compiler",, ':'))
+	if (Comp("/Compiler/Compiler", "Compiler",, ':', target))
 		throw;
 }
 
-U0 MakeAll()
+U0 MakeAll(I64 target=TARGET_X64)
 {
-	CompComp;
-	if (Comp("/Kernel/Kernel", "Kernel",, ':'))
+	CompComp(target);
+	if (Comp("/Kernel/Kernel", "Kernel",, ':', target))
 		throw;
 }
 

@@ -1029,7 +1029,7 @@ Bool ParseStatement(CCompCtrl *cc, I64 try_count=0, CCodeMisc *lb_break=NULL, I6
 	if (comp_flags & CMPF_ONE_ASM_INS)
 	{
 		if (cc->flags & CCF_AOT_COMPILE || cc->aot_depth)
-			ParseAsmBlk(cc, CMPF_ONE_ASM_INS);
+			ParseAnyAsmBlk(cc, CMPF_ONE_ASM_INS);
 		else if (tmpaot = CompJoin(cc, CMPF_ASM_BLK | CMPF_ONE_ASM_INS))
 			CompFixUpJITAsm(cc, tmpaot);
 		fsp_flags = FSF_ASM;
@@ -1083,7 +1083,7 @@ Bool ParseStatement(CCompCtrl *cc, I64 try_count=0, CCodeMisc *lb_break=NULL, I6
 											if (cc->flags & CCF_AOT_COMPILE || cc->aot_depth)
 											{
 												Lex(cc);
-												ParseAsmBlk(cc, 0);
+												ParseAnyAsmBlk(cc, 0);
 												if (cc->flags & CCF_AOT_COMPILE && cc->aot_depth == 1)
 													Lex(cc); //Skip '}' of asm{}
 											}

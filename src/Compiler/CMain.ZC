@@ -40,10 +40,10 @@ U8 *LexStatement2Bin(CCompCtrl *cc, I64 *_type, I64 comp_flags=0)
 	return res;
 }
 
-CAOT *CompJoin(CCompCtrl *cc, I64 comp_flags, U8 *map_name=NULL, U8 mapfile_drive_let=0)
+CAOT *CompJoin(CCompCtrl *cc, I64 comp_flags, U8 *map_name=NULL, U8 mapfile_drive_let=0, I64 target=TARGET_INHERIT)
 {
 	CAOTCtrl				*aotc, *old_aot = cc->aotc;
-	I64						 i, j, l;
+	I64						 i, j, l, old_target = cc->target;
 	U8						*buf;
 	CAOTBinBlk				*tmpbin;
 	CAOTImportExport		*tmpie;
@@ -63,6 +63,8 @@ CAOT *CompJoin(CCompCtrl *cc, I64 comp_flags, U8 *map_name=NULL, U8 mapfile_driv
 	res->next_ie = res->last_ie = &res->next_ie;
 	cc->aotc = aotc = CAlloc(sizeof(CAOTCtrl));
 	cc->aot_depth++;
+	if (target != TARGET_INHERIT)
+		cc->target = target;
 
 	aotc->bin = CAlloc(sizeof(CAOTBinBlk));
 	aotc->max_align_bits = 0;
@@ -177,12 +179,13 @@ CAOT *CompJoin(CCompCtrl *cc, I64 comp_flags, U8 *map_name=NULL, U8 mapfile_driv
 	Free(htc);
 	Free(aotc);
 	cc->aotc = old_aot;
+	cc->target = old_target;
 	cc->aot_depth--;
 
 	return res;
 }
 
-CAOT *CompBuf(U8 *buf, U8 *map_name=NULL, I64 *error_count=NULL, I64 *warning_count=NULL, U8 mapfile_drive_let=0)
+CAOT *CompBuf(U8 *buf, U8 *map_name=NULL, I64 *error_count=NULL, I64 *warning_count=NULL, U8 mapfile_drive_let=0, I64 target=TARGET_X64)
 {
 	CCompCtrl	*cc;
 	CAOT		*res = NULL;
@@ -190,7 +193,7 @@ CAOT *CompBuf(U8 *buf, U8 *map_name=NULL, I64 *error_count=NULL, I64 *warning_co
 	cc = CompCtrlNew(buf, CCF_DONT_FREE_BUF);
 	cc->flags |= CCF_AOT_COMPILE;
 	QueueInsert(cc, Fs->last_cc);
-	res = CompJoin(cc, CMPF_LEX_FIRST, map_name, mapfile_drive_let);
+	res = CompJoin(cc, CMPF_LEX_FIRST, map_name, mapfile_drive_let, target);
 	if (error_count)
 		*error_count = cc->error_count;
 	if (warning_count)
@@ -491,7 +494,7 @@ U0 CompFixUpAOTAsm(CCompCtrl *cc, CAOT *tmpaot)
 	}
 }
 
-I64 Comp(U8 *filename, U8 *map_name=NULL, U8 *out_name=NULL, U8 mapfile_drive_let=0)
+I64 Comp(U8 *filename, U8 *map_name=NULL, U8 *out_name=NULL, U8 mapfile_drive_let=0, I64 target=TARGET_X64)
 {//AOT Compile ZC or PRJ file and output ZXE file. Returns err_count.
 	U8					*ptr, *fbuf = NULL, *fbuf2 = NULL, *fbuf3 = NULL, *patch_table = MAlloc(0x20000);
 	CAOT				*tmpaot;
@@ -507,7 +510,7 @@ I64 Comp(U8 *filename, U8 *map_name=NULL, U8 *out_name=NULL, U8 mapfile_drive_le
 	if (map_name)
 		fbuf3 = ExtDefault(map_name, "MAP");
 
-	if (tmpaot = CompBuf(fbuf2, fbuf3, &error_count, &warning_count, mapfile_drive_let))
+	if (tmpaot = CompBuf(fbuf2, fbuf3, &error_count, &warning_count, mapfile_drive_let, target))
 	{
 		aot_U8s = tmpaot->aot_U8s;
 		ptr = patch_table;
@@ -805,6 +808,7 @@ U0 CInit()
 	cmp.ic_nop.ic_class = cmp.internal_types[RT_I64];
 	cmp.ic_nop.ic_code = IC_NOP1;
 	AsmHashLoad;
+	A64HashLoad;
 	UAsmHashLoad;
 }
 

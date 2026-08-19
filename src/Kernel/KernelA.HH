@@ -2332,6 +2332,14 @@ class CLexHashTableContext
 #define CCf_PAREN 				37
 #define CCF_CLASS_DOL_OFFSET	0x4000000000
 #define CCF_DONT_MAKE_RES 		0x8000000000
+#define CCF_HOST_CODE 			0x10000000000
+#define CCf_HOST_CODE 			40
+
+//Code generation target. TARGET_X64 is zero so a CAlloc'd CCompCtrl is x86-64.
+//TARGET_INHERIT is the CompJoin default: leave cc->target alone.
+#define TARGET_X64				0
+#define TARGET_A64				1
+#define TARGET_INHERIT			-1
 
 public class CCompCtrl
 {
@@ -2372,7 +2380,7 @@ public class CCompCtrl
 	CCodeCtrl				 coc;
 	CParseStack				*ps;
 	CAOTCtrl				*aotc;
-	I64						 aot_depth, prompt_line;
+	I64						 aot_depth, prompt_line, target;
 #assert !($$ & 7)
 };
 

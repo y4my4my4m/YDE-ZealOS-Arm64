@@ -59,7 +59,7 @@ public extern CHashClass		*OptClassFwd(CHashClass *tmpc);
 public extern I64				 ParseKeyWord(CCompCtrl *cc);
 
 #help_index "Compiler;Cmd Line (Typically)"
-       extern I64	Comp(U8 *filename, U8 *map_name=NULL, U8 *out_name=NULL, U8 mapfile_drive_let=0);
+       extern I64	Comp(U8 *filename, U8 *map_name=NULL, U8 *out_name=NULL, U8 mapfile_drive_let=0, I64 target=TARGET_X64);
 
 #help_index "Debugging/Unassemble"
 public extern U8	*U(U8 *rip, I64 count=20, I64 seg_size=64);

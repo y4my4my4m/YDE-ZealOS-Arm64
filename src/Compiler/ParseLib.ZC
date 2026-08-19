@@ -286,20 +286,24 @@ U0 COCHeaderPut(CCompCtrl *cc, I64 pass, Bool put)
 	cc->pass = pass;
 }
 
-U8 *COCCompile(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
+I64 COCTarget(CCompCtrl *cc)
+{//Target of the code about to be emitted.
+	//Code the compiler executes itself - JIT, exe blocks, folded constant
+	//expressions - is host code whatever target the unit asked for.
+	if (!(cc->flags & CCF_AOT_COMPILE))
+		return TARGET_X64;
+	if (cc->flags & (CCF_EXE_BLK | CCF_HOST_CODE))
+		return TARGET_X64;
+	return cc->target;
+}
+
+U8 *COCCompileX64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
 {
 	U8			*res;
 	CCodeMisc	*lb;
 	I64			 i, code_size, last_code_size;
 
 	COptReg reg_offsets[REG_REGS_NUM];
-	if (_debug)
-		*_debug = NULL;
-	cc->pass = 0;
-	COCHeaderPut(cc, 1, TRUE);
-	OptPass012(cc);
-	COCHeaderPut(cc, 2, TRUE);
-	OptPass012(cc);
 	COCHeaderPut(cc, 3, TRUE);
 	OptPass3(cc, reg_offsets);
 	COCHeaderPut(cc, 4, TRUE);
@@ -372,4 +376,18 @@ U8 *COCCompile(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
 	cc->saved_pass_trace = cc->pass_trace;
 
 	return res;
+}
+
+U8 *COCCompile(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
+{//Passes 0-2 are target neutral: OptPass012 leaves every IC with MDF_NULL operands.
+	if (_debug)
+		*_debug = NULL;
+	cc->pass = 0;
+	COCHeaderPut(cc, 1, TRUE);
+	OptPass012(cc);
+	COCHeaderPut(cc, 2, TRUE);
+	OptPass012(cc);
+	if (COCTarget(cc) == TARGET_A64)
+		return COCCompileA64(cc, _code_size, _debug, _type);
+	return COCCompileX64(cc, _code_size, _debug, _type);
 }

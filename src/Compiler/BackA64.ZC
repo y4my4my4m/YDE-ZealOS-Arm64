@@ -1,0 +1,13 @@
+//AArch64 back end: passes 3 onward, replacing Back*.ZC and the x86 assembler.
+
+U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
+{
+	no_warn _type;
+	if (_debug)
+		*_debug = NULL;
+	if (_code_size)
+		*_code_size = 0;
+	COCDel(cc, &cc->coc);
+	LexExcept(cc, "AArch64 back end not implemented at ");
+	return NULL;
+}

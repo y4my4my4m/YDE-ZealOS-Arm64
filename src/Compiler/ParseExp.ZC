@@ -1282,7 +1282,8 @@ U8 *LexExpression2Bin(CCompCtrl *cc, I64 *_type=NULL)
 {//Compile cc expression. You call the code.
 	U8	*res;
 	I64	 size;
-	Bool old_trace = Btr(&cc->flags, CCf_PASS_TRACE_PRESENT);
+	Bool old_trace = Btr(&cc->flags, CCf_PASS_TRACE_PRESENT),
+		 old_host  = Bts(&cc->flags, CCf_HOST_CODE);
 
 	COCPush(cc);
 	COCInit(cc);
@@ -1295,6 +1296,7 @@ U8 *LexExpression2Bin(CCompCtrl *cc, I64 *_type=NULL)
 	else
 		res = NULL;
 	COCPop(cc);
+	BEqual(&cc->flags, CCf_HOST_CODE, old_host);
 	BEqual(&cc->flags, CCf_PASS_TRACE_PRESENT, old_trace);
 
 	return res;
