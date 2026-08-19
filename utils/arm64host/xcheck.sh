@@ -67,9 +67,20 @@ s = s.replace('-device isa-debug-exit',
               '-device isa-debug-exit -monitor unix:%s,server,nowait' % mon)
 open(p, 'w').write(s)
 EOF
-timeout --foreground -k 10 "$TIMEOUT" \
-    sh -c "cd '$REPO/build' && ./.xcheck-build-iso.sh --headless" > "$WORK/build.log" 2>&1
+# build-iso.sh spawns QEMU, and `timeout` only signals the shell it started,
+# so a timed-out build used to leave its guest running forever. Run the whole
+# thing in its own process group and tear the group down.
+setsid sh -c "cd '$REPO/build' && ./.xcheck-build-iso.sh --headless" > "$WORK/build.log" 2>&1 &
+BUILD_PID=$!
+BUILD_PGID=$(ps -o pgid= "$BUILD_PID" 2>/dev/null | tr -d ' ')
+( sleep "$TIMEOUT"; kill -TERM "-$BUILD_PGID" 2>/dev/null; sleep 5;
+  kill -KILL "-$BUILD_PGID" 2>/dev/null ) &
+WATCHDOG=$!
+wait "$BUILD_PID"
 RC=$?
+kill "$WATCHDOG" 2>/dev/null
+# Nothing from this build may outlive it.
+kill -KILL "-$BUILD_PGID" 2>/dev/null
 if [ -S "$MON" ]; then
     MON="$MON" SHOT="$WORK/console.ppm" python3 - <<'EOF' 2>/dev/null
 import os, socket, time

@@ -42,9 +42,36 @@ chmod +x "$BUILD"
 
 echo "== compiling tree inside x86 YDE (headless, timeout ${TIMEOUT}s) =="
 START=$(date +%s)
-timeout --foreground -k 10 "$TIMEOUT" \
-    sh -c "cd '$REPO/build' && ./.verify-build-iso.sh --headless" > "$WORK/build.log" 2>&1
+# build-iso.sh spawns QEMU, and `timeout` only signals the shell it started,
+# so a timed-out build used to leave its guest running forever. Run the whole
+# thing in its own process group and tear the group down.
+setsid sh -c "cd '$REPO/build' && ./.verify-build-iso.sh --headless" > "$WORK/build.log" 2>&1 &
+BUILD_PID=$!
+BUILD_PGID=$(ps -o pgid= "$BUILD_PID" 2>/dev/null | tr -d ' ')
+# The watchdog screendumps before killing: the monitor socket dies with QEMU,
+# so a capture after teardown would always come back empty.
+( sleep "$TIMEOUT"
+  touch "$WORK/timed_out"
+  if [ -S "$MON" ]; then
+      MON="$MON" SHOT="$WORK/shot.ppm" python3 - <<'EOF' 2>/dev/null
+import os, socket, time
+try:
+    s = socket.socket(socket.AF_UNIX); s.connect(os.environ["MON"])
+    time.sleep(0.3); s.recv(65536)
+    s.sendall(b"screendump " + os.environ["SHOT"].encode() + b"\n")
+    time.sleep(2); s.close()
+except Exception: pass
+EOF
+  fi
+  kill -TERM "-$BUILD_PGID" 2>/dev/null; sleep 5
+  kill -KILL "-$BUILD_PGID" 2>/dev/null ) &
+WATCHDOG=$!
+wait "$BUILD_PID"
 RC=$?
+kill "$WATCHDOG" 2>/dev/null
+# Nothing this build started may outlive it.
+kill -KILL "-$BUILD_PGID" 2>/dev/null
+[ -f "$WORK/timed_out" ] && RC=124
 END=$(date +%s)
 echo "== elapsed $((END-START))s, exit $RC =="
 
@@ -54,7 +81,7 @@ fi
 
 # On any failure, grab what the guest console is showing. The monitor socket
 # only exists while QEMU is alive, so this is best-effort.
-if [ $RC -ne 0 ] && [ -S "$MON" ]; then
+if [ $RC -ne 0 ] && [ ! -f "$WORK/shot.ppm" ] && [ -S "$MON" ]; then
     MON="$MON" SHOT="$SHOT" python3 - <<'PY' 2>/dev/null
 import os, socket, time
 try:
