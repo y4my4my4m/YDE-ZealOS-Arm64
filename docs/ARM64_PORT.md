@@ -299,6 +299,26 @@ combination a load/store architecture cannot express tells you the seam must
 move to pass 2. Instrument max `ic_count` per opcode in the same run to size
 `IC_BODY_SIZE`.
 
+## ZealC traps this port hit
+
+Beyond the documented ones in `.cursor/rules/zealc-gotchas.mdc`:
+
+- **`reg` cannot be an identifier.** It is the register-pinning keyword
+  (`I64 reg RAX x;`). A parameter named `reg` breaks the compile. This is
+  vicious in compiler source, because `BackA64.ZC` is compiled *into*
+  `Compiler.ZXE`: the file itself appears to build, and the damage only shows
+  up later as the newly built compiler failing on an unrelated line
+  (`KernelB.HH:262`, an `_extern` that needs `OPTf_EXTERNS_TO_IMPORTS`, set by
+  an `#exe` block the broken compiler no longer honours). Bisecting the file is
+  the only way to find it.
+- **`CICType` is a `U16 class`.** `arg->type.mode` is the high *byte*, so it
+  never equals an `MDF_*` mask (`MDF_REG` is 0x400 and shows up as 4).
+  Dispatch the way `BackLib.ZC` `ICModr1` does: `switch (Bsr(arg->type))` over
+  the `MDf_*` bit positions. Switching on the mask also generates an
+  8000-entry jump table.
+- **Shifts bind tighter than `*` and `/`, and `&` tighter than comparisons.**
+  `val >> 16 & 0xFFFF` and `x + 15 & -16` do not mean what C says. Parenthesise.
+
 ## Verification
 
 ZealC can only be verified by running it, because the compiler is the OS.

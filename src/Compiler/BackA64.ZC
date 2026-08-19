@@ -1,13 +1,449 @@
-//AArch64 back end: passes 3 onward, replacing Back*.ZC and the x86 assembler.
+//AArch64 back end: intermediate code to machine code.
+//
+//Passes 3-6 are NOT forked. They allocate register numbers and select operand
+//modes over an abstract file of REG_REGS_NUM registers; AArch64 has more
+//registers than x86, so the existing allocator's output is realisable as-is.
+//A64Reg maps the x86 numbering it emits onto the AArch64 file, which keeps the
+//whole optimiser shared and confines the target to this file.
+//
+//The loop contract matches OptPass789A: per IC reset ic_count, append words to
+//ic_body, then copy ic_count bytes to buf+rip and advance rip. Across pass 9
+//the returned size may only shrink.
 
-U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
+//Emitter scratch. Deliberately outside the A64Reg image so allocated values are
+//never clobbered. x16/x17 are the architectural IP0/IP1 and x18 is platform
+//reserved, so this uses x10-x12.
+#define A64R_T0 	10
+#define A64R_T1 	11
+#define A64R_T2 	12
+
+I64 A64Reg(I64 r)
+{//x86 register number from passes 3-6 -> AArch64 register number.
+//RSP becomes SP and RBP becomes x29, so SF_RBP/SF_RIP/SF_ARGn keep their
+//offsets. R8-R15 land in the callee-saved range, leaving x9-x17 free for the
+//emitter.
+	switch (r)
+	{
+		case REG_RSP:
+			return REGA64_SP;
+		case REG_RBP:
+			return REGA64_FP;
+		case 8:
+			return 19;
+		case 9:
+			return 20;
+		case 10:
+			return 21;
+		case 11:
+			return 22;
+		case 12:
+			return 23;
+		case 13:
+			return 24;
+		case 14:
+			return 25;
+		case 15:
+			return 26;
+	}
+	return r;	//RAX/RCX/RDX/RBX/RSI/RDI map straight through
+}
+
+U0 A64EmitImm64(CIntermediateCode *tmpi, I64 dst, I64 val)
+{//MOVZ then MOVK per non-zero halfword; MOVZ already cleared the rest.
+	I64		h0 = val & 0xFFFF, h1 = (val >> 16) & 0xFFFF;
+	I64		h2 = (val >> 32) & 0xFFFF, h3 = (val >> 48) & 0xFFFF;
+	Bool	started = FALSE;
+
+	if (!val)
+	{
+		ICA64Word(tmpi, A64Movz(dst, 0, 0));
+		return;
+	}
+	if (val == -1)
+	{
+		ICA64Word(tmpi, A64Movn(dst, 0, 0));
+		return;
+	}
+	if (h0)
+	{
+		ICA64Word(tmpi, A64Movz(dst, h0, 0));
+		started = TRUE;
+	}
+	if (h1)
+	{
+		if (started)
+			ICA64Word(tmpi, A64Movk(dst, h1, 16));
+		else
+		{
+			ICA64Word(tmpi, A64Movz(dst, h1, 16));
+			started = TRUE;
+		}
+	}
+	if (h2)
+	{
+		if (started)
+			ICA64Word(tmpi, A64Movk(dst, h2, 32));
+		else
+		{
+			ICA64Word(tmpi, A64Movz(dst, h2, 32));
+			started = TRUE;
+		}
+	}
+	if (h3)
+	{
+		if (started)
+			ICA64Word(tmpi, A64Movk(dst, h3, 48));
+		else
+			ICA64Word(tmpi, A64Movz(dst, h3, 48));
+	}
+}
+
+U0 A64EmitLoadDisp(CIntermediateCode *tmpi, I64 dst, I64 base, I64 disp, I64 sz)
+{//Locals sit below the frame pointer, so negative displacements need the
+//unscaled signed form; the scaled form covers non-negative ones.
+	if (disp >= 0 && !(disp % sz) && disp / sz <= 0xFFF)
+		ICA64Word(tmpi, A64Ldr(dst, base, disp, sz));
+	else if (-256 <= disp <= 255)
+		ICA64Word(tmpi, A64Ldur(dst, base, disp, sz));
+	else
+	{
+		A64EmitImm64(tmpi, A64R_T2, disp);
+		ICA64Word(tmpi, A64AddReg(A64R_T2, base, A64R_T2));
+		ICA64Word(tmpi, A64Ldr(dst, A64R_T2, 0, sz));
+	}
+}
+
+U0 A64EmitStoreDisp(CIntermediateCode *tmpi, I64 src, I64 base, I64 disp, I64 sz)
 {
-	no_warn _type;
+	if (disp >= 0 && !(disp % sz) && disp / sz <= 0xFFF)
+		ICA64Word(tmpi, A64Str(src, base, disp, sz));
+	else if (-256 <= disp <= 255)
+		ICA64Word(tmpi, A64Stur(src, base, disp, sz));
+	else
+	{
+		A64EmitImm64(tmpi, A64R_T2, disp);
+		ICA64Word(tmpi, A64AddReg(A64R_T2, base, A64R_T2));
+		ICA64Word(tmpi, A64Str(src, A64R_T2, 0, sz));
+	}
+}
+
+I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
+{//Materialise an operand into a register and return which one. A value already
+//in a register is used in place.
+	if (!arg->type)
+	{
+		LexExcept(cc, "A64 null operand at ");
+	}
+	switch (Bsr(arg->type))
+	{
+		case MDf_REG:
+			return A64Reg(arg->reg & 0xFF);
+		case MDf_IMM:
+			A64EmitImm64(tmpi, scratch, arg->disp);
+			return scratch;
+		case MDf_DISP:
+			A64EmitLoadDisp(tmpi, scratch, A64Reg(arg->reg & 0xFF), arg->disp, 8);
+			return scratch;
+		case MDf_STACK:
+			//Pops the operand stack. 16 not 8 keeps SP 16-byte aligned, which
+			//SCTLR_EL1.SA requires.
+			ICA64Word(tmpi, A64Ldr(scratch, REGA64_SP, 0, 8));
+			ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, 16));
+			return scratch;
+	}
+	//MDF_SIB and MDF_RIP_DISP32 are x86 addressing forms with no single A64
+	//instruction. They need an address computation and a literal pool; not
+	//lowered yet, so fail loudly rather than emit something wrong.
+	"A64: operand mode 0x%X\n", arg->type;
+	LexExcept(cc, "A64 operand mode not lowered at ");
+	return scratch;
+}
+
+U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
+{
+	if (!arg->type)
+	{//MDF_NULL: the opcode produces no result.
+		return;
+	}
+	switch (Bsr(arg->type))
+	{
+		case MDf_REG:
+			if (A64Reg(arg->reg & 0xFF) != src)
+				ICA64Word(tmpi, A64MovReg(A64Reg(arg->reg & 0xFF), src));
+			return;
+		case MDf_DISP:
+			A64EmitStoreDisp(tmpi, src, A64Reg(arg->reg & 0xFF), arg->disp, 8);
+			return;
+		case MDf_STACK:
+			ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 16));
+			ICA64Word(tmpi, A64Str(src, REGA64_SP, 0, 8));
+			return;
+	}
+	"A64: result mode 0x%X\n", arg->type;
+	LexExcept(cc, "A64 result mode not lowered at ");
+}
+
+I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_debug)
+{
+	CIntermediateCode	*tmpi, *tmpi_next;
+	CCodeMisc			*lb;
+	I64					 rip = 0, count, a, b, argbytes;
+
+	no_warn reg_offsets;
 	if (_debug)
 		*_debug = NULL;
-	if (_code_size)
-		*_code_size = 0;
+
+	tmpi = &cc->coc.coc_head;
+	tmpi->ic_last_start = -1;
+	tmpi->ic_count = 0;
+	tmpi = tmpi->next;
+	while (tmpi->ic_code)
+	{
+		tmpi_next = tmpi->next;
+		tmpi->ic_count = 0;
+		tmpi->ic_last_start = -1;
+
+		switch (tmpi->ic_code)
+		{
+			case IC_NOP1:
+			case IC_NOP2:
+			case IC_END:
+			case IC_END_EXP:
+			case IC_TYPE:
+			case IC_SIZEOF:
+			case IC_CALL_START:
+				break;
+
+			case IC_LABEL:
+				lb = tmpi->ic_data;
+				lb->addr = rip;
+				break;
+
+			case IC_ENTER:
+				//STP x29,x30,[sp,#-16]! then MOV x29,sp reproduces the x86
+				//frame exactly: saved frame pointer at +0x00, return address at
+				//+0x08, so SF_ARG1 stays at +0x10.
+				ICA64Word(tmpi, A64StpPre(REGA64_FP, REGA64_LR, REGA64_SP, -16));
+				ICA64Word(tmpi, A64AddImm(REGA64_FP, REGA64_SP, 0));
+				if (tmpi->ic_data)
+				{//Local area rounded to 16 to keep SP aligned.
+					a = (tmpi->ic_data + 15) & -16;
+					if (a <= 4095)
+						ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, a));
+					else
+					{
+						A64EmitImm64(tmpi, A64R_T2, a);
+						ICA64Word(tmpi, A64SubReg(REGA64_SP, REGA64_SP, A64R_T2));
+					}
+				}
+				break;
+
+			case IC_LEAVE:
+				break;
+
+			case IC_RET:
+				//A64 RET cannot pop arguments, so the callee-pop x86 does with
+				//RET1 imm16 becomes an explicit ADD once the frame is restored.
+				//ADD takes imm12, hence the scratch path.
+				ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_FP, 0));
+				ICA64Word(tmpi, A64LdpPost(REGA64_FP, REGA64_LR, REGA64_SP, 16));
+				argbytes = 0;
+				if (cc->htc.fun && cc->htc.fun->arg_count)
+				{
+					if (Bt(&cc->htc.fun->flags, Ff_RET1) ||
+						Bt(&cc->htc.fun->flags, Ff_ARGPOP))
+					{
+						if (!Bt(&cc->htc.fun->flags, Ff_NOARGPOP))
+							argbytes = cc->htc.fun->arg_count << 3;
+					}
+				}
+				if (argbytes)
+				{
+					if (argbytes <= 4095)
+						ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, argbytes));
+					else
+					{
+						A64EmitImm64(tmpi, A64R_T2, argbytes);
+						ICA64Word(tmpi, A64AddReg(REGA64_SP, REGA64_SP, A64R_T2));
+					}
+				}
+				ICA64Word(tmpi, A64Ret(REGA64_LR));
+				break;
+
+			case IC_IMM_I64:
+				A64EmitImm64(tmpi, A64R_T0, tmpi->ic_data);
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_MOV:
+			case IC_ASSIGN:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T0);
+				A64RegToArg(cc, tmpi, &tmpi->arg1, a);
+				A64RegToArg(cc, tmpi, &tmpi->res, a);
+				break;
+
+			case IC_ADD:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				ICA64Word(tmpi, A64AddReg(A64R_T0, a, b));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_SUB:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				ICA64Word(tmpi, A64SubReg(A64R_T0, a, b));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_AND:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				ICA64Word(tmpi, A64AndReg(A64R_T0, a, b));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_OR:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				ICA64Word(tmpi, A64OrrReg(A64R_T0, a, b));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_XOR:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				ICA64Word(tmpi, A64EorReg(A64R_T0, a, b));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_MUL:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				ICA64Word(tmpi, A64Mul(A64R_T0, a, b));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_UNARY_MINUS:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64Neg(A64R_T0, a));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_COM:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64Mvn(A64R_T0, a));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_RETURN_VAL:
+			case IC_RETURN_VAL2:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				if (a != REG_RAX)
+					ICA64Word(tmpi, A64MovReg(REG_RAX, a));
+				break;
+
+			default:
+				//Naming the opcode makes the remaining work enumerable: compile
+				//a probe, read which opcode it stopped on, lower that one.
+				"A64: unlowered IC opcode 0x%X\n", tmpi->ic_code;
+				LexExcept(cc, "AArch64 opcode not lowered at ");
+				break;
+		}
+
+		count = tmpi->ic_count;
+		if (count && buf)
+			MemCopy(buf + rip, tmpi->ic_body, count);
+		rip += count;
+		if (tmpi->ic_count >= IC_BODY_SIZE)
+			throw('Compiler');
+		tmpi = tmpi_next;
+	}
+
+	//Constant pools follow the body, 4-aligned because A64 instruction fetch
+	//requires it and LDR literal reaches +/-1MB.
+	lb = cc->coc.coc_next_misc;
+	while (lb != &cc->coc.coc_next_misc)
+	{
+		if (lb->type == CMT_STR_CONST)
+		{
+			rip = (rip + 3) & -4;
+			lb->addr = rip;
+			if (buf)
+				MemCopy(buf + rip, lb->str, lb->st_len);
+			rip += lb->st_len;
+		}
+		lb = lb->next;
+	}
+	rip = (rip + 3) & -4;
+	return rip;
+}
+
+U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
+{//Mirrors COCCompileX64 (ParseLib.ZC) but emits through OptPass789A64. Passes
+//3-6 are the shared x86 ones: they allocate register numbers and select operand
+//modes, and A64Reg realises that allocation on the AArch64 file.
+	U8			*res;
+	CCodeMisc	*lb;
+	I64			 i, code_size, last_code_size;
+
+	COptReg reg_offsets[REG_MAX_REGS_NUM];
+	COCHeaderPut(cc, 3, TRUE);
+	OptPass3(cc, reg_offsets);
+	COCHeaderPut(cc, 4, TRUE);
+	OptPass4(cc, reg_offsets, _type);
+	COCHeaderPut(cc, 5, TRUE);
+	OptPass5(cc);
+	COCHeaderPut(cc, 6, TRUE);
+	OptPass6(cc);
+	COCHeaderPut(cc, 7, TRUE);
+
+	lb = cc->coc.coc_next_misc;
+	while (lb != &cc->coc.coc_next_misc)
+	{
+		if (lb->type == CMT_JMP_TABLE)
+		{
+			for (i = 0; i < lb->range; i++)
+				lb->jmp_table[i] = OptLabelFwd(lb->jmp_table[i]);
+			lb->default = OptLabelFwd(lb->default);
+		}
+		lb = lb->next;
+	}
+
+	COCHeaderPut(cc, 7, FALSE);
+	OptPass789A64(cc, reg_offsets, NULL, NULL);
+	COCHeaderPut(cc, 8, FALSE);
+	OptPass789A64(cc, reg_offsets, NULL, NULL);
+	COCHeaderPut(cc, 9, FALSE);
+	code_size = OptPass789A64(cc, reg_offsets, NULL, NULL);
+	do
+	{
+		last_code_size = code_size;
+		COCHeaderPut(cc, 9, FALSE);
+		code_size = OptPass789A64(cc, reg_offsets, NULL, NULL);
+		if (code_size > last_code_size)
+		{
+			"Pass:9 Code Size\n";
+			LexExcept(cc, "Compiler Optimization Error at ");
+		}
+	}
+	while (code_size < last_code_size);
+
+	if (cc->flags & CCF_AOT_COMPILE)
+		res = MAlloc(code_size);
+	else
+	{
+		res = MAlloc(code_size, Fs->code_heap);
+		if (cc->htc.fun)
+			Fs->last_fun = cc->htc.fun;
+	}
+	COCHeaderPut(cc, 10, FALSE);
+	code_size = OptPass789A64(cc, reg_offsets, res, _debug);
+
 	COCDel(cc, &cc->coc);
-	LexExcept(cc, "AArch64 back end not implemented at ");
-	return NULL;
+	if (_code_size)
+		*_code_size = code_size;
+	cc->saved_pass_trace = cc->pass_trace;
+
+	return res;
 }
