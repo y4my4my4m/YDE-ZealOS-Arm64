@@ -1092,73 +1092,522 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 							break;
 
 						case IC_JMP:
-				A64EmitBrAlways(tmpi, rip, buf);
-				break;
-
-			case IC_ADDR:
-				//Same as IC_MOV: pass 4 has already formed the address into the
-				//operand.
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
-				A64RegToArg(cc, tmpi, &tmpi->res, a);
-				break;
-
-			case IC_PUSH:
-				//16 not 8: SP must stay 16-byte aligned while SCTLR_EL1.SA is set.
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
-				ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 16));
-				ICA64Word(tmpi, A64Str(a, REGA64_SP, 0, 8));
-				break;
-
-			case IC_POP:
-				//x86 pops into RAX and leaves it there for the next IC.
-				ICA64Word(tmpi, A64Ldr(A64Reg(REG_RAX), REGA64_SP, 0, 8));
-				ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, 16));
-				break;
-
-			case IC_RBP_GET:
-				ICA64Word(tmpi, A64MovReg(A64Reg(REG_RAX), REGA64_FP));
-				break;
-
-			case IC_RBP_SET:
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
-				ICA64Word(tmpi, A64MovReg(REGA64_FP, a));
-				break;
-
-			case IC_RSP_GET:
-				//A MOV alias cannot name SP, so the ADD #0 form is used.
-				ICA64Word(tmpi, A64AddImm(A64Reg(REG_RAX), REGA64_SP, 0));
-				break;
-
-			case IC_RSP_SET:
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
-				ICA64Word(tmpi, A64AddImm(REGA64_SP, a, 0));
-				break;
-
-			case IC_RAX_GET:
-				A64RegToArg(cc, tmpi, &tmpi->res, A64Reg(REG_RAX));
-				break;
-
-			case IC_RAX_SET:
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
-				if (a != A64Reg(REG_RAX))
+				//B reaches +/-128MB, so the only shrink left is dropping a branch
+				//to the next instruction.
+				lb = OptLabelFwd(tmpi->ic_data);
+				if (!buf && (lb->addr == (rip + 4)))
 				{
-					ICA64Word(tmpi, A64MovReg(A64Reg(REG_RAX), a));
-				}
-				break;
-
-			case IC_LEA:
-				//Effective address rather than the value at it. Only
-				//base+displacement survives; A64 has no SIB form.
-				if (tmpi->arg1.type && Bsr(tmpi->arg1.type) == MDf_DISP)
-				{
-					A64EmitAddConst(tmpi, A64R_T0,
-									A64Reg(tmpi->arg1.reg & 0xFF), tmpi->arg1.disp);
+					tmpi->ic_code = IC_NOP1;
 				}
 				else
 				{
-					A64EmitImm64(tmpi, A64R_T0, tmpi->arg1.disp);
+					ICA64Word(tmpi, A64B(A64BrDisp(tmpi, lb, rip)));
 				}
-				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+			case IC_BR_ZERO:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				A64EmitBrCbz(tmpi, rip, a, FALSE, buf);
+				break;
+			case IC_BR_NOT_ZERO:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				A64EmitBrCbz(tmpi, rip, a, TRUE, buf);
+				break;
+			case IC_BR_EQU_EQU:
+				//ICCompAndBranch has no ICF_USE_F64 path for equality: a double
+				//compares as its bit pattern.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, A64C_EQ, buf);
+				break;
+			case IC_BR_NOT_EQU:
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, A64C_NE, buf);
+				break;
+			case IC_BR_LESS:
+				if (tmpi->ic_flags & ICF_USE_F64)
+				{//ICFCmpAndBranch has no counterpart: no float operand path exists.
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				else
+				{
+					cond = A64CmpCond(tmpi, A64C_LT, A64C_LO);
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64CmpReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+			case IC_BR_GREATER_EQU:
+				if (tmpi->ic_flags & ICF_USE_F64)
+				{
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				else
+				{
+					cond = A64CmpCond(tmpi, A64C_GE, A64C_HS);
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64CmpReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+			case IC_BR_GREATER:
+				if (tmpi->ic_flags & ICF_USE_F64)
+				{
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				else
+				{
+					cond = A64CmpCond(tmpi, A64C_GT, A64C_HI);
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64CmpReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+			case IC_BR_LESS_EQU:
+				if (tmpi->ic_flags & ICF_USE_F64)
+				{
+					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				}
+				else
+				{
+					cond = A64CmpCond(tmpi, A64C_LE, A64C_LS);
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64CmpReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+			case IC_BR_EQU_EQU2:
+				//has_res: arg2 is also the result, stored after the branch so it
+				//lands only on the fall-through path.
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, A64C_EQ, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_NOT_EQU2:
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, A64C_NE, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_LESS2:
+				//OptLib only forms the 2-variants when ICF_USE_F64 is clear, so
+				//there is no float path here.
+				cond = A64CmpCond(tmpi, A64C_LT, A64C_LO);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, cond, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_GREATER_EQU2:
+				cond = A64CmpCond(tmpi, A64C_GE, A64C_HS);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, cond, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_GREATER2:
+				cond = A64CmpCond(tmpi, A64C_GT, A64C_HI);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, cond, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_LESS_EQU2:
+				cond = A64CmpCond(tmpi, A64C_LE, A64C_LS);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64CmpReg(a, b));
+				A64EmitBrCond(tmpi, rip, cond, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, b);
+				break;
+			case IC_BR_AND_ZERO:
+			case IC_BR_AND_NOT_ZERO:
+				//TEST arg1,arg2 then JZ/JNZ. A one-bit immediate mask is TBZ/TBNZ.
+				cond = A64C_EQ;
+				if (tmpi->ic_code == IC_BR_AND_NOT_ZERO)
+				{
+					cond = A64C_NE;
+				}
+				mask = 0;
+				bitn = -1;
+				if (Bsr(tmpi->arg2.type) == MDf_IMM)
+				{
+					mask = tmpi->arg2.disp;
+				}
+				else if (Bsr(tmpi->arg1.type) == MDf_IMM)
+				{
+					mask = tmpi->arg1.disp;
+				}
+				if (mask && !(mask & (mask - 1)))
+				{
+					bitn = Bsf(mask);
+				}
+				if (bitn >= 0)
+				{
+					if (Bsr(tmpi->arg2.type) == MDf_IMM)
+					{
+						a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					}
+					else
+					{
+						a = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T0);
+					}
+					A64EmitBrTbz(tmpi, rip, a, bitn, ToBool(cond == A64C_NE), buf);
+				}
+				else
+				{
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					ICA64Word(tmpi, A64TstReg(a, b));
+					A64EmitBrCond(tmpi, rip, cond, buf);
+				}
+				break;
+
+			case IC_DEREF:
+				//Access width is the narrower of the result type and the pointed-to
+				//type, as ICDeref (BackLib.ZC:825-827). A register operand keeps its
+				//displacement as the load offset; any other form materialises the
+				//pointer first and loads at offset 0.
+				rt = tmpi->res.type.raw_type;
+				if (rt > tmpi->arg1_type_pointed_to)
+				{
+					rt = tmpi->arg1_type_pointed_to;
+				}
+				if (Bsr(tmpi->arg1.type) == MDf_REG)
+				{
+					base = A64Reg(tmpi->arg1.reg & 0xFF);
+					lvoff = tmpi->arg1.disp;
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					lvoff = 0;
+				}
+				A64EmitLoadRt(tmpi, A64R_T0, base, lvoff, rt);
+				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+				break;
+			//*p++ / *p--. ICF_BY_VAL means arg1 holds the pointer, otherwise arg1
+			//addresses the pointer. Step is ic_class->size, not (ic_class-1)->size:
+			//ICDerefPostIncDec takes tmpc1 = ic_class (BackB.ZC:427).			case IC_DEREF_PP:			case IC_DEREF_MM:
+				rt = tmpi->res.type.raw_type;
+				if (rt > tmpi->arg1_type_pointed_to)
+				{
+					rt = tmpi->arg1_type_pointed_to;
+				}
+				step = tmpi->ic_class->size;
+				if (tmpi->ic_code == IC_DEREF_MM)
+				{
+					step = -step;
+				}
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					base = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T1, RT_I64);
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+					A64EmitAddConst(tmpi, A64R_T1, base, step);
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T1, RT_I64);
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, RT_I64);
+					A64EmitAddConst(tmpi, A64R_T2, A64R_T0, step);
+					A64EmitStoreRt(tmpi, A64R_T2, base, 0, RT_I64);
+					A64EmitLoadRt(tmpi, A64R_T0, A64R_T0, 0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+				}
+				break;
+			//*p++ / *p--. ICF_BY_VAL means arg1 holds the pointer, otherwise arg1
+			//addresses the pointer. Step is ic_class->size, not (ic_class-1)->size:
+			//ICDerefPostIncDec takes tmpc1 = ic_class (BackB.ZC:427).			case IC__PP:			case IC__MM:
+				if (!(tmpi->ic_flags & ICF_USE_INT))
+				{//ICFPostIncDec is not lowered.
+					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
+					break;
+				}
+				step = 1;
+				if (tmpi->ic_class->ptr_stars_count)
+				{
+					step = (tmpi->ic_class - 1)->size;
+				}
+				if (tmpi->ic_code == IC__MM)
+				{
+					step = -step;
+				}
+				rt = tmpi->arg1_type_pointed_to;
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, a, tmpi->res.type.raw_type);
+					A64EmitAddConst(tmpi, A64R_T1, a, step);
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T1, rt);
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					if ((base != A64R_T1) && tmpi->res.type.mode &&
+						(Bsr(tmpi->res.type) == MDf_REG) &&
+						(A64Reg(tmpi->res.reg & 0xFF) == base))
+					{//Writing the result would destroy the address before the store.
+						ICA64Word(tmpi, A64MovReg(A64R_T1, base));
+						base = A64R_T1;
+					}
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+					A64EmitAddConst(tmpi, A64R_T0, A64R_T0, step);
+					A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
+				}
+				break;
+			//Post increment: the result is the value read before the update, so it
+			//comes out of the lvalue already narrowed. Step is 1 unless the operand
+			//is a pointer, then the pointed-to size (BackB.ZC:384,392).			case IC_PP_:			case IC_MM_:
+				if (!(tmpi->ic_flags & ICF_USE_INT))
+				{//ICFPreIncDec is not lowered.
+					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
+					break;
+				}
+				step = 1;
+				if (tmpi->ic_class->ptr_stars_count)
+				{
+					step = (tmpi->ic_class - 1)->size;
+				}
+				if (tmpi->ic_code == IC_MM_)
+				{
+					step = -step;
+				}
+				rt = tmpi->arg1_type_pointed_to;
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, rt);
+					A64EmitAddConst(tmpi, A64R_T0, a, step);
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T0, rt);
+					if (Bsr(tmpi->arg1.type) != MDf_REG)
+					{
+						A64EmitExtendRt(tmpi, A64R_T0, rt);
+					}
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+					A64EmitAddConst(tmpi, A64R_T0, A64R_T0, step);
+					A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
+					A64EmitExtendRt(tmpi, A64R_T0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+				}
+				break;
+			//Pre increment. ICPreIncDec re-reads the lvalue for the result
+			//(BackB.ZC:355,377), so a memory lvalue narrower than 8 bytes hands back
+			//the truncated value; a register lvalue is operated on at 64 bits by
+			//ICSlashOp (BackLib.ZC:331) and is not narrowed.			case IC_ASSIGN_PP:			case IC_ASSIGN_MM:
+				rt = tmpi->arg1_type_pointed_to;
+				step = (tmpi->ic_class2 - 1)->size;
+				if (tmpi->ic_code == IC_ASSIGN_MM)
+				{
+					step = -step;
+				}
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					base = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, RT_I64);
+					b = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T1, tmpi->arg2.type.raw_type);
+					A64EmitStoreRt(tmpi, b, base, 0, rt);
+					A64RegToArgRt(cc, tmpi, &tmpi->res, b, tmpi->res.type.raw_type);
+					A64EmitAddConst(tmpi, A64R_T1, base, step);
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T1, tmpi->arg1.type.raw_type);
+				}
+				else
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					b = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T2, tmpi->arg2.type.raw_type);
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, RT_I64);
+					A64EmitStoreRt(tmpi, b, A64R_T0, 0, rt);
+					if (tmpi->res.type.mode)
+					{//The address, the pointer and the value are three live values in
+					 //two free registers; the value waits on the stack while the
+					 //pointer is stepped. No operand stack access in between.
+						ICA64Word(tmpi, A64StrPre(b, REGA64_SP, -16));
+					}
+					A64EmitAddConst(tmpi, A64R_T0, A64R_T0, step);
+					A64EmitStoreRt(tmpi, A64R_T0, base, 0, RT_I64);
+					if (tmpi->res.type.mode)
+					{
+						ICA64Word(tmpi, A64LdrPost(A64R_T0, REGA64_SP, 16));
+						A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
+					}
+				}
+				break;
+			//*p++ = v folded from IC_ASSIGN over IC__PP (OptPass012.ZC:1095-1101),
+			//so the step class is ic_class2 - 1 and the result is the assigned
+			//value, not the pointer (BackB.ZC:473,488).
+
+			//Compound assignment. arg1 addresses the lvalue, arg1_type_pointed_to
+			//gives the access width, arg2 is the right-hand side, and the result
+			//is the stored value. Written as an if chain rather than a nested
+			//switch, which is what the drafted version used and did not compile.
+			case IC_SHL_EQU:
+			case IC_SHR_EQU:
+			case IC_MUL_EQU:
+			case IC_DIV_EQU:
+			case IC_MOD_EQU:
+			case IC_AND_EQU:
+			case IC_OR_EQU:
+			case IC_XOR_EQU:
+			case IC_ADD_EQU:
+			case IC_SUB_EQU:
+				if (!(tmpi->ic_flags & ICF_USE_INT))
+				{//ICFOpEqu drives the x87 stack; no float lowering here yet.
+					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
+					break;
+				}
+				rt = tmpi->arg1_type_pointed_to;
+				base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+				b = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T2,
+								  tmpi->arg2.type.raw_type);
+				A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+				cond = FALSE;
+				if (tmpi->ic_flags & ICF_USE_UNSIGNED)
+				{
+					cond = TRUE;
+				}
+				if (tmpi->ic_class && (tmpi->ic_class->raw_type & RTF_UNSIGNED))
+				{
+					cond = TRUE;
+				}
+				if (tmpi->ic_code == IC_SHL_EQU)
+				{
+					ICA64Word(tmpi, A64Lslv(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_SHR_EQU)
+				{
+					if (cond)
+					{
+						ICA64Word(tmpi, A64Lsrv(A64R_T0, A64R_T0, b));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64Asrv(A64R_T0, A64R_T0, b));
+					}
+				}
+				else if (tmpi->ic_code == IC_MUL_EQU)
+				{
+					ICA64Word(tmpi, A64Mul(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_DIV_EQU)
+				{
+					if (cond)
+					{
+						ICA64Word(tmpi, A64Udiv(A64R_T0, A64R_T0, b));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64Sdiv(A64R_T0, A64R_T0, b));
+					}
+				}
+				else if (tmpi->ic_code == IC_MOD_EQU)
+				{//No remainder instruction: divide then multiply back out.
+					if (cond)
+					{
+						ICA64Word(tmpi, A64Udiv(A64R_T3, A64R_T0, b));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64Sdiv(A64R_T3, A64R_T0, b));
+					}
+					ICA64Word(tmpi, A64Msub(A64R_T0, A64R_T3, b, A64R_T0));
+				}
+				else if (tmpi->ic_code == IC_AND_EQU)
+				{
+					ICA64Word(tmpi, A64AndReg(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_OR_EQU)
+				{
+					ICA64Word(tmpi, A64OrrReg(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_XOR_EQU)
+				{
+					ICA64Word(tmpi, A64EorReg(A64R_T0, A64R_T0, b));
+				}
+				else if (tmpi->ic_code == IC_ADD_EQU)
+				{
+					ICA64Word(tmpi, A64AddReg(A64R_T0, A64R_T0, b));
+				}
+				else
+				{
+					ICA64Word(tmpi, A64SubReg(A64R_T0, A64R_T0, b));
+				}
+				A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
+				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0,
+							  tmpi->res.type.raw_type);
+				break;
+
+			case IC_CALL:
+				//The target is an absolute address. BL would reach it only
+				//within +/-128MB of the emitted code, and the final address is
+				//not known here, so it always goes through the IP0 scratch.
+				//No AOT relocation is registered yet, so this is correct only at
+				//the link address.
+				A64EmitImm64(tmpi, A64R_IP0, tmpi->ic_data);
+				ICA64Word(tmpi, A64Blr(A64R_IP0));
+				break;
+
+			case IC_CALL_INDIRECT:
+				//Target sits on the stack at ic_data.
+				A64EmitLoadDisp(tmpi, A64R_IP0, REGA64_SP, tmpi->ic_data, 8);
+				ICA64Word(tmpi, A64Blr(A64R_IP0));
+				break;
+
+			case IC_CALL_INDIRECT2:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_IP0);
+				ICA64Word(tmpi, A64Blr(a));
+				break;
+
+			case IC_CALL_END:
+				A64PopRegs(tmpi, tmpi->ic_data);
+				if (tmpi->res.type.mode)
+				{//ZealC returns in the x0 slot.
+					A64RegToArg(cc, tmpi, &tmpi->res, A64Reg(REG_RAX));
+				}
+				break;
+
+			case IC_CALL_END2:
+				break;
+
+			case IC_PUSH_REGS:
+				A64PushRegs(tmpi, tmpi->ic_data);
+				break;
+
+			case IC_POP_REGS:
+				A64PopRegs(tmpi, tmpi->ic_data);
+				break;
+
+			case IC_ADD_RSP:
+				//Argument-area cleanup. Rounded to 16 to match the slot size the
+				//pushes use and to keep SP aligned.
+				A64EmitAddConst(tmpi, REGA64_SP, REGA64_SP,
+								(tmpi->ic_data + 15) & -16);
+				break;
+
+			case IC_ADD_RSP1:
+				//Marker only; the callee popped the arguments.
+				break;
+
+			case IC_CALL_IMPORT:
+			case IC_CALL_EXTERN:
+				//Both need an import relocation the A64 path does not emit yet.
+				ICA64Word(tmpi, A64_BRK_BASE | (((0x9000 | tmpi->ic_code) & 0xFFFF) << 5));
 				break;
 
 			default:
