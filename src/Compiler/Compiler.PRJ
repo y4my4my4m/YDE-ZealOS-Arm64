@@ -5,6 +5,7 @@
 	Option(OPTf_KEEP_PRIVATE,	ON);
 }
 #include "/Kernel/KernelA.HH"
+#include "CompilerA64.HH"
 #include "/Compiler/CompilerA.HH"
 #exe {Option(OPTf_EXTERNS_TO_IMPORTS,	ON);};
 #include "/Kernel/KernelB.HH"
@@ -15,6 +16,7 @@
 #include "CExterns"
 CCompGlobals	cmp;
 #include "CInit"
+#include "CInitA64"
 #include "CExcept"
 #include "LexLib"
 #include "Lex"

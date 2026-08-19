@@ -303,7 +303,7 @@ U8 *COCCompileX64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_typ
 	CCodeMisc	*lb;
 	I64			 i, code_size, last_code_size;
 
-	COptReg reg_offsets[REG_REGS_NUM];
+	COptReg reg_offsets[REG_MAX_REGS_NUM];
 	COCHeaderPut(cc, 3, TRUE);
 	OptPass3(cc, reg_offsets);
 	COCHeaderPut(cc, 4, TRUE);

@@ -13,7 +13,7 @@ U0 OptPass3(CCompCtrl *cc, COptReg *reg_offsets)
 	ps->ptr = 0;
 	ps->ptr2 = 0;
 
-	for (i = 0; i < REG_REGS_NUM; i++)
+	for (i = 0; i < REG_MAX_REGS_NUM; i++)
 	{
 		reg_offsets[i].offset = I64_MAX;
 		reg_offsets[i].m = NULL;

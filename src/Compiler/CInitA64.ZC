@@ -1,0 +1,174 @@
+CRegModel	 reg_model_x86,
+			 reg_model_a64;
+CRegModel	*reg_model = NULL;
+
+//Cross compile switch.  Set by the AOT target selector, read only through
+//CompRegModelSet so an #exe block inside an A64 unit still gets x86.
+Bool cmp_target_a64 = FALSE;
+
+//ST_U64_REGS index -> x86 register number.  Identity.
+U8 reg_pin_map_x86[REG_REGS_NUM] = {
+	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+
+//ST_U64_REGS index -> A64 register number.  Every x86 name keeps the register
+//class it had, so a pin that was scratch stays scratch and a pin that was
+//callee-saved stays callee-saved.  SP holds no variable, so RSP maps to
+//REG_NONE and 'reg RSP' behaves as 'noreg'.
+U8 reg_pin_map_a64[REG_REGS_NUM] = {
+	REGA64_X0,	//RAX
+	REGA64_X1,	//RCX
+	REGA64_X2,	//RDX
+	REGA64_X3,	//RBX
+	REG_NONE,	//RSP
+	REGA64_X29, //RBP
+	REGA64_X19, //RSI
+	REGA64_X20, //RDI
+	REGA64_X8,	//R8
+	REGA64_X9,	//R9
+	REGA64_X21, //R10
+	REGA64_X22, //R11
+	REGA64_X23, //R12
+	REGA64_X24, //R13
+	REGA64_X25, //R14
+	REGA64_X26};//R15
+
+U0 CompA64LoadDefines()
+{
+	DefineListLoad("ST_A64_REGS",
+					"X0\0"
+					"X1\0"
+					"X2\0"
+					"X3\0"
+					"X4\0"
+					"X5\0"
+					"X6\0"
+					"X7\0"
+					"X8\0"
+					"X9\0"
+					"X10\0"
+					"X11\0"
+					"X12\0"
+					"X13\0"
+					"X14\0"
+					"X15\0"
+					"X16\0"
+					"X17\0"
+					"X18\0"
+					"X19\0"
+					"X20\0"
+					"X21\0"
+					"X22\0"
+					"X23\0"
+					"X24\0"
+					"X25\0"
+					"X26\0"
+					"X27\0"
+					"X28\0"
+					"X29\0"
+					"X30\0"
+					"SP\0");
+}
+
+U0 CompRegModelMaps(CRegModel *m)
+{
+	I64 i;
+
+	m->to_reg_vars_map = CAlloc(REG_MAX_REGS_NUM * sizeof(U8));
+	m->num_reg_vars = 0;
+	for (i = 0; i < m->regs_num; i++)
+	{
+		if (Bt(&m->reg_vars_mask, i))
+		{
+			m->to_reg_vars_map[m->num_reg_vars] = i;
+			m->num_reg_vars++;
+		}
+	}
+
+	m->non_ptr_vars_map = CAlloc(REG_MAX_REGS_NUM * sizeof(U8));
+	m->num_non_ptr_vars = 0;
+	for (i = 0; i < m->regs_num; i++)
+	{
+		if (Bt(&m->non_ptr_vars_mask, i))
+		{
+			m->non_ptr_vars_map[m->num_non_ptr_vars] = i;
+			m->num_non_ptr_vars++;
+		}
+	}
+
+	m->stack_tmp_reg = Bsf(m->stack_tmp_mask);
+}
+
+U0 CompA64Init()
+{
+	CompA64LoadDefines;
+
+	MemSet(&reg_model_x86, 0, sizeof(CRegModel));
+	reg_model_x86.regs_num			= REG_REGS_NUM;
+	reg_model_x86.clobbered_mask	= REGG_CLOBBERED;
+	reg_model_x86.saved_mask		= REGG_SAVED;
+	reg_model_x86.stack_tmp_mask	= REGG_STACK_TMP;
+	reg_model_x86.reg_vars_mask 	= REGG_LOCAL_VARS;
+	reg_model_x86.non_ptr_vars_mask = REGG_LOCAL_NON_PTR_VARS;
+	reg_model_x86.res_reg			= REG_RAX;
+	reg_model_x86.res_reg2			= REG_R8;
+	reg_model_x86.frame_reg 		= REG_RBP;
+	reg_model_x86.stack_reg 		= REG_RSP;
+	reg_model_x86.pin_map			= reg_pin_map_x86;
+	reg_model_x86.regs_dname		= "ST_U64_REGS";
+	CompRegModelMaps(&reg_model_x86);
+
+	MemSet(&reg_model_a64, 0, sizeof(CRegModel));
+	reg_model_a64.regs_num			= REGA64_REGS_NUM;
+	reg_model_a64.clobbered_mask	= REGGA64_CLOBBERED;
+	reg_model_a64.saved_mask		= REGGA64_SAVED;
+	reg_model_a64.stack_tmp_mask	= REGGA64_STACK_TMP;
+	reg_model_a64.reg_vars_mask 	= REGGA64_LOCAL_VARS;
+	reg_model_a64.non_ptr_vars_mask = REGGA64_LOCAL_NON_PTR_VARS;
+	reg_model_a64.res_reg			= REGA64_RES;
+	reg_model_a64.res_reg2			= REGA64_RES2;
+	reg_model_a64.frame_reg 		= REGA64_FP;
+	reg_model_a64.stack_reg 		= REGA64_SP;
+	reg_model_a64.pin_map			= reg_pin_map_a64;
+	reg_model_a64.regs_dname		= "ST_A64_REGS";
+	CompRegModelMaps(&reg_model_a64);
+
+	reg_model = &reg_model_x86;
+}
+
+CRegModel *CompRegModelSet(CCompCtrl *cc)
+{//Returns the previous model.  Nested #exe compiles restore it on the way out.
+	CRegModel *old = reg_model;
+
+	if (cc->flags & CCF_EXE_BLK)
+		reg_model = &reg_model_x86;
+	else if (cmp_target_a64)
+		reg_model = &reg_model_a64;
+	else
+		reg_model = &reg_model_x86;
+
+	return old;
+}
+
+I64 CompRegPin(U8 *name)
+{//'reg RAX' pin name -> target register number, -1 if unknown.
+	I64 k = DefineMatch(name, "ST_U64_REGS");
+
+	if (!reg_model || !reg_model->pin_map)
+	{//Before CompA64Init the ST_U64_REGS index is the register number.
+		return k;
+	}
+	if (k >= 0)
+	{
+		return reg_model->pin_map[k];
+	}
+	if (!reg_model->regs_dname)
+	{
+		return -1;
+	}
+	k = DefineMatch(name, reg_model->regs_dname);
+	if (0 <= k < reg_model->regs_num)
+	{
+		return k;
+	}
+	return -1;
+}
