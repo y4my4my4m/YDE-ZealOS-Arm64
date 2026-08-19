@@ -16,16 +16,12 @@ PAYLOAD="${1:?usage: mkdisk.sh <payload.elf> [out.img]}"
 OUT="${2:-$HERE/yde-a64.img}"
 NAME="$(basename "$PAYLOAD")"
 
+# build/limine/ is a nested git clone fetched by build-iso.sh, so its contents
+# cannot be tracked from this repo. A copy is vendored here to keep the AArch64
+# boot tooling self-contained; the fetched clone wins if present.
 LIMINE_EFI="$REPO/build/limine/BOOTAA64.EFI"
-# build/limine/ is a fetched dependency and gitignored, so a fresh clone has to
-# pull it the same way build-iso.sh does.
-if [ ! -f "$LIMINE_EFI" ]; then
-    echo "missing $LIMINE_EFI" >&2
-    echo "fetch it with:" >&2
-    echo "  git clone --depth=1 --branch=v10.x-binary \\" >&2
-    echo "      https://github.com/limine-bootloader/limine.git $REPO/build/limine" >&2
-    exit 1
-fi
+[ -f "$LIMINE_EFI" ] || LIMINE_EFI="$HERE/BOOTAA64.EFI"
+[ -f "$LIMINE_EFI" ] || { echo "no BOOTAA64.EFI in build/limine/ or $HERE" >&2; exit 1; }
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
