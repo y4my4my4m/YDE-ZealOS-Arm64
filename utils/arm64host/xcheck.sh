@@ -41,7 +41,7 @@ import sys
 p = sys.argv[1]
 s = open(p, encoding='latin1').read()
 probes = ""
-for n in (1, 2, 3, 4):
+for n in (1, 2, 3, 4, 5):
     probes += (
         'try\n{\n'
         '\tComp("/Compiler/A64P%d", , "/Tmp/A64P%d.ZXE", , TARGET_A64);\n'
@@ -127,6 +127,11 @@ mcopy -n -o -i "$RAW" ::/Tmp/A64Probe.LOG "$WORK/probe.log" 2>/dev/null && {
     echo "== guest probe result =="
     cat "$WORK/probe.log"
 }
+
+for n in 1 2 3 4 5; do
+    mcopy -n -o -i "$RAW" "::/Tmp/A64P$n.ZXE" "$HERE/A64P$n.ZXE" 2>/dev/null \
+        && echo "  A64P$n.ZXE: $(stat -c %s "$HERE/A64P$n.ZXE") bytes"
+done
 
 if ! mcopy -n -o -i "$RAW" ::/Tmp/A64Probe.ZXE "$HERE/A64Probe.ZXE" 2>/dev/null; then
     echo "FAILED: the cross-compile produced no ZXE (see probe result above)"

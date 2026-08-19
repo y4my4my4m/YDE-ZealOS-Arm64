@@ -1,0 +1,26 @@
+//Position-independent probe: the code this emits must be runnable as a bare
+//blob, so it touches no globals, makes no calls and references no string or
+//float constants. Everything lives in locals off the frame pointer.
+//
+//Absolute addresses would need the AOT relocations that are not registered yet,
+//which is exactly why this probe avoids them.
+//
+//A64ProbeSum() returns 55.
+#exe {
+	Cd(__DIR__);;
+}
+#include "/Kernel/KernelA.HH"
+
+I64 A64ProbeSum()
+{
+	I64 i, total;
+
+	total = 0;
+	i = 1;
+	while (i <= 10)
+	{
+		total = total + i;
+		i = i + 1;
+	}
+	return total;
+}
