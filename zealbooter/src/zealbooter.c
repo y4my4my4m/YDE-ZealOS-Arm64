@@ -295,7 +295,13 @@ void kmain(void) {
                 continue;
             }
 
-            uintptr_t base = align_up_u64(entry->base, align);
+            // The alignment the module asks for is the code's, and the code
+            // begins sizeof(CZXE) into the image, so the header is what has to
+            // be placed off-alignment. VBAR_EL1 ignores the low 11 bits, so a
+            // vector table 32 bytes out lands every entry in the previous
+            // entry's padding.
+            uintptr_t base = align_up_u64(entry->base + sizeof(struct CZXE),
+                                          align) - sizeof(struct CZXE);
             if (entry->length >= final_size + (base - entry->base)) {
                 final_address = base;
                 break;
@@ -555,12 +561,19 @@ void kmain(void) {
     // Limine enters at EL1 with the MMU and both caches already on, so there
     // is no mode ladder to walk and no GDT to load: relocate the image, make
     // it visible to the instruction side, then branch to it.
-    // Patch offsets are relative to the code, which starts after the 32-byte
-    // CZXE header, but the whole file including that header is copied to
-    // final_address. Relocating from boot_base alone patches 32 bytes short of
-    // every literal, leaving it holding an unrelocated module offset.
-    patch_abs_addrs(kernel->boot_base + sizeof(struct CZXE),
-                    kernel->boot_patch_table_base);
+    // boot_base is &kernel->jmp, the field right after the 32-byte CZXE header,
+    // so it already is the code start that patch offsets are relative to. The
+    // x86 path uses the same base (KStart32.ZC:90,111-113).
+    {
+        const uint8_t *pt = (const uint8_t *)(uintptr_t)kernel->boot_patch_table_base;
+        uint32_t n; memcpy(&n, pt + 1, sizeof(n));
+        uint32_t o; memcpy(&o, pt + 6, sizeof(o));
+        uint32_t *t = (uint32_t *)(uintptr_t)(o + kernel->boot_base);
+        printf("reloc: kind %u count %u base 0x%X first off 0x%X before 0x%X",
+               pt[0], n, kernel->boot_base, o, *t);
+        patch_abs_addrs(kernel->boot_base, kernel->boot_patch_table_base);
+        printf(" after 0x%X\n", *t);
+    }
     sync_icache(final_address, module_kernel->size);
 
     printf("entering kernel at 0x%X, sp 0x%X\n", entry_point, boot_stack);
