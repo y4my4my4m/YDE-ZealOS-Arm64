@@ -62,6 +62,7 @@
 #include "FunSeg"
 #include "SMBIOS"
 #include "KMain"
+#include "A64Impl"
 #include "KStartA64B"
 
 #exe {KConfigDel(kernel_config);};

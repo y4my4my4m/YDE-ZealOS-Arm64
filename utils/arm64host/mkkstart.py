@@ -142,6 +142,7 @@ SYS_A64_FAULT::
 		MOV			W23, 1
 		STR			W23, [X22]
 		MOV			X19, X0
+		MOV			X24, X30
 		ADR			X21, @@fr_head
 		BL			@@fr_puts
 		MOV			X0, X19
@@ -161,6 +162,10 @@ SYS_A64_FAULT::
 		ADR			X21, @@fr_spsr
 		BL			@@fr_puts
 		MRS			X0, SPSR_EL1
+		BL			@@fr_hex
+		ADR			X21, @@fr_lr
+		BL			@@fr_puts
+		MOV			X0, X24
 		BL			@@fr_hex
 		ADR			X21, @@fr_eol
 		BL			@@fr_puts
@@ -198,6 +203,7 @@ SYS_A64_FAULT::
 @@fr_elr:	DU8			" ELR=", 0;
 @@fr_far:	DU8			" FAR=", 0;
 @@fr_spsr:	DU8			" SPSR=", 0;
+@@fr_lr:	DU8			" LR=", 0;
 @@fr_eol:	DU8			13, 10, 0;
 @@fr_busy:	DU32		0;
 
@@ -271,8 +277,8 @@ INIT = """U0 KStartA64()
 \t\tCTask\t\t*sys = SYS_FIXED_AREA + CSysFixedArea.system;
 \t\tCHeapCtrl\t*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
 
-\t\thc->bp\t\t\t = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
 \t\thc->hc_signature = HEAP_CTRL_SIGNATURE_VAL;
+\t\thc->bp\t\t\t = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
 //An empty used list points at the CMemUsed the CHeapCtrl overlaps.
 \t\thc->next_um\t\t = (&hc->next_um)(U8 *) - offset(CMemUsed.next);
 \t\thc->last_um\t\t = hc->next_um;

@@ -27,33 +27,33 @@ U0 PutHex(I64 num, I64 width)
 //each export traps with its own immediate.
 asm {
 PUT_HEX_U64::
-				BRK			0xA0CE
-PUT_HEX_U32::
-				BRK			0xA0CF
-PUT_HEX_U16::
-				BRK			0xA0D0
-PUT_HEX_U8::
-				BRK			0xA0D1
-PUT_CHARS::
-				BRK			0xA0D2
-PUT_STR::
 				BRK			0xA0D3
-_STRCOPY::
+PUT_HEX_U32::
 				BRK			0xA0D4
-_STRCOMPARE::
+PUT_HEX_U16::
 				BRK			0xA0D5
-TO_UPPER::
+PUT_HEX_U8::
 				BRK			0xA0D6
-_STRICOMPARE::
+PUT_CHARS::
 				BRK			0xA0D7
-_STRNCOMPARE::
+PUT_STR::
 				BRK			0xA0D8
-_STRNICOMPARE::
+_STRCOPY::
 				BRK			0xA0D9
-_STRMATCH::
+_STRCOMPARE::
 				BRK			0xA0DA
-_STRIMATCH::
+TO_UPPER::
 				BRK			0xA0DB
+_STRICOMPARE::
+				BRK			0xA0DC
+_STRNCOMPARE::
+				BRK			0xA0DD
+_STRNICOMPARE::
+				BRK			0xA0DE
+_STRMATCH::
+				BRK			0xA0DF
+_STRIMATCH::
+				BRK			0xA0E0
 }
 _extern _STRCOMPARE		I64 StrCompare(U8 *st1,   U8 *st2); //Compare two strings.
 _extern _STRICOMPARE	I64 StrICompare(U8 *st1,  U8 *st2); //Compare two strings,  ignoring case.

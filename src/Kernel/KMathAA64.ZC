@@ -2,75 +2,75 @@
 //each export traps with its own immediate.
 asm {
 _D3_NORM::
-				BRK			0xA019
-_D3_NORM_SQR::
-				BRK			0xA01A
-_D3_DIST::
-				BRK			0xA01B
-_D3_DIST_SQR::
-				BRK			0xA01C
-_D3_CROSS::
-				BRK			0xA01D
-_D3_DOT::
 				BRK			0xA01E
-_D3_ADD::
+_D3_NORM_SQR::
 				BRK			0xA01F
-_D3_SUB::
+_D3_DIST::
 				BRK			0xA020
-_D3_MUL::
+_D3_DIST_SQR::
 				BRK			0xA021
-_D3_DIV::
+_D3_CROSS::
 				BRK			0xA022
-_D3_ZERO::
+_D3_DOT::
 				BRK			0xA023
-_D3_COPY::
+_D3_ADD::
 				BRK			0xA024
-_D3_EQU::
+_D3_SUB::
 				BRK			0xA025
-_D3_ADD_EQU::
+_D3_MUL::
 				BRK			0xA026
-_D3_SUB_EQU::
+_D3_DIV::
 				BRK			0xA027
-_D3_MUL_EQU::
+_D3_ZERO::
 				BRK			0xA028
-_D3_DIV_EQU::
+_D3_COPY::
 				BRK			0xA029
-_D3_UNIT::
+_D3_EQU::
 				BRK			0xA02A
-_SQR::
+_D3_ADD_EQU::
 				BRK			0xA02B
-_SIGN::
+_D3_SUB_EQU::
 				BRK			0xA02C
-_ARG::
+_D3_MUL_EQU::
 				BRK			0xA02D
-_ROUND::
+_D3_DIV_EQU::
 				BRK			0xA02E
-_TRUNC::
+_D3_UNIT::
 				BRK			0xA02F
-_FLOOR::
+_SQR::
 				BRK			0xA030
-_CEIL::
+_SIGN::
 				BRK			0xA031
-SYS_POW::
+_ARG::
 				BRK			0xA032
-_POW::
+_ROUND::
 				BRK			0xA033
-_POW10::
+_TRUNC::
 				BRK			0xA034
-_EXP::
+_FLOOR::
 				BRK			0xA035
-_LOG10::
+_CEIL::
 				BRK			0xA036
-_LOG2::
+SYS_POW::
 				BRK			0xA037
-_LN::
+_POW::
 				BRK			0xA038
-_FLDCW::
+_POW10::
 				BRK			0xA039
-_FSTCW::
+_EXP::
 				BRK			0xA03A
-_FSTSW::
+_LOG10::
 				BRK			0xA03B
-_FCLEX::
+_LOG2::
 				BRK			0xA03C
+_LN::
+				BRK			0xA03D
+_FLDCW::
+				BRK			0xA03E
+_FSTCW::
+				BRK			0xA03F
+_FSTSW::
+				BRK			0xA040
+_FCLEX::
+				BRK			0xA041
 }

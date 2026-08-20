@@ -18,8 +18,8 @@ U0 KStartA64()
 		CTask		*sys = SYS_FIXED_AREA + CSysFixedArea.system;
 		CHeapCtrl	*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
 
-		hc->bp			 = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
 		hc->hc_signature = HEAP_CTRL_SIGNATURE_VAL;
+		hc->bp			 = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
 //An empty used list points at the CMemUsed the CHeapCtrl overlaps.
 		hc->next_um		 = (&hc->next_um)(U8 *) - offset(CMemUsed.next);
 		hc->last_um		 = hc->next_um;

@@ -2,15 +2,29 @@
 //each export traps with its own immediate.
 asm {
 _MALLOC::
-				BRK			0xA0DC
+//Trampoline into A64MAlloc. Arguments are pushed in reverse, so the last one
+//pushed is SF_ARG1 to the callee.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x18]
+				SUB			SP, SP, 8
+				STR			X0, [SP]
+				LDR			X0, [X29, 0x10]
+				SUB			SP, SP, 8
+				STR			X0, [SP]
+				BL			A64MAlloc
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 16
+				RET			X30
 _FREE::
-				BRK			0xA0DD
+				BRK			0xA0E1
 _MSIZE::
-				BRK			0xA0DE
+				BRK			0xA0E2
 _MSIZE2::
-				BRK			0xA0DF
+				BRK			0xA0E3
 _MHEAP_CTRL::
-				BRK			0xA0E0
+				BRK			0xA0E4
 }
 
 _extern _FREE		U0			 Free(U8 *addr); //Free $LK,"MAlloc",A="MN:MAlloc"$()ed memory chunk.

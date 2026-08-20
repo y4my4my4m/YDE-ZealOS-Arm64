@@ -84,6 +84,12 @@ def name(imm):
         return f'unlowered IC opcode {imm}'
     if 0xB000 <= imm <= 0xB0FF:
         return 'float template (F64 not lowered)'
+    if imm == 0xA201:
+        return 'MAlloc: HeapCtrl signature bad (heap not initialised)'
+    if imm == 0xA202:
+        return 'MAlloc: MemPagTaskAlloc failed (big allocation)'
+    if imm == 0xA203:
+        return 'MAlloc: MemPagTaskAlloc failed (heap growth)'
     return 'unknown'
 
 txt = open('/tmp/bc_int.log', errors='ignore').read().split('\n')

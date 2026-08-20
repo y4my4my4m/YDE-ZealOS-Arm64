@@ -86,7 +86,8 @@ def main():
             prj = prj.replace('#include "%s"' % i, '#include "%s"' % (i + 'A64'), 1)
             swapped.append(i)
     # the init half calls KMain, so it goes in after it; ZealC is single-pass
-    prj = prj.replace('#include "KMain"', '#include "KMain"\n#include "KStartA64B"', 1)
+    prj = prj.replace('#include "KMain"',
+                      '#include "KMain"\n#include "A64Impl"\n#include "KStartA64B"', 1)
     prj = prj.replace('#include "KernelA.HH"',
                       '#define SYS_FIXED_AREA\t\t\t0x%X\n#include "KernelA.HH"'
                       % A64_FIXED_AREA, 1)

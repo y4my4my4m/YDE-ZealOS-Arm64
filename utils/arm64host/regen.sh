@@ -48,4 +48,19 @@ open(os.path.join(repo, 'src/Kernel/KConfigA64.ZC'), 'w', encoding='latin1').wri
     '//must not prompt.\n' + src[:a] + new + src[b:])
 EOF
 
+# ZealC implementations of stubbed routines, concatenated into one file the
+# project includes after KMain so the kernel declarations are all in scope. The
+# asm trampolines reference them forward; AsmResolve fixes those up.
+IMPLZC="$REPO/src/Kernel/A64Impl.ZC"
+{
+	echo "//Generated from utils/arm64host/impl/zealc/ by regen.sh."
+	echo
+	for f in "$HERE"/impl/zealc/*.ZC; do
+		[ -e "$f" ] || continue
+		cat "$f"
+		echo
+	done
+} > "$IMPLZC"
+echo "  A64Impl.ZC: $(ls "$HERE"/impl/zealc/*.ZC 2>/dev/null | wc -l) ZealC implementations"
+
 python3 "$HERE/mkkernelprj.py" | tail -1
