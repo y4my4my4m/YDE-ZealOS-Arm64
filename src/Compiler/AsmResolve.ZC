@@ -196,7 +196,18 @@ U0 AOTGlobalsResolve(CCompCtrl *cc, CAOT *tmpaot)
 					while (tmpeu)
 					{
 						tmpeu8 = tmpeu->next;
-						j = tmpf->exe_addr - (tmpeu->rip + 4);
+						if (COCTarget(cc) == TARGET_A64)
+						{//The site is a whole BL, not a displacement field: its
+						//immediate is 26 bits of word offset and no byte-wise
+						//patch can reach a bitfield, so the instruction is
+						//rebuilt here.
+							j = 0x94000000 |
+								(((tmpf->exe_addr - tmpeu->rip) >> 2) & 0x3FFFFFF);
+						}
+						else
+						{
+							j = tmpf->exe_addr - (tmpeu->rip + 4);
+						}
 						AOTStoreCodeU8At(cc, tmpeu->rip, j.u8[0], j.u8[1], j.u8[2], j.u8[3]);
 						Free(tmpeu);
 						tmpeu = tmpeu8;

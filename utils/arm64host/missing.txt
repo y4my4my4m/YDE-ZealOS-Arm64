@@ -1,4 +1,4 @@
-modules 1, instructions 110228, traps 562
+modules 1, instructions 110216, traps 409
 
 unlowered opcodes, by frequency:
        36  105 IC_OUT_U8
@@ -29,7 +29,6 @@ unlowered opcodes, by frequency:
         1   45 IC_SHL_CONST           [bad-result-mode]
 
 unhandled operand modes:
-      153  0x9060
        23  0xF005
        15  0xF00A
        15  0xF009
@@ -186,4 +185,4 @@ unhandled operand modes:
         1  0xA0B9
 
 worst modules:
-      562  SV00.ZXE
+      409  SV00.ZXE

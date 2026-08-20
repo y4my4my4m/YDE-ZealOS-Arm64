@@ -506,6 +506,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	CAOTImportExport	*tmpie;
 	CAOT				*tmpaot;
 	CHashClass			*tmpc;
+	CExternUsage		*tmpeu;
 	I64					 i;
 	CHashFun			*tmpf;
 	CAOTHeapGlobalRef	*tmphgr;
@@ -1872,10 +1873,20 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_CALL_EXTERN:
-				//CExternUsage patches a 4-byte REL32 at the call site
-				//(OptPass789A.ZC:375-386). BL's 26-bit immediate is a bitfield and
-				//every patch kind writes whole bytes, so this needs a new kind.
-				ICA64Word(tmpi, A64_BRK_BASE | (((0x9000 | tmpi->ic_code) & 0xFFFF) << 5));
+				//A placeholder BL that AsmResolve rewrites once the target is
+				//known (AsmResolve.ZC:192-205), the same CExternUsage list x86
+				//uses (OptPass789A.ZC:375-386). It rebuilds the whole
+				//instruction there rather than patching bytes, since BL's
+				//immediate is a bitfield.
+				ICA64Word(tmpi, A64Bl(0));
+				if (buf)
+				{
+					tmpf = tmpi->ic_data;
+					tmpeu = CAlloc(sizeof(CExternUsage));
+					tmpeu->next = tmpf->ext_list;
+					tmpf->ext_list = tmpeu;
+					tmpeu->rip = rip2 + tmpi->ic_count - 4;
+				}
 				break;
 
 			case IC_BSF:
