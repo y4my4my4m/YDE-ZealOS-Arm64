@@ -13,37 +13,23 @@ U8 *A64MAlloc(I64 size, CTask *mem_task)
 	CMemBlk		*blk;
 	I64			 pags, blk_u8s, idx;
 
-	idx = 0;
 	if (!mem_task)
 	{
 		hc = Fs->data_heap;
-		idx = 4;
 	}
 	else if (mem_task->task_signature == TASK_SIGNATURE_VAL)
 	{
 		hc = mem_task->data_heap;
-		idx = 5;
 	}
 	else
 	{//A CHeapCtrl passed directly. Both signatures sit at the same offset, which
 	//is what the #assert in MAllocFree.ZC:18 fixes.
 		hc = mem_task(CHeapCtrl *);
-		idx = 6;
 	}
 	if (hc->hc_signature != HEAP_CTRL_SIGNATURE_VAL)
-	{//Distinct traps so a boot names which path picked the bad heap.
-		if (idx == 4)
-		{
-			//AArch64 stub for the x86 block at A64Impl.ZC:37.
-			asm { BRK 0xA001 }
-		}
-		if (idx == 5)
-		{
-			//AArch64 stub for the x86 block at A64Impl.ZC:41.
-			asm { BRK 0xA002 }
-		}
-		//AArch64 stub for the x86 block at A64Impl.ZC:43.
-		asm { BRK 0xA003 }
+	{//Reached with a heap that was never initialised.
+		//AArch64 stub for the x86 block at A64Impl.ZC:31.
+		asm { BRK 0xA001 }
 	}
 
 	size = (size + offset(CMemUsed.start) + 7) & -8;
@@ -68,8 +54,8 @@ U8 *A64MAlloc(I64 size, CTask *mem_task)
 		blk = MemPagTaskAlloc(pags, hc);
 		if (!blk)
 		{
-			//AArch64 stub for the x86 block at A64Impl.ZC:68.
-			asm { BRK 0xA004 }
+			//AArch64 stub for the x86 block at A64Impl.ZC:56.
+			asm { BRK 0xA002 }
 		}
 		size = (blk->pags << MEM_PAG_BITS) - sizeof(CMemBlk);
 		res = (blk)(U8 *) + sizeof(CMemBlk);
@@ -107,8 +93,8 @@ U8 *A64MAlloc(I64 size, CTask *mem_task)
 		blk = MemPagTaskAlloc(pags, hc);
 		if (!blk)
 		{
-			//AArch64 stub for the x86 block at A64Impl.ZC:106.
-			asm { BRK 0xA005 }
+			//AArch64 stub for the x86 block at A64Impl.ZC:94.
+			asm { BRK 0xA003 }
 		}
 		blk_u8s = (blk->pags << MEM_PAG_BITS) - sizeof(CMemBlk);
 		hc->last_mergable = blk;

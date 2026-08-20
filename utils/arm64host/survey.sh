@@ -22,6 +22,11 @@ src, dst, work = sys.argv[1:4]
 s = open(src).read()
 s = s.replace('\trm -rf "$TMPDIR"',
               '\tcp "$TMPDISK" %s/ZealOS.raw 2>/dev/null || true\n\trm -rf "$TMPDIR"' % work, 1)
+# build-iso.sh runs QEMU unbounded; a guest that never reaches its shutdown port
+# runs forever, and killing this script does not reach it. setsid gives the guest
+# its own process group so timeout can kill the whole thing.
+s = s.replace('"$QEMU_BIN_PATH/qemu-system-x86_64"',
+              'setsid timeout ${GUEST_TIMEOUT:-600} "$QEMU_BIN_PATH/qemu-system-x86_64"')
 open(dst, 'w').write(s)
 EOF
 chmod +x "$BUILD"

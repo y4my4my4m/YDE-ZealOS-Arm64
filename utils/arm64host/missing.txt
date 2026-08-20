@@ -1,4 +1,4 @@
-modules 1, instructions 110396, traps 411
+modules 1, instructions 110388, traps 411
 
 unlowered opcodes, by frequency:
        36  105 IC_OUT_U8
@@ -35,6 +35,8 @@ unhandled operand modes:
         5  0xE7E7
         1  0xE200
         1  0xE201
+        1  0xA01C
+        1  0xA01D
         1  0xA01E
         1  0xA01F
         1  0xA020
@@ -69,8 +71,8 @@ unhandled operand modes:
         1  0xA03D
         1  0xA03E
         1  0xA03F
-        1  0xA040
-        1  0xA041
+        1  0xA092
+        1  0xA093
         1  0xA094
         1  0xA095
         1  0xA096
@@ -108,8 +110,8 @@ unhandled operand modes:
         1  0xA0B6
         1  0xA0B7
         1  0xA0B8
-        1  0xA0B9
-        1  0xA0BA
+        1  0xA0D1
+        1  0xA0D2
         1  0xA0D3
         1  0xA0D4
         1  0xA0D5
@@ -122,19 +124,19 @@ unhandled operand modes:
         1  0xA0DC
         1  0xA0DD
         1  0xA0DE
-        1  0xA0DF
-        1  0xA0E0
+        1  0xA0CC
+        1  0xA0CD
         1  0xA0CE
         1  0xA0CF
         1  0xA0D0
-        1  0xA0D1
-        1  0xA0D2
-        1  0xA0E5
-        1  0xA0E6
-        1  0xA0E1
-        1  0xA0E2
         1  0xA0E3
         1  0xA0E4
+        1  0xA0DF
+        1  0xA0E0
+        1  0xA0E1
+        1  0xA0E2
+        1  0xA008
+        1  0xA009
         1  0xA00A
         1  0xA00B
         1  0xA00C
@@ -153,16 +155,16 @@ unhandled operand modes:
         1  0xA019
         1  0xA01A
         1  0xA01B
-        1  0xA01C
-        1  0xA01D
+        1  0xA005
+        1  0xA006
         1  0xA007
-        1  0xA008
-        1  0xA009
+        1  0xA0E5
+        1  0xA0E6
         1  0xA0E7
-        1  0xA0E8
-        1  0xA0E9
-        1  0xA092
-        1  0xA093
+        1  0xA090
+        1  0xA091
+        1  0xA0BD
+        1  0xA0BE
         1  0xA0BF
         1  0xA0C0
         1  0xA0C1
@@ -176,12 +178,10 @@ unhandled operand modes:
         1  0xA0C9
         1  0xA0CA
         1  0xA0CB
-        1  0xA0CC
-        1  0xA0CD
+        1  0xA0B9
+        1  0xA0BA
         1  0xA0BB
         1  0xA0BC
-        1  0xA0BD
-        1  0xA0BE
         1  0xA201
         1  0xA202
         1  0xA203

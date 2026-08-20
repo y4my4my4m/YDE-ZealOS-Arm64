@@ -2,31 +2,31 @@
 //each export traps with its own immediate.
 asm {
 SYS_HASH_STR::
-				BRK			0xA00A
+				BRK			0xA008
 SYS_HASH_SINGLE_TABLE_FIND1::
-				BRK			0xA00B
+				BRK			0xA009
 SYS_HASH_SINGLE_TABLE_FIND::
-				BRK			0xA00C
+				BRK			0xA00A
 SYS_HASH_FIND1::
-				BRK			0xA00D
+				BRK			0xA00B
 SYS_HASH_FIND::
-				BRK			0xA00E
+				BRK			0xA00C
 SYS_HASH_BUCKET_FIND::
-				BRK			0xA00F
+				BRK			0xA00D
 _HASH_STR::
-				BRK			0xA010
+				BRK			0xA00E
 _HASH_FIND::
-				BRK			0xA011
+				BRK			0xA00F
 _HASH_SINGLE_TABLE_FIND::
-				BRK			0xA012
+				BRK			0xA010
 _HASH_BUCKET_FIND::
-				BRK			0xA013
+				BRK			0xA011
 _HASH_ADD::
-				BRK			0xA014
+				BRK			0xA012
 _HASH_ADD_AFTER::
-				BRK			0xA015
+				BRK			0xA013
 _HASH_REM_DEL::
-				BRK			0xA016
+				BRK			0xA014
 }
 
 // Hash a string.

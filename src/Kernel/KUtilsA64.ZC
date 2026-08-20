@@ -21,81 +21,81 @@ _MEMSET::
 				ADD			SP, SP, 24
 				RET			X30
 _MEMSET_U16::
-				BRK			0xA094
+				BRK			0xA092
 _MEMSET_U32::
-				BRK			0xA095
+				BRK			0xA093
 _MEMSET_I64::
-				BRK			0xA096
+				BRK			0xA094
 _MEMCOPY::
-				BRK			0xA097
+				BRK			0xA095
 _MEMCOMPARE::
-				BRK			0xA098
+				BRK			0xA096
 _BEQUAL::
-				BRK			0xA099
+				BRK			0xA097
 _LBEQUAL::
-				BRK			0xA09A
+				BRK			0xA098
 _CLAMP_I64::
-				BRK			0xA09B
+				BRK			0xA099
 _CLAMP_U64::
-				BRK			0xA09C
+				BRK			0xA09A
 _CALL::
-				BRK			0xA09D
+				BRK			0xA09B
 _BIT_FIELD_OR_U32::
-				BRK			0xA09E
+				BRK			0xA09C
 _BIT_FIELD_EXT_U32::
-				BRK			0xA09F
+				BRK			0xA09D
 _XCHG_I64::
-				BRK			0xA0A0
+				BRK			0xA09E
 _XCHG_U32::
-				BRK			0xA0A1
+				BRK			0xA09F
 _XCHG_U16::
-				BRK			0xA0A2
+				BRK			0xA0A0
 _XCHG_U8::
-				BRK			0xA0A3
+				BRK			0xA0A1
 _LXCHG_I64::
-				BRK			0xA0A4
+				BRK			0xA0A2
 _LXCHG_U32::
-				BRK			0xA0A5
+				BRK			0xA0A3
 _LXCHG_U16::
-				BRK			0xA0A6
+				BRK			0xA0A4
 _LXCHG_U8::
-				BRK			0xA0A7
+				BRK			0xA0A5
 _ENDIAN_U16::
-				BRK			0xA0A8
+				BRK			0xA0A6
 _ENDIAN_U32::
-				BRK			0xA0A9
+				BRK			0xA0A7
 _ENDIAN_U64::
-				BRK			0xA0AA
+				BRK			0xA0A8
 _REP_IN_U32::
-				BRK			0xA0AB
+				BRK			0xA0A9
 _REP_IN_U16::
-				BRK			0xA0AC
+				BRK			0xA0AA
 _REP_IN_U8::
-				BRK			0xA0AD
+				BRK			0xA0AB
 _REP_OUT_U32::
-				BRK			0xA0AE
+				BRK			0xA0AC
 _REP_OUT_U16::
-				BRK			0xA0AF
+				BRK			0xA0AD
 _REP_OUT_U8::
-				BRK			0xA0B0
+				BRK			0xA0AE
 _CPUID::
-				BRK			0xA0B1
+				BRK			0xA0AF
 _CALL_IND::
-				BRK			0xA0B2
+				BRK			0xA0B0
 _CALLEXTNUM::
-				BRK			0xA0B3
+				BRK			0xA0B1
 _CALLEXTSTR::
-				BRK			0xA0B4
+				BRK			0xA0B2
 SET_GS_BASE::
-				BRK			0xA0B5
+				BRK			0xA0B3
 SET_FS_BASE::
-				BRK			0xA0B6
+				BRK			0xA0B4
 _RET::
-				BRK			0xA0B7
+				BRK			0xA0B5
 _MSR_READ::
-				BRK			0xA0B8
+				BRK			0xA0B6
 _MSR_WRITE::
-				BRK			0xA0B9
+				BRK			0xA0B7
 _SYS_HLT::
-				BRK			0xA0BA
+				BRK			0xA0B8
 }

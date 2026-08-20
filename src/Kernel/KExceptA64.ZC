@@ -2,11 +2,11 @@
 //each export traps with its own immediate.
 asm {
 _TEST_EXCEPT::
-				BRK			0xA007
+				BRK			0xA005
 _TAKE_EXCEPT::
-				BRK			0xA008
+				BRK			0xA006
 _SAVE_EXCEPT_REGS::
-				BRK			0xA009
+				BRK			0xA007
 }
 
 _extern _TEST_EXCEPT		U0 TestExcept();

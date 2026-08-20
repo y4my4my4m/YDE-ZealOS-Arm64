@@ -2,9 +2,9 @@
 //each export traps with its own immediate.
 asm {
 COREAP_16BIT_INIT::
-				BRK			0xA0BB
+				BRK			0xA0B9
 COREAP_16BIT_INIT_END::
-				BRK			0xA0BC
+				BRK			0xA0BA
 }
 
 U0 TSSBusy(I64 tr, Bool val=OFF)
@@ -127,7 +127,7 @@ U0 MPAPICInit()
 	//	MemSet(dev.uncached_alias + LAPIC_TMR, 0, 0x20);
 
 	RAXSet(Gs->tss->tr);
-	asm { BRK 0xA0BD }	//was: LTR 	AX
+	asm { BRK 0xA0BB }	//was: LTR 	AX
 	if (Gs->num)
 	{
 		IntInit1;
@@ -315,7 +315,7 @@ U0 Core0Init()
 	CPUStructInit(0, cpu_structs, sys_task);
 	//RAX has GS
 	IMPORT	SET_GS_BASE;
-	asm { BRK 0xA0BE }	//was: CALL	SET_GS_BASE
+	asm { BRK 0xA0BC }	//was: CALL	SET_GS_BASE
  
 	MPAPICInit;
 }

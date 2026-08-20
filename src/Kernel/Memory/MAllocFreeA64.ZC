@@ -18,13 +18,13 @@ _MALLOC::
 				ADD			SP, SP, 16
 				RET			X30
 _FREE::
-				BRK			0xA0E1
+				BRK			0xA0DF
 _MSIZE::
-				BRK			0xA0E2
+				BRK			0xA0E0
 _MSIZE2::
-				BRK			0xA0E3
+				BRK			0xA0E1
 _MHEAP_CTRL::
-				BRK			0xA0E4
+				BRK			0xA0E2
 }
 
 _extern _FREE		U0			 Free(U8 *addr); //Free $LK,"MAlloc",A="MN:MAlloc"$()ed memory chunk.

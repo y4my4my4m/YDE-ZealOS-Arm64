@@ -36,7 +36,14 @@ cleanup() {
 trap cleanup EXIT
 
 # Attach a monitor socket to the build boot without touching the tracked script.
-sed "s#-device isa-debug-exit#-device isa-debug-exit -monitor unix:$MON,server,nowait#g" \
+# Two edits to the tracked script, neither of them in place: attach a monitor
+# socket, and bound the guest. build-iso.sh runs QEMU with no timeout, so a guest
+# that never reaches its shutdown port -- a compile error, a prompt with nobody to
+# answer it -- runs forever. `timeout` on this script would not reach it either,
+# since it signals only its direct child; setsid puts the guest in its own group
+# for timeout to kill.
+sed -e "s#-device isa-debug-exit#-device isa-debug-exit -monitor unix:$MON,server,nowait#g" \
+    -e "s#\"\$QEMU_BIN_PATH/qemu-system-x86_64\"#setsid timeout ${GUEST_TIMEOUT:-600} \"\$QEMU_BIN_PATH/qemu-system-x86_64\"#g" \
     "$REPO/build/build-iso.sh" > "$BUILD"
 chmod +x "$BUILD"
 

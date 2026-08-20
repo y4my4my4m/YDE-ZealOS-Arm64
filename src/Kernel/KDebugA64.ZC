@@ -761,7 +761,7 @@ U0 Panic(U8 *message=NULL, I64 message_num=0, Bool panic=TRUE)
 	debug.message		= message;
 	debug.message_num	= message_num;
 	debug.panic			= panic;
-	asm { BRK 0xA006 }	//was: INT I_DEBUG
+	asm { BRK 0xA004 }	//was: INT I_DEBUG
 	POPFD
 }
 
