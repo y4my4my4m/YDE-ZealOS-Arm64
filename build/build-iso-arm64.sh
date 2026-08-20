@@ -46,7 +46,10 @@ if [ ! -f "$KERNEL" ]; then
 fi
 
 echo "Building aarch64 zealbooter ..."
-( cd ../zealbooter && make ARCH=aarch64 CC=clang LD=ld.lld >/dev/null )
+# obj/ paths do not carry the arch, so a previous x86_64 build leaves objects
+# make considers current and the link silently produces an x86 binary. Limine
+# then panics with "Not an aarch64 ELF file".
+( cd ../zealbooter && make clean >/dev/null 2>&1; make ARCH=aarch64 CC=clang LD=ld.lld >/dev/null )
 BOOTER=../zealbooter/bin/kernel
 [ -f "$BOOTER" ] || { echo "ERROR: zealbooter did not build."; exit 1; }
 

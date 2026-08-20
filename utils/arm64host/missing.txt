@@ -1,4 +1,4 @@
-modules 1, instructions 113494, traps 578
+modules 1, instructions 113498, traps 578
 
 unlowered opcodes, by frequency:
        36  105 IC_OUT_U8

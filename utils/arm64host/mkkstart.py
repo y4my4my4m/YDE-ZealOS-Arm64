@@ -141,6 +141,13 @@ SYS_A64_STACK::
 SYS_A64_SYS_TASK::\tDU64\tSYS_FIXED_AREA + CSysFixedArea.system;
 SYS_A64_BOOT_CPU::\tDU64\tSYS_FIXED_AREA + CSysFixedArea.boot_cpu;
 
+//ZealBooter finds the entry by scanning the image for these two markers and
+//taking the word after them (zealbooter.c:342-353), so they must sit
+//immediately before the first instruction. On x86 they precede the far jump in
+//KStart32.ZC, which is in the code region this file replaces.
+\t\tALIGN\t\t16, OC_NOP
+\t\tDU64\t\tZEALBOOTER_LIMINE_SIGNATURE_1;
+\t\tDU64\t\tZEALBOOTER_LIMINE_SIGNATURE_2;
 CORE0_A64_INIT::
 \t\tADR\t\t\tX0, SYS_A64_STACK
 \t\tMOV\t\t\tSP, X0

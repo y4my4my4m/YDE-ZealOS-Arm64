@@ -272,13 +272,22 @@ void kmain(void) {
     const size_t boot_stack_size = 32768;
     const size_t final_size = align_up_u64(module_kernel->size + trampoline_size, 16) + boot_stack_size;
 
+    // The ZXE header carries the alignment its own contents need; on AArch64
+    // that is the 2048 VBAR_EL1 requires for the vector table.
+    const size_t align = (size_t)1 << kernel->h.module_align_bits;
+
     uintptr_t final_address = (uintptr_t)-1;
+#if defined(__x86_64__)
     if (BOOT_RAM_BASE + final_size <= LOW_MEM_LIMIT) {
         // Small kernel: place it low, below SYS_FIXED_AREA, like the native
         // loaders. This low memory is limine's own (bootloader-reclaimable) but
         // free to use now that limine has handed off.
         final_address = BOOT_RAM_BASE;
-    } else {
+    } else
+#endif
+    {
+        // AArch64 has no usable low memory: on QEMU virt RAM starts at
+        // 0x40000000, so BOOT_RAM_BASE is not RAM and the low path is x86 only.
         for (size_t i = 0; i < memmap_request.response->entry_count; i++) {
             struct limine_memmap_entry *entry = memmap_request.response->entries[i];
 
@@ -286,8 +295,9 @@ void kmain(void) {
                 continue;
             }
 
-            if (entry->length >= final_size) {
-                final_address = entry->base;
+            uintptr_t base = align_up_u64(entry->base, align);
+            if (entry->length >= final_size + (base - entry->base)) {
+                final_address = base;
                 break;
             }
         }
@@ -299,6 +309,14 @@ void kmain(void) {
 
 	printf("final_address: 0x%X\n", final_address);
 
+    // Limine answers with no framebuffer when the machine has no display
+    // device, and the request itself can go unanswered. Dereferencing either
+    // faults here, before the kernel is ever entered.
+    if (framebuffer_request.response == NULL ||
+        framebuffer_request.response->framebuffer_count == 0) {
+        printf("ERROR: no framebuffer; boot with a display device\n");
+        halt_forever();
+    }
     struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
     kernel->sys_framebuffer_pitch = fb->pitch;
     kernel->sys_framebuffer_width = fb->width;
@@ -537,7 +555,12 @@ void kmain(void) {
     // Limine enters at EL1 with the MMU and both caches already on, so there
     // is no mode ladder to walk and no GDT to load: relocate the image, make
     // it visible to the instruction side, then branch to it.
-    patch_abs_addrs(kernel->boot_base, kernel->boot_patch_table_base);
+    // Patch offsets are relative to the code, which starts after the 32-byte
+    // CZXE header, but the whole file including that header is copied to
+    // final_address. Relocating from boot_base alone patches 32 bytes short of
+    // every literal, leaving it holding an unrelocated module offset.
+    patch_abs_addrs(kernel->boot_base + sizeof(struct CZXE),
+                    kernel->boot_patch_table_base);
     sync_icache(final_address, module_kernel->size);
 
     printf("entering kernel at 0x%X, sp 0x%X\n", entry_point, boot_stack);
