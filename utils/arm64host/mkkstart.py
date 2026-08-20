@@ -258,24 +258,30 @@ CORE0_32BIT_INIT::
 INIT = """U0 KStartA64()
 {//Counterpart of KStart64.ZC's long-mode entry, in ZealC rather than asm.
 //
+//Nothing is held in a local across a call. The allocator leaves values in
+//caller-saved registers over a call here -- the system task survived in x7
+//across CPUStructInit and came back destroyed -- so each address is formed
+//again where it is used.
+//
 //Order matters: the system HeapCtrl has to be valid before TaskInit allocates,
 //and CPUStructInit wants the executive task.
-\tCTask\t\t*sys = SYS_FIXED_AREA + CSysFixedArea.system;
-\tCHeapCtrl\t*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
+\tCPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu,
+\t\t\t\t  SYS_FIXED_AREA + CSysFixedArea.system);
+\t{
+\t\tCTask\t\t*sys = SYS_FIXED_AREA + CSysFixedArea.system;
+\t\tCHeapCtrl\t*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
 
-\tCPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu, sys);
-
-\thc->bp\t\t\t = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
-\thc->hc_signature = HEAP_CTRL_SIGNATURE_VAL;
+\t\thc->bp\t\t\t = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
+\t\thc->hc_signature = HEAP_CTRL_SIGNATURE_VAL;
 //An empty used list points at the CMemUsed the CHeapCtrl overlaps.
-\thc->next_um\t\t = (&hc->next_um)(U8 *) - offset(CMemUsed.next);
-\thc->last_um\t\t = hc->next_um;
-\thc->mem_task\t = sys;
+\t\thc->next_um\t\t = (&hc->next_um)(U8 *) - offset(CMemUsed.next);
+\t\thc->last_um\t\t = hc->next_um;
+\t\thc->mem_task\t = sys;
 
-\tsys->code_heap\t\t= hc;
-\tsys->data_heap\t\t= hc;
-\tsys->task_signature = TASK_SIGNATURE_VAL;
-
+\t\tsys->code_heap\t\t= hc;
+\t\tsys->data_heap\t\t= hc;
+\t\tsys->task_signature = TASK_SIGNATURE_VAL;
+\t}
 //Set through the global rather than Bts(&sys_run_level, ...): taking the
 //address of an asm-defined global hands the backend an MDF_IMM holding a
 //module offset, which A64EmitImm64 bakes into MOVZ/MOVK where no whole-byte
@@ -283,7 +289,7 @@ INIT = """U0 KStartA64()
 //which relocates. Spelled out rather than |= because the compound-assignment
 //arm reads a direct lvalue as a value and then dereferences it again.
 \tsys_run_level = sys_run_level | (1 << RLf_16MEG_SYSTEM_HEAP_CTRL);
-\tTaskInit(sys, MEM_SYSTEM_STACK);
+\tTaskInit(SYS_FIXED_AREA + CSysFixedArea.system, MEM_SYSTEM_STACK);
 \tKMain;
 }
 """

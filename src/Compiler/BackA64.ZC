@@ -27,34 +27,15 @@ U8  *a64_cur_buf = NULL;	//output buffer, NULL on the sizing passes
 #define A64R_T3 	13	//fourth temp; x13 is outside the A64Reg image
 
 I64 A64Reg(I64 r)
-{//x86 register number from passes 3-6 -> AArch64 register number.
-//RSP becomes SP and RBP becomes x29, so SF_RBP/SF_RIP/SF_ARGn keep their
-//offsets. R8-R15 land in the callee-saved range, leaving x9-x17 free for the
-//emitter.
-	switch (r)
-	{
-		case REG_RSP:
-			return REGA64_SP;
-		case REG_RBP:
-			return REGA64_FP;
-		case 8:
-			return 19;
-		case 9:
-			return 20;
-		case 10:
-			return 21;
-		case 11:
-			return 22;
-		case 12:
-			return 23;
-		case 13:
-			return 24;
-		case 14:
-			return 25;
-		case 15:
-			return 26;
-	}
-	return r;	//RAX/RCX/RDX/RBX/RSI/RDI map straight through
+{//Passes 3-6 allocate from reg_model_a64, whose masks are AArch64 register
+//numbers, so this is identity.
+//
+//It used to remap 8-15 onto x19-x26 and REG_RSP/REG_RBP onto SP/x29, from an
+//earlier design where the allocator numbered registers like x86. Against
+//A64-numbered masks that aliased: REGGA64_LOCAL_VARS covers x19-x28, so
+//allocator register 10 and allocator register 21 both became x21, and a value
+//in one was destroyed by the other.
+	return r;
 }
 
 U0 A64EmitImm64(CIntermediateCode *tmpi, I64 dst, I64 val)
