@@ -1,0 +1,216 @@
+//AArch64 boot entry, replacing KStart16.ZC, KStart32.ZC and KStart64.ZC.
+//
+//Those three walk x86 from real mode to long mode: GDT, page tables, CR0/CR4, a
+//far jump per mode. None of it applies here. Limine hands off at EL1 with the MMU
+//and caches already on, TTBR0/TTBR1 live and SPSel=0, so the entry only has to
+//point VBAR_EL1 at a vector table, set the task pointers and call KMain.
+//
+//The data those files define is target-independent and the kernel reads and
+//writes it, so it is carried across verbatim rather than stubbed; only the x86
+//code is replaced. Everything from CORE0_*_INIT on is code, including DU lines --
+//the x86 far jump is encoded as data -- so the scan stops there.
+//
+//x86 SSE and x87 setup has no counterpart: AArch64 FP is enabled through
+//CPACR_EL1, which belongs with the vector table's own setup.
+
+asm {
+USE64
+SYS_KERNEL:: //This must match CKernel. The ZXE header jumps here.
+		B			CORE0_A64_INIT
+
+//---- data carried from KStart16.ZC ----
+		ALIGN 	4, OC_NOP
+SYS_BOOT_SRC::				DU32	BOOT_SRC_NULL;
+SYS_BOOT_BLK::				DU32	0;
+SYS_BOOT_PATCH_TABLE_BASE::	DU32	0;
+SYS_RUN_LEVEL::				DU32	0;
+#exe
+{
+	StreamPrint("SYS_COMPILE_TIME:: DU64 0x%X;", Now); //See $LK,"AHCIBootDVDProbeAll",A="MN:AHCIBootDVDProbeAll"$
+};
+#assert SYS_COMPILE_TIME + sizeof(CDate) + sizeof(CZXE) < DVD_BLK_SIZE
+MEM_BOOT_BASE::			DU32	0;	//Offset from start used by reboot
+MEM_E801::				DU16	0, 0;
+MEM_E820::				DU8 	MEM_E820_ENTRIES_NUM * sizeof(CMemE820) DUP (0);
+MEM_PHYSICAL_SPACE::	DU64	0;
+SYS_GDT_PTR::			DU16	sizeof(CGDT) - 1;
+						DU64	0;
+SYS_PCI_BUSES::			DU16	0;
+		ALIGN 	16, OC_NOP
+SYS_GDT:: //See $LK,"CGDT",A="MN:CGDT"$
+GDT_NULL:		DU64	0,0;
+GDT_BOOT_DS:	DU64	0x00CF92000000FFFF, 0; //Gets patched.
+GDT_BOOT_CS:	DU64	0x00CF9A000000FFFF, 0; //Gets patched.
+GDT_CS32: 		DU64	0x00CF9A000000FFFF, 0;
+GDT_CS64: 		DU64	0x00209A0000000000, 0; //The $LK,"Charter",A="FI:::/Doc/Charter.DD"$ says just ring0.
+GDT_CS64_RING3: DU64	0x0020FA0000000000, 0; //$LK,"Ring3",A="FI:::/Demo/Lectures/Ring3.ZC"$, so you can play with.
+GDT_DS: 		DU64	0x00CF92000000FFFF, 0;
+GDT_DS_RING3: 	DU64	0x00CFF2000000FFFF, 0;
+GDT_TR: 		DU8 	MP_PROCESSORS_NUM * 16 DUP(0);
+GDT_TR_RING3: 	DU8 	MP_PROCESSORS_NUM * 16 DUP(0);
+#assert $$ - SYS_GDT == sizeof(CGDT)
+SYS_FRAMEBUFFER_ADDR::		DU64	0;
+SYS_FRAMEBUFFER_WIDTH::		DU64	0;
+SYS_FRAMEBUFFER_HEIGHT::	DU64	0;
+SYS_FRAMEBUFFER_PITCH::		DU64	0;
+SYS_FRAMEBUFFER_BPP::		DU8		0;
+SYS_SMBIOS_ENTRY::	DU64	0;
+SYS_DISK_UUID::			DU64	0, 0;
+SYS_BOOT_STACK::	DU32	BOOT_RAM_LIMIT;
+SYS_IS_UEFI_BOOTED::    DU8    0;
+SYS_BOOTLOADER_ID::		DU8	BL_ZEAL;
+SYS_FRAMEBUFFER_LIST::	DU8	sizeof(CVideoInfo) * VBE_MODES_NUM	DUP(0);
+SYS_RAM_DISTRO_BASE::	DU64	0; //Set by ZealBooter to the RAM-distro limine module (else 0)
+SYS_RAM_DISTRO_SIZE::	DU64	0;
+#assert $$ - SYS_KERNEL == sizeof(CKernel) - sizeof(CZXE)
+REQUESTED_SCREEN_WIDTH:		DU16	1280;
+REQUESTED_SCREEN_HEIGHT:	DU16	720;
+VBE_TEMP_MODE:		DU8 	sizeof(CVBEMode)	DUP(0);
+VBE_INFO:			DU8 	sizeof(CVBEInfo)	DUP(0);
+VBE_FINAL_MODE_NUM:	DU16	0; // gets set to final result mode number
+VBE_STD_MODE_NUM:	DU16	0; // gets set to mode number for standard 1024x768
+
+//---- data carried from KStart32.ZC ----
+		ALIGN 	8, OC_NOP
+MEM_HEAP_BASE:: 	DU64	0;
+MEM_HEAP_LIMIT::	DU64	0;
+MEM_PAGE_SIZE:: 	DU64	0;
+MEM_MAPPED_SPACE::	DU64	0;
+MEM_2MEG_NUM::		DU64	0;
+MEM_1GIG_NUM::		DU64	0;
+MEM_512GIG_NUM::	DU64	0;
+MEM_PML2::			DU64	0;
+MEM_PML3::			DU64	0;
+MEM_PML4::			DU64	0;
+#exe {
+
+	StreamPrint("SYS_MEM_INIT_FLAG::	DU8	%d;"
+				"SYS_MEM_INIT_VAL:: 	DU8	%d;"
+				"SYS_HEAP_INIT_FLAG:: 	DU8	%d;"
+				"SYS_HEAP_INIT_VAL::	DU8	%d;"
+				"SYS_VAR_INIT_FLAG::	DU8	%d;"
+				"SYS_VAR_INIT_VAL:: 	DU8	%d;",
+
+				kernel_config->opts[CONFIG_MEM_INIT],
+				kernel_config->mem_init_val,
+				kernel_config->opts[CONFIG_HEAP_INIT],
+				kernel_config->heap_init_val,
+				kernel_config->opts[CONFIG_VAR_INIT],
+				kernel_config->var_init_val);
+};
+SYS_HEAP_DEBUG_FLAG:: 	DU8	_CONFIG_HEAP_DEBUG;
+		ALIGN 	8, 0
+SYS_CTRL_ALT_FLAGS::	DU64	0;
+SYS_EXTERN_TABLE::		DU64	0;
+SYS_CODE_BP::			DU64	0;
+SYS_DATA_BP::			DU64	0;
+SYS_PROGRESSES::
+SYS_PROGRESS1:: 		DU64	0;
+SYS_PROGRESS1_MAX:: 	DU64	0;
+SYS_PROGRESS1_T0::		DU64	0;
+SYS_PROGRESS1_TF::		DU64	0;
+SYS_PROGRESS1_DESC::	DU8 	PROGRESS_DESC_LEN DUP(0);
+SYS_PROGRESS2:: 		DU64	0;
+SYS_PROGRESS2_MAX::		DU64	0;
+SYS_PROGRESS2_T0::		DU64	0;
+SYS_PROGRESS2_TF::		DU64	0;
+SYS_PROGRESS2_DESC::	DU8 	PROGRESS_DESC_LEN DUP(0);
+SYS_PROGRESS3:: 		DU64	0;
+SYS_PROGRESS3_MAX:: 	DU64	0;
+SYS_PROGRESS3_T0::		DU64	0;
+SYS_PROGRESS3_TF::		DU64	0;
+SYS_PROGRESS3_DESC::	DU8 	PROGRESS_DESC_LEN DUP(0);
+SYS_PROGRESS4:: 		DU64	0;
+SYS_PROGRESS4_MAX:: 	DU64	0;
+SYS_PROGRESS4_T0::		DU64	0;
+SYS_PROGRESS4_TF::		DU64	0;
+SYS_PROGRESS4_DESC::	DU8 	PROGRESS_DESC_LEN DUP(0);
+#assert $$ - SYS_PROGRESSES == sizeof(CProgress) * 4
+SYS_FOCUS_TASK::		DU64		0;
+SYS_CPU_STRUCTS:: 		DU64		0;
+SYS_MP_COUNT::			DU64		1;
+SYS_MP_COUNT_INITIAL::	DU64		1;
+SYS_MP_COUNT_LOCK:: 	DU64		1;
+		ALIGN 	DEFAULT_CACHE_LINE_WIDTH, OC_NOP
+SYS_CACHE_LINE_WIDTH::	DU64	DEFAULT_CACHE_LINE_WIDTH;
+						DU8		DEFAULT_CACHE_LINE_WIDTH - sizeof(CZXE) - 8 DUP(0);
+SYS_SEMAS::				DU8 	SEMA_SEMAS_NUM * DEFAULT_CACHE_LINE_WIDTH DUP(0);
+		ALIGN 	16, OC_NOP
+
+//AArch64 exception vectors. VBAR_EL1 needs 2048-byte alignment and the table is
+//16 entries of 128 bytes: 4 kinds (synchronous, IRQ, FIQ, SError) for each of 4
+//sources (EL1t, EL1h, EL0 64-bit, EL0 32-bit). Every entry traps, carrying
+//0xE100 + its index, so a fault names which one it took.
+		ALIGN		2048, OC_NOP
+SYS_A64_VECTORS::
+		ALIGN		128, OC_NOP
+		BRK			0xE100
+		ALIGN		128, OC_NOP
+		BRK			0xE101
+		ALIGN		128, OC_NOP
+		BRK			0xE102
+		ALIGN		128, OC_NOP
+		BRK			0xE103
+		ALIGN		128, OC_NOP
+		BRK			0xE104
+		ALIGN		128, OC_NOP
+		BRK			0xE105
+		ALIGN		128, OC_NOP
+		BRK			0xE106
+		ALIGN		128, OC_NOP
+		BRK			0xE107
+		ALIGN		128, OC_NOP
+		BRK			0xE108
+		ALIGN		128, OC_NOP
+		BRK			0xE109
+		ALIGN		128, OC_NOP
+		BRK			0xE10A
+		ALIGN		128, OC_NOP
+		BRK			0xE10B
+		ALIGN		128, OC_NOP
+		BRK			0xE10C
+		ALIGN		128, OC_NOP
+		BRK			0xE10D
+		ALIGN		128, OC_NOP
+		BRK			0xE10E
+		ALIGN		128, OC_NOP
+		BRK			0xE10F
+
+//Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned;
+//task stacks of MEM_SYSTEM_STACK come from TaskInit.
+		ALIGN		16, OC_NOP
+SYS_A64_STACK_BOTTOM::
+		DU8			0x4000 DUP (0);
+SYS_A64_STACK::
+
+//MOV takes a 16-bit immediate and these are above it, so they are loaded from
+//here rather than built with a MOVZ/MOVK chain.
+SYS_A64_SYS_TASK::	DU64	SYS_FIXED_AREA + CSysFixedArea.system;
+SYS_A64_BOOT_CPU::	DU64	SYS_FIXED_AREA + CSysFixedArea.boot_cpu;
+
+CORE0_A64_INIT::
+		ADR			X0, SYS_A64_STACK
+		MOV			SP, X0
+		ADR			X0, SYS_A64_VECTORS
+		MSR			VBAR_EL1, X0
+		ISB
+//FS is the current task and GS the CPU-local struct. TPIDR holds each outright,
+//where x86 needs a segment base.
+		ADR			X1, SYS_A64_SYS_TASK
+		LDR			X0, [X1]
+		MSR			TPIDR_EL1, X0
+		ADR			X1, SYS_A64_BOOT_CPU
+		LDR			X0, [X1]
+		MSR			TPIDR_EL0, X0
+		BL			KStartA64
+@@hang:	WFI
+		B			@@hang
+
+//The x86 mode-switch entries have no counterpart. Reaching either means
+//something still jumps through the old boot path.
+CORE0_16BIT_INIT::
+		BRK			0xE200
+CORE0_32BIT_INIT::
+		BRK			0xE201
+}
+

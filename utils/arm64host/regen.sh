@@ -9,10 +9,16 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 
-rm -f "$REPO"/src/Kernel/*A64.ZC "$REPO"/src/Kernel/*/*A64.ZC \
-      "$REPO"/src/Kernel/KernelA64.PRJ
+find "$REPO/src/Kernel" -name '*A64.ZC' -delete
+rm -f "$REPO"/src/Kernel/KernelA64.PRJ
 
+python3 "$HERE/mkkstart.py"
 python3 "$HERE/mkstubs.py" | tail -1
+
+# KStartA64.ZC covers all three boot stages, so their per-file stubs must go or
+# the same labels get defined twice.
+rm -f "$REPO"/src/Kernel/KStart16A64.ZC "$REPO"/src/Kernel/KStart32A64.ZC \
+      "$REPO"/src/Kernel/KStart64A64.ZC
 
 # KConfigA64 is not a stub: KConfigNew prompts at the console, which a headless
 # cross-compile cannot answer, so it gets the defaults the prompts offer.

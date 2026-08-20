@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Extract the boot data definitions from KStart16.ZC and KStart32.ZC.
+
+Most of what those files export is data the kernel reads and writes -- the
+progress counters, the framebuffer fields, the memory map, the heap bases. The
+generic stub turns every export into a BRK, which would leave the kernel storing
+into instructions. The data is target-independent, so it is carried across
+verbatim and only the x86 code is replaced.
+
+Emits the asm body for KStartA64.ZC on stdout.
+
+Usage: mkkstart.py
+"""
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KERNEL = os.path.normpath(os.path.join(HERE, '../..', 'src/Kernel'))
+
+DATA = re.compile(r'^\s*(DU8|DU16|DU32|DU64|ALIGN)\b')
+LABEL = re.compile(r'^([A-Z_][A-Z_0-9]*)::\s*(.*)$')
+
+
+def scan(name):
+    """(lines, code_labels) -- data lines kept verbatim, code labels named."""
+    text = open(os.path.join(KERNEL, name + '.ZC'), encoding='latin1').read()
+    lines = text.split('\n')
+    out, code, i = [], [], 0
+    while i < len(lines):
+        raw = lines[i]
+        s = re.sub(r'//.*', '', raw).rstrip()
+
+        # Everything from the mode-switch entry on is code. It contains DU lines
+        # too -- the x86 far jump is encoded as data -- and they reference local
+        # labels in that code, which is not carried across.
+        if re.match(r'^CORE0_\w+::', s):
+            code.append(re.match(r'^(CORE0_\w+)::', s).group(1))
+            break
+
+        # #exe blocks emit data declarations through StreamPrint; keep whole
+        if re.match(r'^\s*#exe\b', s):
+            start, depth, seen = i, 0, False
+            while i < len(lines):
+                c = re.sub(r'//.*', '', lines[i])
+                if '{' in c:
+                    seen = True
+                depth += c.count('{') - c.count('}')
+                i += 1
+                if seen and depth <= 0:
+                    break
+            out.extend(lines[start:i])
+            continue
+
+        if re.match(r'^\s*#assert\b', s):
+            out.append(raw)
+            i += 1
+            continue
+
+        m = re.match(r'^([A-Z_][A-Z_0-9]*)(::?)\s*(.*)$', s)
+        if m:
+            rest = m.group(3).strip()
+            if rest and DATA.match(' ' + rest):
+                out.append(raw)
+            elif rest:
+                if m.group(2) == '::':
+                    code.append(m.group(1))
+            else:
+                # skip blanks and further labels; SYS_GDT and SYS_PROGRESSES are
+                # data whose bytes are supplied by the labels beneath them
+                j = i + 1
+                nxt = ''
+                while j < len(lines):
+                    c = re.sub(r'//.*', '', lines[j]).rstrip()
+                    if not c.strip():
+                        j += 1
+                        continue
+                    mm = re.match(r'^([A-Z_][A-Z_0-9]*)(::?)\s*(.*)$', c)
+                    if mm and not mm.group(3).strip():
+                        j += 1
+                        continue
+                    if mm:
+                        c = ' ' + mm.group(3)
+                    nxt = c
+                    break
+                if DATA.match(nxt):
+                    out.append(raw)
+                elif m.group(2) == '::':
+                    code.append(m.group(1))
+            i += 1
+            continue
+
+        if DATA.match(s) or (s.strip() and s.strip()[0] in '0123456789' and 'DU' in s):
+            out.append(raw)
+            i += 1
+            continue
+
+        i += 1                            # an instruction; dropped
+    return out, code
+
+
+HEAD = """//AArch64 boot entry, replacing KStart16.ZC, KStart32.ZC and KStart64.ZC.
+//
+//Those three walk x86 from real mode to long mode: GDT, page tables, CR0/CR4, a
+//far jump per mode. None of it applies here. Limine hands off at EL1 with the MMU
+//and caches already on, TTBR0/TTBR1 live and SPSel=0, so the entry only has to
+//point VBAR_EL1 at a vector table, set the task pointers and call KMain.
+//
+//The data those files define is target-independent and the kernel reads and
+//writes it, so it is carried across verbatim rather than stubbed; only the x86
+//code is replaced. Everything from CORE0_*_INIT on is code, including DU lines --
+//the x86 far jump is encoded as data -- so the scan stops there.
+//
+//x86 SSE and x87 setup has no counterpart: AArch64 FP is enabled through
+//CPACR_EL1, which belongs with the vector table's own setup.
+
+asm {
+USE64
+SYS_KERNEL:: //This must match CKernel. The ZXE header jumps here.
+\t\tB\t\t\tCORE0_A64_INIT
+
+"""
+
+TAIL = """
+//AArch64 exception vectors. VBAR_EL1 needs 2048-byte alignment and the table is
+//16 entries of 128 bytes: 4 kinds (synchronous, IRQ, FIQ, SError) for each of 4
+//sources (EL1t, EL1h, EL0 64-bit, EL0 32-bit). Every entry traps, carrying
+//0xE100 + its index, so a fault names which one it took.
+\t\tALIGN\t\t2048, OC_NOP
+SYS_A64_VECTORS::
+%(vectors)s
+//Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned;
+//task stacks of MEM_SYSTEM_STACK come from TaskInit.
+\t\tALIGN\t\t16, OC_NOP
+SYS_A64_STACK_BOTTOM::
+\t\tDU8\t\t\t0x4000 DUP (0);
+SYS_A64_STACK::
+
+//MOV takes a 16-bit immediate and these are above it, so they are loaded from
+//here rather than built with a MOVZ/MOVK chain.
+SYS_A64_SYS_TASK::\tDU64\tSYS_FIXED_AREA + CSysFixedArea.system;
+SYS_A64_BOOT_CPU::\tDU64\tSYS_FIXED_AREA + CSysFixedArea.boot_cpu;
+
+CORE0_A64_INIT::
+\t\tADR\t\t\tX0, SYS_A64_STACK
+\t\tMOV\t\t\tSP, X0
+\t\tADR\t\t\tX0, SYS_A64_VECTORS
+\t\tMSR\t\t\tVBAR_EL1, X0
+\t\tISB
+//FS is the current task and GS the CPU-local struct. TPIDR holds each outright,
+//where x86 needs a segment base.
+\t\tADR\t\t\tX1, SYS_A64_SYS_TASK
+\t\tLDR\t\t\tX0, [X1]
+\t\tMSR\t\t\tTPIDR_EL1, X0
+\t\tADR\t\t\tX1, SYS_A64_BOOT_CPU
+\t\tLDR\t\t\tX0, [X1]
+\t\tMSR\t\t\tTPIDR_EL0, X0
+\t\tBL\t\t\tKStartA64
+@@hang:\tWFI
+\t\tB\t\t\t@@hang
+
+//The x86 mode-switch entries have no counterpart. Reaching either means
+//something still jumps through the old boot path.
+CORE0_16BIT_INIT::
+\t\tBRK\t\t\t0xE200
+CORE0_32BIT_INIT::
+\t\tBRK\t\t\t0xE201
+}
+
+"""
+
+INIT = """U0 KStartA64()
+{//Counterpart of KStart64.ZC's long-mode entry, in ZealC rather than asm.
+//
+//Order matters: the system HeapCtrl has to be valid before TaskInit allocates,
+//and CPUStructInit wants the executive task.
+\tCTask\t\t*sys = SYS_FIXED_AREA + CSysFixedArea.system;
+\tCHeapCtrl\t*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
+
+\tCPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu, sys);
+
+\thc->bp\t\t\t = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
+\thc->hc_signature = HEAP_CTRL_SIGNATURE_VAL;
+//An empty used list points at the CMemUsed the CHeapCtrl overlaps.
+\thc->next_um\t\t = (&hc->next_um)(U8 *) - offset(CMemUsed.next);
+\thc->last_um\t\t = hc->next_um;
+\thc->mem_task\t = sys;
+
+\tsys->code_heap\t\t= hc;
+\tsys->data_heap\t\t= hc;
+\tsys->task_signature = TASK_SIGNATURE_VAL;
+
+\tBts(&sys_run_level, RLf_16MEG_SYSTEM_HEAP_CTRL);
+\tTaskInit(sys, MEM_SYSTEM_STACK);
+\tKMain;
+}
+"""
+
+
+def main():
+    body, codes = [], []
+    for name in ('KStart16', 'KStart32'):
+        lines, code = scan(name)
+        body.append('//---- data carried from %s.ZC ----' % name)
+        body.extend(lines)
+        body.append('')
+        codes += code
+    vec = ''.join('\t\tALIGN\t\t128, OC_NOP\n\t\tBRK\t\t\t0x%04X\n' % (0xE100 + i)
+                  for i in range(16))
+    out = HEAD + '\n'.join(body) + (TAIL % {'vectors': vec})
+    open(os.path.join(KERNEL, 'KStartA64.ZC'), 'w', encoding='latin1').write(out)
+
+    # KStartA64.ZC is included where KStart16 was, second in the project, before
+    # KernelB.HH and KernelC.HH declare anything. The asm entry can forward
+    # reference through the linker; ZealC cannot, so the init half is a separate
+    # file included late. BL KStartA64 resolves across the gap.
+    open(os.path.join(KERNEL, 'KStartA64B.ZC'), 'w', encoding='latin1').write(
+        '//Init half of the AArch64 boot entry, called by CORE0_A64_INIT in\n'
+        '//KStartA64.ZC. Separate because that file is included before the kernel\n'
+        '//headers, and ZealC is single-pass.\n\n' + INIT)
+    print("KStartA64.ZC: %d data labels, code replaced (%s)"
+          % (sum(1 for l in body if '::' in l), ' '.join(codes)))
+
+
+if __name__ == '__main__':
+    main()

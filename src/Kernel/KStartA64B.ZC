@@ -1,0 +1,29 @@
+//Init half of the AArch64 boot entry, called by CORE0_A64_INIT in
+//KStartA64.ZC. Separate because that file is included before the kernel
+//headers, and ZealC is single-pass.
+
+U0 KStartA64()
+{//Counterpart of KStart64.ZC's long-mode entry, in ZealC rather than asm.
+//
+//Order matters: the system HeapCtrl has to be valid before TaskInit allocates,
+//and CPUStructInit wants the executive task.
+	CTask		*sys = SYS_FIXED_AREA + CSysFixedArea.system;
+	CHeapCtrl	*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
+
+	CPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu, sys);
+
+	hc->bp			 = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
+	hc->hc_signature = HEAP_CTRL_SIGNATURE_VAL;
+//An empty used list points at the CMemUsed the CHeapCtrl overlaps.
+	hc->next_um		 = (&hc->next_um)(U8 *) - offset(CMemUsed.next);
+	hc->last_um		 = hc->next_um;
+	hc->mem_task	 = sys;
+
+	sys->code_heap		= hc;
+	sys->data_heap		= hc;
+	sys->task_signature = TASK_SIGNATURE_VAL;
+
+	Bts(&sys_run_level, RLf_16MEG_SYSTEM_HEAP_CTRL);
+	TaskInit(sys, MEM_SYSTEM_STACK);
+	KMain;
+}

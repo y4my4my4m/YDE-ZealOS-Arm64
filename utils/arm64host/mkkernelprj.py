@@ -17,6 +17,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '../..'))
 KERNEL = os.path.join(ROOT, 'src/Kernel')
 
+# KStartA64.ZC replaces all three x86 boot stages at once, so KStart16 maps to it
+# and the other two are dropped rather than stubbed; keeping their stubs too would
+# define the same labels twice.
+BOOT = {'KStart16': 'KStartA64', 'KStart32': None, 'KStart64': None}
+
 
 def base(inc):
     return inc.strip('/').split('/')[-1]
@@ -60,11 +65,22 @@ def main():
                 changed = True
 
     prj = open(os.path.join(KERNEL, 'Kernel.PRJ'), encoding='latin1').read()
-    swapped = []
+    swapped, dropped = [], []
     for i in re.findall(r'#include\s+"([^"]+)"', prj):
-        if base(i) in subs:
+        b = base(i)
+        if b in BOOT:
+            repl = BOOT[b]
+            if repl:
+                prj = prj.replace('#include "%s"' % i, '#include "%s"' % repl, 1)
+                swapped.append('%s->%s' % (i, repl))
+            else:
+                prj = re.sub(r'#include\s+"%s"\n' % re.escape(i), '', prj, count=1)
+                dropped.append(i)
+        elif b in subs:
             prj = prj.replace('#include "%s"' % i, '#include "%s"' % (i + 'A64'), 1)
             swapped.append(i)
+    # the init half calls KMain, so it goes in after it; ZealC is single-pass
+    prj = prj.replace('#include "KMain"', '#include "KMain"\n#include "KStartA64B"', 1)
     prj = prj.replace('//Compile this by calling',
                       '//AArch64 kernel. Sources carrying hand-written x86 are replaced by\n'
                       '//A64 counterparts whose exports trap; see utils/arm64host/stubmap.txt.\n'
@@ -74,6 +90,8 @@ def main():
     for m in made:
         print("  make-file rewritten:", m)
     print("KernelA64.PRJ swaps:", ", ".join(swapped))
+    if dropped:
+        print("  dropped:", ", ".join(dropped))
 
 
 if __name__ == '__main__':

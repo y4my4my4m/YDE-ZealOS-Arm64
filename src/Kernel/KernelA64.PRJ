@@ -13,9 +13,7 @@
 };
 
 #include "KernelA.HH"
-#include "KStart16A64"
-#include "KStart32A64"
-#include "KStart64A64"
+#include "KStartA64"
 #include "KMathAA64"
 #include "KUtilsA64"
 #exe {Option(OPTf_KEEP_PRIVATE,			ON);};
@@ -63,5 +61,6 @@
 #include "FunSeg"
 #include "SMBIOS"
 #include "KMain"
+#include "KStartA64B"
 
 #exe {KConfigDel(kernel_config);};
