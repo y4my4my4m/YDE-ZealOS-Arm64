@@ -1,14 +1,9 @@
-modules 1, instructions 103936, traps 916
+modules 1, instructions 104708, traps 640
 
 unlowered opcodes, by frequency:
-      152   97 IC_ASM
-       66  132 IC_STRLEN
        36  105 IC_OUT_U8
        32   83 IC_SWITCH
        23   49 IC_DIV
-       22  131 IC_QUEUE_REMOVE
-       20  129 IC_QUEUE_INSERT
-       19  128 IC_QUEUE_INIT
        18   68 IC_ASSIGN              [bad-result-mode]
        18  102 IC_IN_U8
        16  110 IC_RFLAGS_SET
@@ -17,7 +12,6 @@ unlowered opcodes, by frequency:
         4  140 IC_BR_GREATER_EQU
         4  113 IC_RBP_GET
         3  139 IC_BR_LESS
-        3  130 IC_QUEUE_INSERT_REV
         3  107 IC_OUT_U32
         2  142 IC_BR_LESS_EQU
         2  141 IC_BR_GREATER
@@ -240,12 +234,16 @@ unhandled operand modes:
         1  0xA014
         1  0xA015
         1  0xA016
+        1  0xA017
+        1  0xA018
         1  0xA002
         1  0xA003
         1  0xA004
         1  0xA0E4
         1  0xA0E5
         1  0xA0E6
+        1  0xA08D
+        1  0xA08E
         1  0xA0BB
         1  0xA0BC
         1  0xA0BD
@@ -263,6 +261,8 @@ unhandled operand modes:
         1  0xA0C9
         1  0xA0B7
         1  0xA0B8
+        1  0xA0B9
+        1  0xA0BA
 
 worst modules:
-      916  SV00.ZXE
+      640  SV00.ZXE

@@ -522,6 +522,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	I64					 base, bitn, lvoff, mask, rt, step, disp, bits;
 	CAOTHeapGlobal		*tmphg;
 	CAOTImportExport	*tmpie;
+	CAOT				*tmpaot;
 	CHashFun			*tmpf;
 	CAOTHeapGlobalRef	*tmphgr;
 
@@ -2207,6 +2208,85 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T1, tmpi->res.type);
 				break;
 
+			case IC_ASM:
+				//ParseA64Blk already assembled the block, so the bytes are
+				//AArch64 and this is the same copy and fix-up the x86 pass does
+				//(OptPass789A.ZC:341-357). The bytes sit in the CAOT rather than
+				//ic_body, hence the skip.
+				tmpaot = tmpi->ic_data;
+				tmpi->ic_count += tmpaot->aot_U8s;
+				if (buf)
+				{
+					MemCopy(buf + rip, tmpaot->buf, tmpaot->aot_U8s);
+					Free(tmpaot->buf);
+					tmpaot->buf = buf;
+					tmpaot->rip = rip;
+					tmpaot->rip2 = rip2;
+					if (cc->flags & CCF_AOT_COMPILE)
+						CompFixUpAOTAsm(cc, tmpaot);
+					else
+						CompFixUpJITAsm(cc, tmpaot);
+					count = tmpi->ic_count;
+					goto a64_skip_copy;
+				}
+				break;
+
+			case IC_QUEUE_INIT:
+				//CQueue is next at 0, last at sizeof(U8 *). An empty queue points
+				//at itself (ICQueueInit, BackC.ZC:413-426).
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64Str(a, a, 0, 8));
+				ICA64Word(tmpi, A64Str(a, a, 8, 8));
+				break;
+
+			case IC_QUEUE_INSERT:
+				//arg1 is the predecessor, arg2 the node; insert after arg1
+				//(ICQueueInsert, BackC.ZC:428-452).
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				ICA64Word(tmpi, A64Ldr(A64R_T2, a, 0, 8));
+				ICA64Word(tmpi, A64Str(b, a, 0, 8));
+				ICA64Word(tmpi, A64Str(A64R_T2, b, 0, 8));
+				ICA64Word(tmpi, A64Str(a, b, 8, 8));
+				ICA64Word(tmpi, A64Str(b, A64R_T2, 8, 8));
+				break;
+
+			case IC_QUEUE_INSERT_REV:
+				//arg1 is the successor; insert before it (ICQueueInsertRev,
+				//BackC.ZC:453-477).
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				ICA64Word(tmpi, A64Ldr(A64R_T2, a, 8, 8));
+				ICA64Word(tmpi, A64Str(b, A64R_T2, 0, 8));
+				ICA64Word(tmpi, A64Str(a, b, 0, 8));
+				ICA64Word(tmpi, A64Str(A64R_T2, b, 8, 8));
+				ICA64Word(tmpi, A64Str(b, a, 8, 8));
+				break;
+
+			case IC_QUEUE_REMOVE:
+				//Unlink arg1: last->next = next, next->last = last
+				//(ICQueueRemove, BackC.ZC:478-493).
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64Ldr(A64R_T1, a, 0, 8));
+				ICA64Word(tmpi, A64Ldr(A64R_T2, a, 8, 8));
+				ICA64Word(tmpi, A64Str(A64R_T1, A64R_T2, 0, 8));
+				ICA64Word(tmpi, A64Str(A64R_T2, A64R_T1, 8, 8));
+				break;
+
+			case IC_STRLEN:
+				//x86 calls CMP_TEMPLATE_STRLEN (OptPass789A.ZC:1056-1059); the
+				//loop is four instructions here, so it goes inline. Result in RAX,
+				//as the x86 arm leaves it.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64MovSp(A64R_T1, a));
+				//LDRB advances the cursor, so the CBNZ back to it is -4.
+				ICA64Word(tmpi, A64LdrPost(A64R_T2, A64R_T1, 1, 1));
+				ICA64Word(tmpi, A64Cbnz(A64R_T2, -4, 0));
+				//The cursor sits one past the NUL.
+				ICA64Word(tmpi, A64SubReg(A64Reg(REG_RAX), A64R_T1, a));
+				ICA64Word(tmpi, A64SubImm(A64Reg(REG_RAX), A64Reg(REG_RAX), 1));
+				break;
+
 			default:
 				//An unlowered opcode emits BRK #ic_code instead of aborting, so
 				//the module still builds and its disassembly names every gap by
@@ -2220,8 +2300,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 		count = tmpi->ic_count;
 		if (count && buf)
 			MemCopy(buf + rip, tmpi->ic_body, count);
+a64_skip_copy:
 		rip += count;
-		if (tmpi->ic_count >= IC_BODY_SIZE)
+		//IC_ASM's bytes live in its own CAOT buffer, not ic_body, so its count
+		//is not bounded by IC_BODY_SIZE.
+		if (tmpi->ic_count >= IC_BODY_SIZE && tmpi->ic_code != IC_ASM)
 			throw('Compiler');
 		tmpi = tmpi_next;
 	}
