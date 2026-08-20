@@ -526,12 +526,15 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_LEAVE:
-				break;
-
-			case IC_RET:
-				//A64 RET cannot pop arguments, so the callee-pop x86 does with
-				//RET1 imm16 becomes an explicit ADD once the frame is restored.
-				//ADD takes imm12, hence the scratch path.
+				//The whole epilogue lives here, as it does on x86: frame
+				//teardown, the callee argument pop, and the return. IC_RET is
+				//only a bare ret.
+				if (cc->htc.fun && Bt(&cc->htc.fun->flags, Ff_INTERRUPT))
+				{//An interrupt return needs ERET off ELR_EL1/SPSR_EL1 and a
+				//different frame; not lowered.
+					ICA64Word(tmpi, A64_BRK_BASE | ((0xE7E7 & 0xFFFF) << 5));
+					break;
+				}
 				ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_FP, 0));
 				ICA64Word(tmpi, A64LdpPost(REGA64_FP, REGA64_LR, REGA64_SP, 16));
 				argbytes = 0;
@@ -541,19 +544,28 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 						Bt(&cc->htc.fun->flags, Ff_ARGPOP))
 					{
 						if (!Bt(&cc->htc.fun->flags, Ff_NOARGPOP))
+						{
 							argbytes = cc->htc.fun->arg_count << 3;
+						}
 					}
 				}
 				if (argbytes)
-				{
+				{//A64 RET cannot pop, so the callee pop x86 folds into RET1
+				//becomes an explicit ADD. ADD takes imm12.
 					if (argbytes <= 4095)
+					{
 						ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, argbytes));
+					}
 					else
 					{
 						A64EmitImm64(tmpi, A64R_T2, argbytes);
 						ICA64Word(tmpi, A64AddReg(REGA64_SP, REGA64_SP, A64R_T2));
 					}
 				}
+				ICA64Word(tmpi, A64Ret(REGA64_LR));
+				break;
+
+			case IC_RET:
 				ICA64Word(tmpi, A64Ret(REGA64_LR));
 				break;
 

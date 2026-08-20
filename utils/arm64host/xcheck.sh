@@ -51,6 +51,7 @@ for n in (1, 2, 3, 4, 5):
         '\tFs->catch_except = TRUE;\n}\n\n' % (n, n, n, n))
 probes += ('try\n{\n'
            '\tComp("/Compiler/A64P3", , "/Tmp/X64P3.ZXE", , TARGET_X64);\n'
+           '\tComp("/Compiler/A64P5", , "/Tmp/X64P5.ZXE", , TARGET_X64);\n'
            '}\ncatch\n{\n\tFs->catch_except = TRUE;\n}\n\n')
 s = s.replace('OutU8(0x501,0x31);', probes + 'OutU8(0x501,0x31);', 1)
 open(p, 'w', encoding='latin1').write(s)
@@ -138,6 +139,7 @@ if ! mcopy -n -o -i "$RAW" ::/Tmp/A64Probe.ZXE "$HERE/A64Probe.ZXE" 2>/dev/null;
     exit 1
 fi
 
+mcopy -n -o -i "$RAW" ::/Tmp/X64P5.ZXE "$HERE/X64P5.ZXE" 2>/dev/null && echo "  X64P5.ZXE: $(stat -c %s "$HERE/X64P5.ZXE") bytes"
 mcopy -n -o -i "$RAW" ::/Tmp/X64Probe.LOG "$WORK/x64.log" 2>/dev/null && cat "$WORK/x64.log"
 mcopy -n -o -i "$RAW" ::/Tmp/X64Probe.ZXE "$HERE/X64Probe.ZXE" 2>/dev/null && \
     echo "== x86 control ZXE: $(stat -c %s "$HERE/X64Probe.ZXE") bytes =="

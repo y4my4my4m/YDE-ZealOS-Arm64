@@ -1,7 +1,7 @@
 // Generated from a .ZXE that x86 YDE produced with TARGET_A64.
 // ZealC compiled by ZealC, for AArch64. Do not edit.
-// IC_RET emits nothing for this module yet, so the frame teardown
-// (mov sp,x29 / ldp x29,x30 / ret) is appended to make the blob callable.
+// Emitted verbatim: prologue, loop, return value and epilogue all come from
+// the back end. Nothing is appended.
 
 static const unsigned long zcblob_len = 76;
 static const unsigned char zcblob[] = {
