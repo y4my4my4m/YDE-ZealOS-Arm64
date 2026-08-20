@@ -2181,6 +2181,32 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				A64EmitBrCond(tmpi, rip, cond, buf);
 				break;
 
+			case IC_FS:
+			case IC_GS:
+				//ZealOS keeps the current task in FS and the CPU-local struct in
+				//GS. x86 reads the self-pointer at FS:0 because a segment base is
+				//not readable directly; TPIDR holds the pointer outright, so the
+				//load disappears. Result in RAX, as the x86 arm leaves it
+				//(OptPass789A.ZC:481-489).
+				if (tmpi->ic_code == IC_FS)
+					ICA64Word(tmpi, A64Mrs(A64Reg(REG_RAX), A64SR_TPIDR_EL1));
+				else
+					ICA64Word(tmpi, A64Mrs(A64Reg(REG_RAX), A64SR_TPIDR_EL0));
+				break;
+
+			case IC_MOV_FS:
+			case IC_MOV_GS:
+				//res = [base + ic_data], sized by ic_class as x86 does
+				//(OptPass789A.ZC:491-505).
+				if (tmpi->ic_code == IC_MOV_FS)
+					ICA64Word(tmpi, A64Mrs(A64R_T0, A64SR_TPIDR_EL1));
+				else
+					ICA64Word(tmpi, A64Mrs(A64R_T0, A64SR_TPIDR_EL0));
+				rt = CompRawType(tmpi->ic_class);
+				A64EmitLoadRt(tmpi, A64R_T1, A64R_T0, tmpi->ic_data, rt);
+				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T1, tmpi->res.type);
+				break;
+
 			default:
 				//An unlowered opcode emits BRK #ic_code instead of aborting, so
 				//the module still builds and its disassembly names every gap by

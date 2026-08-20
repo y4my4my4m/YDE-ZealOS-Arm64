@@ -1,9 +1,7 @@
-modules 1, instructions 103556, traps 1199
+modules 1, instructions 103936, traps 916
 
 unlowered opcodes, by frequency:
-      161   21 IC_FS
       152   97 IC_ASM
-      102   22 IC_MOV_FS
        66  132 IC_STRLEN
        36  105 IC_OUT_U8
        32   83 IC_SWITCH
@@ -15,9 +13,7 @@ unlowered opcodes, by frequency:
        18  102 IC_IN_U8
        16  110 IC_RFLAGS_SET
        15  112 IC_RAX_SET
-       14   24 IC_MOV_GS
         9  108 IC_RFLAGS_GET
-        6   23 IC_GS
         4  140 IC_BR_GREATER_EQU
         4  113 IC_RBP_GET
         3  139 IC_BR_LESS
@@ -269,4 +265,4 @@ unhandled operand modes:
         1  0xA0B8
 
 worst modules:
-     1199  SV00.ZXE
+      916  SV00.ZXE
