@@ -26,6 +26,17 @@ def depths(lines):
     return out, d
 
 
+def swallowed(lines):
+    """case labels sharing a line with a // comment are inside it and unreachable.
+
+    audit() strips comments before matching, so it cannot see these: the arm body
+    survives as dead code between a break and the next reachable case, and the
+    opcode silently falls through to default.
+    """
+    return [(i + 1, l.strip()[:70]) for i, l in enumerate(lines)
+            if re.match(r'\s*//', l) and re.search(r'\bcase IC_[A-Z_0-9]+:', l)]
+
+
 def audit(lines, label=""):
     D, final = depths(lines)
     reach = stranded = 0
@@ -39,8 +50,12 @@ def audit(lines, label=""):
             if D[i] == OUTER_DEPTH
             for m in [re.match(r'\s*case (IC_\w+):', re.sub(r'//.*', '', l))] if m]
     dups = sorted({x for x in labs if labs.count(x) > 1})
-    print(f"{label}reachable={reach} stranded={stranded} depth={final} dups={dups or 'none'}")
-    return reach, stranded, final, dups
+    sw = swallowed(lines)
+    print(f"{label}reachable={reach} stranded={stranded} depth={final} "
+          f"dups={dups or 'none'} swallowed={len(sw)}")
+    for ln, txt in sw:
+        print(f"  swallowed by comment at line {ln}: {txt}")
+    return reach, stranded, final, dups, sw
 
 
 def main():
@@ -48,8 +63,8 @@ def main():
     lines = open(path, encoding='latin1').read().split('\n')
 
     if sys.argv[2] == '--check':
-        r, s, f, d = audit(lines)
-        sys.exit(1 if (s or f or d) else 0)
+        r, s, f, d, sw = audit(lines)
+        sys.exit(1 if (s or f or d or sw) else 0)
 
     arms = open(sys.argv[2], encoding='latin1').read().rstrip('\n').split('\n')
     audit(lines, "before: ")
@@ -64,9 +79,10 @@ def main():
         sys.exit("no default: at the outer switch depth")
 
     out = lines[:target] + arms + [''] + lines[target:]
-    reach, stranded, final, dups = audit(out, "after:  ")
-    if stranded or final != 0 or dups:
-        sys.exit("refusing to write: arms stranded, braces unbalanced, or labels duplicated")
+    reach, stranded, final, dups, sw = audit(out, "after:  ")
+    if stranded or final != 0 or dups or sw:
+        sys.exit("refusing to write: arms stranded, braces unbalanced, labels duplicated, "
+                 "or a case label swallowed by a comment")
     open(path, 'w', encoding='latin1').write('\n'.join(out))
     print(f"inserted {len(arms)} lines before line {target + 1}")
 

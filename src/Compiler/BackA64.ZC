@@ -178,8 +178,9 @@ I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch
 //in a register is used in place.
 	no_warn cc;
 	if (!(arg->type & MDG_MASK))
-	{//Null operand: BRK 0xDEAD rather than aborting the whole module.
-		ICA64Word(tmpi, A64_BRK_BASE | ((0xDEAD & 0xFFFF) << 5));
+	{//Null operand. The immediate carries ic_code so the trap names the arm that
+	//asked for an operand its opcode does not have.
+		ICA64Word(tmpi, A64_BRK_BASE | (((0xC000 | tmpi->ic_code) & 0xFFFF) << 5));
 		return scratch;
 	}
 	switch (Bsr(arg->type))
@@ -238,7 +239,7 @@ U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
 			ICA64Word(tmpi, A64Str(src, A64R_T2, 0, 8));
 			return;
 	}
-	ICA64Word(tmpi, A64_BRK_BASE | (((0xF000 | arg->type) & 0xFFFF) << 5));
+	ICA64Word(tmpi, A64_BRK_BASE | (((0xD000 | tmpi->ic_code) & 0xFFFF) << 5));
 }
 
 //--- Size-aware access ------------------------------------------------------
@@ -515,9 +516,13 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	//ZealC locals are function-scoped, so everything the opcode arms use has to
 	//be declared here rather than inside a case.
 	I64					 cond, bt_base, bt_gpr_base, bt_idx, bt_ptr, bt_res_used;
+	I64					 bt_op;	//0 test, 1 set, 2 reset, 3 complement
+	CICArg				*bt_ia, *bt_ba;
 	I64					 sw_p1, sw_p2, sw_sz;
 	I64					 base, bitn, lvoff, mask, rt, step, disp, bits;
 	CAOTHeapGlobal		*tmphg;
+	CAOTImportExport	*tmpie;
+	CHashFun			*tmpf;
 	CAOTHeapGlobalRef	*tmphgr;
 
 	no_warn reg_offsets;
@@ -635,11 +640,22 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				break;
 
+			case IC_ADDR:
 			case IC_MOV:
+				//res <- arg1. arg2 is unused (OptPass789A.ZC:527-531).
+				a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, tmpi->res.type);
+				A64RegToArgRt(cc, tmpi, &tmpi->res, a, tmpi->res.type);
+				break;
+
 			case IC_ASSIGN:
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T0);
-				A64RegToArg(cc, tmpi, &tmpi->arg1, a);
-				A64RegToArg(cc, tmpi, &tmpi->res, a);
+				//arg1 addresses the target, so the store keeps arg1's addressing
+				//mode and takes its size from arg1_type_pointed_to (ICAssign,
+				//BackFA.ZC:200-211).
+				rt = tmpi->arg1_type_pointed_to;
+				a = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T0, rt);
+				A64RegToArgRt(cc, tmpi, &tmpi->arg1, a, rt);
+				if (tmpi->res.type & MDG_MASK)
+					A64RegToArgRt(cc, tmpi, &tmpi->res, a, rt);
 				break;
 
 			case IC_ADD:
@@ -1478,7 +1494,9 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 			//*p++ / *p--. ICF_BY_VAL means arg1 holds the pointer, otherwise arg1
 			//addresses the pointer. Step is ic_class->size, not (ic_class-1)->size:
-			//ICDerefPostIncDec takes tmpc1 = ic_class (BackB.ZC:427).			case IC_DEREF_PP:			case IC_DEREF_MM:
+			//ICDerefPostIncDec takes tmpc1 = ic_class (BackB.ZC:427).
+			case IC_DEREF_PP:
+			case IC_DEREF_MM:
 				rt = tmpi->res.type.raw_type;
 				if (rt > tmpi->arg1_type_pointed_to)
 				{
@@ -1509,7 +1527,9 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 			//*p++ / *p--. ICF_BY_VAL means arg1 holds the pointer, otherwise arg1
 			//addresses the pointer. Step is ic_class->size, not (ic_class-1)->size:
-			//ICDerefPostIncDec takes tmpc1 = ic_class (BackB.ZC:427).			case IC__PP:			case IC__MM:
+			//ICDerefPostIncDec takes tmpc1 = ic_class (BackB.ZC:427).
+			case IC__PP:
+			case IC__MM:
 				if (!(tmpi->ic_flags & ICF_USE_INT))
 				{//ICFPostIncDec is not lowered.
 					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
@@ -1550,7 +1570,9 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 			//Post increment: the result is the value read before the update, so it
 			//comes out of the lvalue already narrowed. Step is 1 unless the operand
-			//is a pointer, then the pointed-to size (BackB.ZC:384,392).			case IC_PP_:			case IC_MM_:
+			//is a pointer, then the pointed-to size (BackB.ZC:384,392).
+			case IC_PP_:
+			case IC_MM_:
 				if (!(tmpi->ic_flags & ICF_USE_INT))
 				{//ICFPreIncDec is not lowered.
 					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
@@ -1590,7 +1612,9 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			//Pre increment. ICPreIncDec re-reads the lvalue for the result
 			//(BackB.ZC:355,377), so a memory lvalue narrower than 8 bytes hands back
 			//the truncated value; a register lvalue is operated on at 64 bits by
-			//ICSlashOp (BackLib.ZC:331) and is not narrowed.			case IC_ASSIGN_PP:			case IC_ASSIGN_MM:
+			//ICSlashOp (BackLib.ZC:331) and is not narrowed.
+			case IC_ASSIGN_PP:
+			case IC_ASSIGN_MM:
 				rt = tmpi->arg1_type_pointed_to;
 				step = (tmpi->ic_class2 - 1)->size;
 				if (tmpi->ic_code == IC_ASSIGN_MM)
@@ -1783,8 +1807,26 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_CALL_IMPORT:
+				//MOV RBX,imm64 then CALL RBX on x86 (OptPass789A.ZC:404-419). The
+				//literal is the same 8 bytes IET_IMM_I64 patches, so the import
+				//resolves unchanged.
+				b = A64EmitLit64(tmpi, A64R_T0, 0, rip2);
+				if (buf)
+				{
+					tmpf = tmpi->ic_data;
+					tmpie = CAlloc(sizeof(CAOTImportExport));
+					tmpie->type = IET_IMM_I64;
+					tmpie->rip = b;
+					tmpie->next = tmpf->ie_list;
+					tmpf->ie_list = tmpie;
+				}
+				ICA64Word(tmpi, A64Blr(A64R_T0));
+				break;
+
 			case IC_CALL_EXTERN:
-				//Both need an import relocation the A64 path does not emit yet.
+				//CExternUsage patches a 4-byte REL32 at the call site
+				//(OptPass789A.ZC:375-386). BL's 26-bit immediate is a bitfield and
+				//every patch kind writes whole bytes, so this needs a new kind.
 				ICA64Word(tmpi, A64_BRK_BASE | (((0x9000 | tmpi->ic_code) & 0xFFFF) << 5));
 				break;
 
@@ -1961,6 +2003,182 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 					tmphgr->rip = b;
 				}
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_ADD_CONST:
+				//res = arg1 + ic_data (ICAddSubEctImm, OptPass789A.ZC:796-799).
+				a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, tmpi->res.type);
+				A64EmitAddConst(tmpi, A64R_T0, a, tmpi->ic_data);
+				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type);
+				break;
+
+			case IC_SUB_CONST:
+				a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, tmpi->res.type);
+				A64EmitAddConst(tmpi, A64R_T0, a, -tmpi->ic_data);
+				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type);
+				break;
+
+			case IC_BR_BT:
+			case IC_BR_BTS:
+			case IC_BR_BTR:
+			case IC_BR_BTC:
+			case IC_BR_NOT_BT:
+			case IC_BR_NOT_BTS:
+			case IC_BR_NOT_BTR:
+			case IC_BR_NOT_BTC:
+				//arg1 is the bit offset and arg2 the bit base, as IC_BT; ICF_SWAP
+				//(BackC.ZC:326) exchanges them. CF after BT/BTS/BTR/BTC is the old
+				//bit, so JB becomes NE and JNB EQ off the TST, the last NZCV writer
+				//on every path. ICBrBitOps writes no result, so there is no CSET.
+				//CompilerA.HH:207-214 lays the eight codes out as two groups of
+				//test/set/reset/complement, which is what the & 3 selects.
+				bt_ia = &tmpi->arg1;
+				bt_ba = &tmpi->arg2;
+				if (tmpi->ic_flags & ICF_SWAP)
+				{
+					bt_ia = &tmpi->arg2;
+					bt_ba = &tmpi->arg1;
+				}
+				cond = A64C_NE;
+				if (IC_BR_NOT_BT <= tmpi->ic_code <= IC_BR_NOT_BTC)
+				{
+					cond = A64C_EQ;
+				}
+				bt_op = (tmpi->ic_code - IC_BR_BT) & 3;
+				if (!bt_op && (tmpi->ic_flags & ICF_BY_VAL) &&
+					(bt_ia->type & MDG_MASK) && Bsr(bt_ia->type) == MDf_IMM &&
+					0 <= bt_ia->disp <= 63)
+				{//No write-back and a constant index inside one register: TBZ/TBNZ.
+				//OptPass3.ZC:372-417 rewrites IC_BR_AND_ZERO and IC_BR_AND_NOT_ZERO
+				//into exactly this shape. An index of 0..63 selects the same bit
+				//whether the base is read as one little-endian 64-bit word or as
+				//byte base + (off >> 3), bit off & 7.
+					a = A64ArgToReg(cc, tmpi, bt_ba, A64R_T0);
+					A64EmitBrTbz(tmpi, rip, a, bt_ia->disp, ToBool(cond == A64C_NE), buf);
+					break;
+				}
+				bt_gpr_base = FALSE;
+				bt_base = A64R_T0;
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					switch (Bsr(bt_ba->type))
+					{
+						case MDf_REG:
+							bt_gpr_base = TRUE;
+							bt_base = A64Reg(bt_ba->reg & 0xFF);
+							break;
+
+						case MDf_DISP:
+							bt_ptr = A64Reg(bt_ba->reg & 0xFF);
+							if (0 <= bt_ba->disp <= 0xFFF)
+							{
+								ICA64Word(tmpi, A64AddImm(A64R_T0, bt_ptr, bt_ba->disp));
+							}
+							else
+							{//ADD shifted-register reads 31 as XZR, so the base goes
+							//through ADD Rd,Rn,#0 to keep SP.
+								A64EmitImm64(tmpi, A64R_T2, bt_ba->disp);
+								ICA64Word(tmpi, A64MovSp(A64R_T0, bt_ptr));
+								ICA64Word(tmpi, A64AddReg(A64R_T0, A64R_T0, A64R_T2));
+							}
+							break;
+
+						case MDf_RIP_DISP32:
+							//disp is the absolute address of the field.
+							A64EmitImm64(tmpi, A64R_T0, bt_ba->disp);
+							break;
+
+						default:
+							//MDF_SIB, MDF_IMM and MDF_STACK bit bases. x86 loads
+							//these into a register and bit-tests the register, which
+							//drops the memory bit base. Not reproduced.
+							ICA64Word(tmpi, A64_BRK_BASE | (((0xE200 | bt_ba->type) & 0xFFFF) << 5));
+							break;
+					}
+				}
+				else
+				{
+					bt_base = A64ArgToReg(cc, tmpi, bt_ba, A64R_T0);
+				}
+				bt_idx = A64ArgToReg(cc, tmpi, bt_ia, A64R_T1);
+				if (bt_gpr_base)
+				{//LSLV masks the shift amount modulo 64.
+					ICA64Word(tmpi, A64Movz(A64R_T2, 1));
+					ICA64Word(tmpi, A64Lslv(A64R_T1, A64R_T2, bt_idx));
+				}
+				else
+				{//ASR rounds toward -inf, so a negative offset addresses the byte
+				//before the base, where x86's masked imm8 form wraps to bit 63.
+					ICA64Word(tmpi, A64AsrImm(A64R_T2, bt_idx, 3));
+					ICA64Word(tmpi, A64AddReg(A64R_T0, bt_base, A64R_T2));
+					ICA64Word(tmpi, A64AndImm(A64R_T2, bt_idx, 7));
+					ICA64Word(tmpi, A64Movz(A64R_T1, 1));
+					ICA64Word(tmpi, A64Lslv(A64R_T1, A64R_T1, A64R_T2));
+				}
+				if (bt_gpr_base)
+				{
+					ICA64Word(tmpi, A64TstReg(bt_base, A64R_T1));
+					if (bt_op == 1)
+					{
+						ICA64Word(tmpi, A64OrrReg(bt_base, bt_base, A64R_T1));
+					}
+					else if (bt_op == 2)
+					{
+						ICA64Word(tmpi, A64Bic(bt_base, bt_base, A64R_T1));
+					}
+					else if (bt_op == 3)
+					{
+						ICA64Word(tmpi, A64EorReg(bt_base, bt_base, A64R_T1));
+					}
+				}
+				else if (!bt_op)
+				{//x86 emits no LOCK prefix for a plain BT (BackC.ZC:324).
+					ICA64Word(tmpi, A64Ldr(A64R_T2, A64R_T0, 0, 1));
+					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
+				}
+				else if (tmpi->ic_flags & ICF_LOCK)
+				{//LDAXRB/STLXRB retry loop. Byte granularity imposes no alignment
+				//requirement, unlike the 64-bit exclusives. x13 carries the store
+				//status and sits outside the A64Reg image. The CBNZ displacement of
+				//-16 is four words back to the LDAXRB.
+					ICA64Word(tmpi, A64Ldaxr(A64R_T2, A64R_T0, 1));
+					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
+					if (bt_op == 1)
+					{
+						ICA64Word(tmpi, A64OrrReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					else if (bt_op == 2)
+					{
+						ICA64Word(tmpi, A64Bic(A64R_T2, A64R_T2, A64R_T1));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64EorReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					ICA64Word(tmpi, A64Stlxr(REGA64_X13, A64R_T2, A64R_T0, 1));
+					ICA64Word(tmpi, A64Cbnz(REGA64_X13, -16, 0));
+					//x86 LOCK is a full fence; acquire plus release is not.
+					ICA64Word(tmpi, A64Dmb());
+				}
+				else
+				{
+					ICA64Word(tmpi, A64Ldr(A64R_T2, A64R_T0, 0, 1));
+					ICA64Word(tmpi, A64TstReg(A64R_T2, A64R_T1));
+					if (bt_op == 1)
+					{
+						ICA64Word(tmpi, A64OrrReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					else if (bt_op == 2)
+					{
+						ICA64Word(tmpi, A64Bic(A64R_T2, A64R_T2, A64R_T1));
+					}
+					else
+					{
+						ICA64Word(tmpi, A64EorReg(A64R_T2, A64R_T2, A64R_T1));
+					}
+					ICA64Word(tmpi, A64Str(A64R_T2, A64R_T0, 0, 1));
+				}
+				A64EmitBrCond(tmpi, rip, cond, buf);
 				break;
 
 			default:

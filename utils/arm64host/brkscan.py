@@ -41,6 +41,10 @@ def main():
                 hits += 1
                 if imm < 256:
                     op[imm] += 1
+                elif 0xC000 <= imm <= 0xC0FF:
+                    op[('null-operand', imm & 0xFF)] += 1
+                elif 0xD000 <= imm <= 0xD0FF:
+                    op[('bad-result-mode', imm & 0xFF)] += 1
                 else:
                     mode[imm] += 1
         if hits:
@@ -49,8 +53,12 @@ def main():
     print(f"modules {len(sys.argv) - 1}, instructions {total_words}, "
           f"traps {sum(op.values()) + sum(mode.values())}\n")
     print("unlowered opcodes, by frequency:")
-    for imm, n in op.most_common():
-        print(f"  {n:7d}  {imm:3d} {ICS.get(imm, '?')}")
+    for key, n in op.most_common():
+        if isinstance(key, tuple):
+            kind, ic = key
+            print(f"  {n:7d}  {ic:3d} {ICS.get(ic, '?'):<22} [{kind}]")
+        else:
+            print(f"  {n:7d}  {key:3d} {ICS.get(key, '?')}")
     if mode:
         print("\nunhandled operand modes:")
         for imm, n in mode.most_common():
