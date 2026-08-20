@@ -19,6 +19,10 @@ FWVARS=${FWVARS:-/usr/share/edk2/aarch64/QEMU_VARS.fd}
 RUNSECS=${RUNSECS:-45}
 
 if [ -z "${SKIP_COMPILE:-}" ]; then
+	# The A64 kernel sources are generated, so regenerate before compiling or an
+	# edit to mkkstart.py / mkstubs.py / impl/ silently does not reach the build.
+	echo "== regenerating =="
+	"$HERE/regen.sh" | tail -2
 	echo "== compiling KernelA64 =="
 	W=$(KEEP=1 PROJECTS=/Kernel/KernelA64 timeout 500 "$HERE/survey.sh" 2>&1 \
 		| tee /tmp/bc_compile.log | grep -aoE "work=\S+" | cut -d= -f2)

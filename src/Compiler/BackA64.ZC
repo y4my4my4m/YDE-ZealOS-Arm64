@@ -1566,7 +1566,14 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
 					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
 					A64EmitAddConst(tmpi, A64R_T0, A64R_T0, step);
+					if (base >= 0)
+				{
 					A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
+				}
+				else
+				{
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T0, rt);
+				}
 				}
 				break;
 			//Post increment: the result is the value read before the update, so it
@@ -1675,11 +1682,30 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
 					break;
 				}
+				//ICF_BY_VAL means arg1 holds the pointer; otherwise arg1
+				//addresses the target itself, as it does for IC_ASSIGN. Reading
+				//arg1 as a value in that second case dereferences once too
+				//often: a global lands its own contents in the base register.
 				rt = tmpi->arg1_type_pointed_to;
-				base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+				base = -1;
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+				}
 				b = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T2,
 								  tmpi->arg2.type.raw_type);
-				A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+				if (base >= 0)
+				{
+					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+				}
+				else
+				{
+					a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, rt);
+					if (a != A64R_T0)
+					{
+						ICA64Word(tmpi, A64MovReg(A64R_T0, a));
+					}
+				}
 				cond = FALSE;
 				if (tmpi->ic_flags & ICF_USE_UNSIGNED)
 				{

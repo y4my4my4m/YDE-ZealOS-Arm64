@@ -269,7 +269,13 @@ INIT = """U0 KStartA64()
 \tsys->data_heap\t\t= hc;
 \tsys->task_signature = TASK_SIGNATURE_VAL;
 
-\tBts(&sys_run_level, RLf_16MEG_SYSTEM_HEAP_CTRL);
+//Set through the global rather than Bts(&sys_run_level, ...): taking the
+//address of an asm-defined global hands the backend an MDF_IMM holding a
+//module offset, which A64EmitImm64 bakes into MOVZ/MOVK where no whole-byte
+//relocation can reach it. A read-modify-write goes through MDF_RIP_DISP32,
+//which relocates. Spelled out rather than |= because the compound-assignment
+//arm reads a direct lvalue as a value and then dereferences it again.
+\tsys_run_level = sys_run_level | (1 << RLf_16MEG_SYSTEM_HEAP_CTRL);
 \tTaskInit(sys, MEM_SYSTEM_STACK);
 \tKMain;
 }
