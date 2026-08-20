@@ -505,10 +505,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	CAOTHeapGlobal		*tmphg;
 	CAOTImportExport	*tmpie;
 	CAOT				*tmpaot;
+	CHashClass			*tmpc;
+	I64					 i;
 	CHashFun			*tmpf;
 	CAOTHeapGlobalRef	*tmphgr;
 
-	no_warn reg_offsets;
 	if (_debug)
 		*_debug = NULL;
 
@@ -569,6 +570,25 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 					{
 						A64EmitImm64(tmpi, A64R_T2, a);
 						ICA64Word(tmpi, A64SubReg(REGA64_SP, REGA64_SP, A64R_T2));
+					}
+				}
+				if (cc->htc.fun)
+				{//Save the callee-saved registers this function uses, then load
+				//every register-promoted variable from its frame slot
+				//(OptPass789A.ZC:810-827). Without the second loop a parameter
+				//assigned a register is never read: the body uses the register
+				//and nothing ever puts the argument there.
+					A64PushRegs(tmpi, cc->htc.fun->used_reg_mask &
+								(REGGA64_LOCAL_VARS | REGGA64_LOCAL_NON_PTR_VARS));
+					for (i = 0; i < REGA64_REGS_NUM; i++)
+					{
+						if (reg_offsets[i] > 0 &&
+							reg_offsets[i].offset != I64_MAX)
+						{
+							tmpc = OptClassFwd(reg_offsets[i].m->member_class);
+							A64EmitLoadRt(tmpi, A64Reg(i), REGA64_FP,
+										  reg_offsets[i].offset, tmpc->raw_type);
+						}
 					}
 				}
 				break;
