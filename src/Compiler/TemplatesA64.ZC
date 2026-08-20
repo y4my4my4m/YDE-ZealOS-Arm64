@@ -1,0 +1,275 @@
+//AArch64 counterparts of the x86 compiler templates in Templates.ZC.
+//
+//Structure mirrors Templates.ZC exactly: each table label resets @@ local scope, so
+//every table carries its own label block, and ICCopyTemplate sizes a template as
+//table[op+1] - table[op], which makes the label order load-bearing.
+//
+//The F64 group has no AArch64 lowering. Each template is a BRK carrying its label
+//number, so a float operation traps at the template it reached.
+asm {
+CMP_TEMPLATES::
+				DU32		@@05, @@10, @@15, @@25, @@30,
+							@@35, @@40, @@45, @@55, @@60,
+							@@75, @@80, @@85, @@90, @@95,
+							@@100, @@105, @@110, @@120, @@130;
+
+@@05:
+				BRK			0xB005
+@@10:
+				BRK			0xB00A
+@@15:
+				BRK			0xB00F
+@@20:
+				BRK			0xB014
+@@25:
+				BRK			0xB019
+@@30:
+				BRK			0xB01E
+@@35:
+				BRK			0xB023
+@@40:
+				BRK			0xB028
+@@45:
+				BRK			0xB02D
+@@50:
+				BRK			0xB032
+@@55:
+				BRK			0xB037
+@@60:
+				BRK			0xB03C
+@@65:
+				BRK			0xB041
+@@70:
+				BRK			0xB046
+@@75:
+				BRK			0xB04B
+@@80:
+				BRK			0xB050
+@@85:
+				BRK			0xB055
+@@90:
+				BRK			0xB05A
+@@95:
+				BRK			0xB05F
+@@100:
+				BRK			0xB064
+@@105:
+				BRK			0xB069
+@@110:
+				BRK			0xB06E
+@@115:
+				BRK			0xB073
+@@120:
+				BRK			0xB078
+@@125:
+				BRK			0xB07D
+@@130:
+				BRK			0xB082
+
+CMP_TEMPLATES_DONT_POP::
+				DU32		@@05, @@10, @@15, @@20, @@25,
+							@@30, @@35, @@40, @@45, @@50,
+							@@55, @@60, @@65, @@70, @@75,
+							@@80, @@85, @@90, @@100, @@110;
+
+@@05:
+				BRK			0xB005
+@@10:
+				BRK			0xB00A
+@@15:
+				BRK			0xB00F
+@@20:
+				BRK			0xB014
+@@25:
+				BRK			0xB019
+@@30:
+				BRK			0xB01E
+@@35:
+				BRK			0xB023
+@@40:
+				BRK			0xB028
+@@45:
+				BRK			0xB02D
+@@50:
+				BRK			0xB032
+@@55:
+				BRK			0xB037
+@@60:
+				BRK			0xB03C
+@@65:
+				BRK			0xB041
+@@70:
+				BRK			0xB046
+@@75:
+				BRK			0xB04B
+@@80:
+				BRK			0xB050
+@@85:
+				BRK			0xB055
+@@90:
+				BRK			0xB05A
+@@95:
+				BRK			0xB05F
+@@100:
+				BRK			0xB064
+@@105:
+				BRK			0xB069
+@@110:
+				BRK			0xB06E
+
+CMP_TEMPLATES_DONT_PUSH::
+				DU32		@@05, @@10, @@15, @@20, @@30,
+							@@35, @@40, @@50, @@55, @@60,
+							@@65, @@70, @@75, @@80, @@85,
+							@@90, @@95, @@100, @@110, @@120;
+
+@@05:
+				BRK			0xB005
+@@10:
+				BRK			0xB00A
+@@15:
+				BRK			0xB00F
+@@20:
+				BRK			0xB014
+@@25:
+				BRK			0xB019
+@@30:
+				BRK			0xB01E
+@@35:
+				BRK			0xB023
+@@40:
+				BRK			0xB028
+@@45:
+				BRK			0xB02D
+@@50:
+				BRK			0xB032
+@@55:
+				BRK			0xB037
+@@60:
+				BRK			0xB03C
+@@65:
+				BRK			0xB041
+@@70:
+				BRK			0xB046
+@@75:
+				BRK			0xB04B
+@@80:
+				BRK			0xB050
+@@85:
+				BRK			0xB055
+@@90:
+				BRK			0xB05A
+@@95:
+				BRK			0xB05F
+@@100:
+				BRK			0xB064
+@@105:
+				BRK			0xB069
+@@110:
+				BRK			0xB06E
+@@115:
+				BRK			0xB073
+@@120:
+				BRK			0xB078
+
+CMP_TEMPLATES_DONT_PUSH_POP::
+				DU32		@@05, @@10, @@15, @@20, @@25,
+							@@30, @@35, @@40, @@45, @@50,
+							@@55, @@60, @@65, @@70, @@75,
+							@@80, @@85, @@90, @@95, @@105;
+
+@@05:
+				BRK			0xB005
+@@10:
+				BRK			0xB00A
+@@15:
+				BRK			0xB00F
+@@20:
+				BRK			0xB014
+@@25:
+				BRK			0xB019
+@@30:
+				BRK			0xB01E
+@@35:
+				BRK			0xB023
+@@40:
+				BRK			0xB028
+@@45:
+				BRK			0xB02D
+@@50:
+				BRK			0xB032
+@@55:
+				BRK			0xB037
+@@60:
+				BRK			0xB03C
+@@65:
+				BRK			0xB041
+@@70:
+				BRK			0xB046
+@@75:
+				BRK			0xB04B
+@@80:
+				BRK			0xB050
+@@85:
+				BRK			0xB055
+@@90:
+				BRK			0xB05A
+@@95:
+				BRK			0xB05F
+@@100:
+				BRK			0xB064
+@@105:
+				BRK			0xB069
+
+CMP_TEMPLATES_DONT_PUSH2::
+				DU32		@@05, @@10, @@15, @@20, @@25,
+							@@35, @@45, @@50, @@55, @@60,
+							@@65, @@70, @@75, @@80, @@85,
+							@@90, @@95, @@100, @@105, @@110;
+
+@@05:
+				BRK			0xB005
+@@10:
+				BRK			0xB00A
+@@15:
+				BRK			0xB00F
+@@20:
+				BRK			0xB014
+@@25:
+				BRK			0xB019
+@@30:
+				BRK			0xB01E
+@@35:
+				BRK			0xB023
+@@40:
+				BRK			0xB028
+@@45:
+				BRK			0xB02D
+@@50:
+				BRK			0xB032
+@@55:
+				BRK			0xB037
+@@60:
+				BRK			0xB03C
+@@65:
+				BRK			0xB041
+@@70:
+				BRK			0xB046
+@@75:
+				BRK			0xB04B
+@@80:
+				BRK			0xB050
+@@85:
+				BRK			0xB055
+@@90:
+				BRK			0xB05A
+@@95:
+				BRK			0xB05F
+@@100:
+				BRK			0xB064
+@@105:
+				BRK			0xB069
+@@110:
+				BRK			0xB06E
+
+}

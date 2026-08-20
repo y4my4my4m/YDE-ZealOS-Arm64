@@ -21,6 +21,7 @@ U8  *a64_cur_buf = NULL;	//output buffer, NULL on the sizing passes
 #define A64_BRK_BASE	0xD4200000	//BRK #imm16, imm at bits 20:5
 
 #define A64R_T0 	10
+
 #define A64R_T1 	11
 #define A64R_T2 	12
 #define A64R_T3 	13	//fourth temp; x13 is outside the A64Reg image
@@ -135,23 +136,32 @@ U0 A64EmitStoreDisp(CIntermediateCode *tmpi, I64 src, I64 base, I64 disp, I64 sz
 	}
 }
 
-U0 A64EmitAbsAddr(CCompCtrl *cc, CIntermediateCode *tmpi, I64 dst, I64 val,
-				  I64 rip2, U8 *buf)
-{//Materialise a module address that the loader must relocate.
+I64 A64EmitLit64(CIntermediateCode *tmpi, I64 dst, I64 val, I64 rip2)
+{//Load a 64-bit value from an inline literal and return the literal's
+//module-relative offset, so the caller can attach whatever relocation it needs.
 //
 //MOVZ/MOVK would split the value across four instructions' bitfields, and every
-//existing relocation kind (IET_*, applied by LoadPass1) patches whole bytes. So
-//the address is emitted as an inline 8-byte literal, loaded PC-relative and
-//branched over. The literal is a plain U64 that AAT_ADD_U64 can patch, and the
-//sequence costs the same 16 bytes the MOVK chain would.
+//relocation kind here patches whole bytes. A literal is a plain U64.
 //
 //    LDR  dst, #8      load the literal
 //    B    #12          step over it
-//    <8-byte address>
-	CAOTAbsAddr *tmpa;
+//    <8 bytes>
+	I64 lit_rip;
 
 	ICA64Word(tmpi, A64LdrLit(dst, 8));
 	ICA64Word(tmpi, A64B(12));
+	lit_rip = rip2 + tmpi->ic_count;
+	ICU64(tmpi, val);
+	return lit_rip;
+}
+
+U0 A64EmitAbsAddr(CCompCtrl *cc, CIntermediateCode *tmpi, I64 dst, I64 val,
+				  I64 rip2, U8 *buf)
+{//A module address the loader must relocate: AAT_ADD_U64 adds the module base
+//to the literal, exactly as it does for the x86 MOV imm64.
+	CAOTAbsAddr *tmpa;
+	I64			 lit_rip = A64EmitLit64(tmpi, dst, val, rip2);
+
 	if (buf && (cc->flags & CCF_AOT_COMPILE) &&
 		!(cc->flags & (CCF_NO_ABSS | CCF_ASM_EXPRESSIONS)))
 	{
@@ -159,9 +169,8 @@ U0 A64EmitAbsAddr(CCompCtrl *cc, CIntermediateCode *tmpi, I64 dst, I64 val,
 		tmpa->next = cc->aotc->abss;
 		tmpa->type = AAT_ADD_U64;
 		cc->aotc->abss = tmpa;
-		tmpa->rip = rip2 + tmpi->ic_count;
+		tmpa->rip = lit_rip;
 	}
-	ICU64(tmpi, val);
 }
 
 I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
@@ -508,6 +517,8 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	I64					 cond, bt_base, bt_gpr_base, bt_idx, bt_ptr, bt_res_used;
 	I64					 sw_p1, sw_p2, sw_sz;
 	I64					 base, bitn, lvoff, mask, rt, step, disp, bits;
+	CAOTHeapGlobal		*tmphg;
+	CAOTHeapGlobalRef	*tmphgr;
 
 	no_warn reg_offsets;
 	if (_debug)
@@ -1913,6 +1924,41 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				else
 				{
 					A64EmitImm64(tmpi, A64R_T0, tmpi->arg1.disp);
+				}
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_STR_CONST:
+			case IC_GET_LABEL:
+				//Address of a string constant or label. x86 forms it RIP-relative
+				//from lb->addr plus the module base; here it is a relocated
+				//literal, since A64 has no 32-bit PC-relative load of arbitrary
+				//range.
+				lb = tmpi->ic_data;
+				if (cc->flags & CCF_AOT_COMPILE)
+				{
+					a = lb->addr + aotc->rip;
+				}
+				else
+				{
+					a = lb->addr + buf;
+				}
+				A64EmitAbsAddr(cc, tmpi, A64R_T0, a, rip2, buf);
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_HEAP_GLOBAL:
+				//The address is filled in by the loader from the heap allocation,
+				//so the literal starts at zero and the reference records where.
+				b = A64EmitLit64(tmpi, A64R_T0, 0, rip2);
+				if (buf && (cc->flags & CCF_AOT_COMPILE) &&
+					!(cc->flags & (CCF_NO_ABSS | CCF_ASM_EXPRESSIONS)))
+				{
+					tmphg = tmpi->ic_data;
+					tmphgr = CAlloc(sizeof(CAOTHeapGlobalRef));
+					tmphgr->next = tmphg->references;
+					tmphg->references = tmphgr;
+					tmphgr->rip = b;
 				}
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				break;

@@ -1,0 +1,71 @@
+modules 1, instructions 118610, traps 18446
+
+unlowered opcodes, by frequency:
+      583  161 IC_BR_NOT_BT
+      485   56 IC_ADD_CONST
+      401   32 IC_ADDR
+      202   39 IC__PP
+      129  157 IC_BR_BT
+      111   57 IC_SUB_CONST
+       49   83 IC_SWITCH
+       44   40 IC__MM
+       39   22 IC_MOV_FS
+       28   37 IC_DEREF_PP
+       24   14 IC_ADDR_IMPORT
+       23   82 IC_SUB_CALL
+       21   69 IC_ASSIGN_PP
+       18   84 IC_NOBOUND_SWITCH
+       16  132 IC_STRLEN
+       13  129 IC_QUEUE_INSERT
+       11   21 IC_FS
+        9  131 IC_QUEUE_REMOVE
+        6  128 IC_QUEUE_INIT
+        3  162 IC_BR_NOT_BTS
+        2   41 IC_PP_
+        2  158 IC_BR_BTS
+        1  159 IC_BR_BTR
+        1    0 IC_END
+        1  160 IC_BR_BTC
+        1   49 IC_DIV
+        1   50 IC_MOD
+
+unhandled operand modes:
+    11516  0xDEAD
+     3865  0xF20A
+      608  0x905F
+       67  0x9060
+       20  0xF005
+       19  0xF00A
+        5  0xB005
+        5  0xB00A
+        5  0xB00F
+        5  0xB014
+        5  0xB019
+        5  0xB01E
+        5  0xB023
+        5  0xB028
+        5  0xB02D
+        5  0xB032
+        5  0xB037
+        5  0xB03C
+        5  0xB041
+        5  0xB046
+        5  0xB04B
+        5  0xB050
+        5  0xB055
+        5  0xB05A
+        5  0xB05F
+        5  0xB064
+        5  0xB069
+        5  0x804F
+        4  0xB06E
+        4  0x8050
+        2  0xB073
+        2  0xB078
+        2  0x8049
+        1  0xB07D
+        1  0xB082
+        1  0xB100
+
+worst modules:
+    18446  SV00.ZXE
