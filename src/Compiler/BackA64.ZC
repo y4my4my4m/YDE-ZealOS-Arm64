@@ -562,13 +562,10 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_TYPE:
 			case IC_SIZEOF:
 			case IC_CALL_START:
-				//Should spill the caller-saved registers the call destroys, as
-				//ICPushRegs does (OptPass789A.ZC:1194-1197). Emitting them here
-				//grows every call site enough to break pass 9's shrink-only
-				//loop, so the spill waits on that being understood. Until then a
-				//value left live in a clobbered register across a call is lost:
-				//KStartA64 keeps the system task and HeapCtrl in x6 and x7
-				//across CPUStructInit and loses both.
+				//Spill the caller-saved registers the call destroys, as
+				//ICPushRegs does (OptPass789A.ZC:1194-1197). Without it a value
+				//left live in a clobbered register across a call is lost.
+				A64PushRegs(tmpi, tmpi->ic_data);
 				break;
 
 			case IC_LABEL:
@@ -2414,18 +2411,24 @@ U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_typ
 	OptPass789A64(cc, reg_offsets, NULL, NULL);
 	COCHeaderPut(cc, 9, FALSE);
 	code_size = OptPass789A64(cc, reg_offsets, NULL, NULL);
+	//Iterate to a fixed point rather than demanding the size only ever shrink.
+	//x86 can require that; here a call site can grow on a later pass, and every
+	//range-dependent choice is sticky -- ICF_SHORT_JMP on the branch emitters --
+	//so the size cannot oscillate and the loop terminates. The bound only stops
+	//a non-convergent emitter from spinning forever.
+	i = 0;
 	do
 	{
 		last_code_size = code_size;
 		COCHeaderPut(cc, 9, FALSE);
 		code_size = OptPass789A64(cc, reg_offsets, NULL, NULL);
-		if (code_size > last_code_size)
+		if (++i > 16)
 		{
 			"Pass:9 Code Size\n";
 			LexExcept(cc, "Compiler Optimization Error at ");
 		}
 	}
-	while (code_size < last_code_size);
+	while (code_size != last_code_size);
 	//One more sizing pass before the emit. A branch that shrinks on the last
 	//iteration moves every label after it, and the loop above stops as soon as
 	//the size stops changing, so the addresses it leaves behind describe the
