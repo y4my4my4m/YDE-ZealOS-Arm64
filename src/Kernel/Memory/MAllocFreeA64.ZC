@@ -1,0 +1,143 @@
+//AArch64 stub. The x86 in Memory/MAllocFree.ZC has no counterpart yet; each
+//export traps with its own immediate so a reached routine is named.
+asm {
+_MALLOC::
+				BRK			0xA0B2
+_FREE::
+				BRK			0xA0B3
+_MSIZE::
+				BRK			0xA0B4
+_MSIZE2::
+				BRK			0xA0B5
+_MHEAP_CTRL::
+				BRK			0xA0B6
+}
+
+_extern _FREE		U0			 Free(U8 *addr); //Free $LK,"MAlloc",A="MN:MAlloc"$()ed memory chunk.
+_extern _MSIZE		I64			 MSize(    U8 *src); //Size of heap object.
+_extern _MSIZE2		I64			 MSize2(   U8 *src); //Internal size of heap object.
+_extern _MHEAP_CTRL	CHeapCtrl	*MHeapCtrl(U8 *src); //$LK,"CHeapCtrl",A="MN:CHeapCtrl"$ of object.
+_extern _MALLOC		U8			*MAlloc(I64 size, CTask *mem_task=NULL); //Alloc memory chunk.
+//Accepts a $LK,"CTask",A="MN:CTask"$ or $LK,"CHeapCtrl",A="MN:CHeapCtrl"$. NULL allocs off current task's heap.
+
+U8 *SysMAlloc(I64 size)
+{//Alloc memory in System task's heap.
+	return MAlloc(size, sys_task);
+}
+
+U8 *CAlloc(I64 size, CTask *mem_task=NULL)
+{//Accepts a $LK,"CTask",A="MN:CTask"$ or $LK,"CHeapCtrl",A="MN:CHeapCtrl"$.  NULL allocs off current task's heap.
+	U8 *res = MAlloc(size, mem_task);
+
+	MemSet(res, 0, size);
+
+	return res;
+}
+
+U8 *SysCAlloc(I64 size)
+{//Alloc and set to zero memory in System task's heap.
+	return CAlloc(size, sys_task);
+}
+
+U8 *MAllocIdent(U8 *src, CTask *mem_task=NULL)
+{//Accepts a $LK,"CTask",A="MN:CTask"$ or $LK,"CHeapCtrl",A="MN:CHeapCtrl"$.  NULL allocs off current task's heap.
+	U8 *res;
+	I64 size;
+
+	if (!src)
+		return NULL;
+	size = MSize(src);
+	res  = MAlloc(size, mem_task);
+	MemCopy(res, src, size);
+
+	return res;
+}
+
+U8 *SysMAllocIdent(U8 *src)
+{//Alloc in System task's heap, ident copy of heap node.
+	return MAllocIdent(src, sys_task);
+}
+
+U8 *MAllocAligned(I64 size, I64 alignment, CTask *mem_task=NULL, I64 misalignment=0)
+{//Only powers of two alignment. This is awful.
+	I64  mask = alignment - 1;
+	U8	*ptr  = MAlloc(size + mask + sizeof(I64) + misalignment, mem_task),
+		*res  = (ptr + sizeof(I64) + mask) & ~mask + misalignment;
+
+	res(I64 *)[-1] = ptr - res;
+#assert offset(CMemUsed.size) == offset(CMemUsed.start) - sizeof(I64)
+
+	return res;
+}
+
+U8 *CAllocAligned(I64 size, I64 alignment, CTask *mem_task=NULL, I64 misalignment=0)
+{//Only powers of two alignment. This is awful.
+	I64  mask = alignment-1;
+	U8	*ptr  = MAlloc(size + mask + sizeof(I64) + misalignment, mem_task),
+		*res  = (ptr + sizeof(I64) + mask) & ~mask + misalignment;
+
+	res(I64 *)[-1] = ptr - res;
+#assert offset(CMemUsed.size) == offset(CMemUsed.start) - sizeof(I64)
+	MemSet(res, 0, size);
+
+	return res;
+}
+
+U8 *ReAlloc(U8 *ptr, U64 new_size, CTask *mem_task=NULL)
+{//Resize previously MAlloc'ed chunk. If new_size is zero then act as Free.
+//If pointer is NULL then act as MAlloc. if both are NULL/0 does nothing (Free(NULL))
+//Useless for changing chunk sizes smaller than 8 bytes because MAlloc allocs 8 bytes at a time.
+	U8 *res;
+
+	if (!new_size)
+	{
+		Free(ptr); //we can free NULL
+		return NULL;
+	}
+
+	res = MAlloc(new_size, mem_task);
+	if (!ptr)
+		return res;
+
+	MemCopy(res, ptr, MinI64(MSize(ptr), new_size));
+	Free(ptr);
+
+	return res;
+}
+
+U8 *SysReAlloc(U8 *ptr, I64 new_size)
+{//Realloc in System task's heap.
+	return ReAlloc(ptr, new_size, sys_task);
+}
+
+U8 *StrNew(U8 *buf, CTask *mem_task=NULL)
+{//Accepts a $LK,"CTask",A="MN:CTask"$ or $LK,"CHeapCtrl",A="MN:CHeapCtrl"$.  NULL allocs off current task's heap.
+	U8 *res;
+	I64 size;
+
+	if (buf)
+	{
+		size = StrLen(buf) + 1;
+		res  = MAlloc(size, mem_task);
+		MemCopy(res, buf, size);
+	}
+	else
+	{
+		res  = MAlloc(1, mem_task);
+		*res = 0;
+	}
+	return res;
+}
+
+U8 *SysStrNew(U8 *buf)
+{//Alloc copy of string in System task's heap.
+	return StrNew(buf, sys_task);
+}
+
+U0 FreeAll(...)
+{// Free all pointers passed
+	U64 cur_arg = 0;
+
+	while (argc--)
+		Free(argv[cur_arg++]);
+}

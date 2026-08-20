@@ -1,0 +1,67 @@
+//AArch64 kernel. Sources carrying hand-written x86 are replaced by
+//A64 counterparts whose exports trap; see utils/arm64host/stubmap.txt.
+//Compile this by calling $LK,"BootHDIns",A="MN:BootHDIns"$().
+//Don't do it directly.  See $LK,"Comp(\"/Kernel/Kernel\")",A="FF:::/System/Boot/BootHDIns.ZC,Comp(\"/Kernel/Kernel\""$.
+
+#exe {
+	Cd(__DIR__);;
+	Option(OPTf_WARN_PAREN,		ON);
+	Option(OPTf_WARN_DUP_TYPES, ON);
+	#include "KConfigA64"
+	CKConfig *kernel_config;
+	kernel_config = KConfigNew;
+};
+
+#include "KernelA.HH"
+#include "KStart16A64"
+#include "KStart32A64"
+#include "KStart64A64"
+#include "KMathAA64"
+#include "KUtilsA64"
+#exe {Option(OPTf_KEEP_PRIVATE,			ON);};
+#include "/Compiler/CompilerA.HH"
+#exe {Option(OPTf_EXTERNS_TO_IMPORTS,	ON);};
+#include "/Compiler/CompilerB.HH"
+#exe {Option(OPTf_EXTERNS_TO_IMPORTS,	OFF);};
+#exe {Option(OPTf_KEEP_PRIVATE,			OFF);};
+#include "KernelB.HH"
+#include "KExterns"
+#include "StrAA64"
+#include "KGlobals"
+#include "KMathB"
+#include "SchedA64"
+#include "Memory/MakeMemoryA64"
+#include "FontStd"
+#include "FontAux"
+#include "FontStd16"
+#include "Font"
+#include "StrB"
+#include "KHashAA64"
+#include "KInterruptsA64"
+#include "KDataTypes"
+#include "KHashB"
+#include "KLoad"
+#include "KDate"
+#include "StrPrint"
+#include "StrScan"
+#include "KDefine"
+#include "Display"
+#include "KMisc"
+#include "KDebug"
+#include "KeyDev"
+#include "KExceptA64"
+#include "SerialDev/MakeSerialDevA64"
+#include "QuickSort"
+#include "KTaskA64"
+#include "Job"
+#include "PCIBIOSA64"
+#include "PCI"
+#include "MultiProcA64"
+#include "EdLite"
+#include "BlkDev/MakeBlkDev"
+#include "Usb/MakeKUsb"
+#include "FunSeg"
+#include "SMBIOS"
+#include "KMain"
+
+#exe {KConfigDel(kernel_config);};

@@ -1,0 +1,182 @@
+//AArch64 stub. The x86 in PCIBIOS.ZC has no counterpart yet; each
+//export traps with its own immediate so a reached routine is named.
+asm {
+SYS_PCIBIOS_SERVICE_DIR::
+				BRK			0xA0BB
+SYS_PCI_SERVICES::
+				BRK			0xA0BC
+SYS_FIND_PCIBIOS_SERVICE_DIR::
+				BRK			0xA0BD
+SYS_FIND_PCI_SERVICES::
+				BRK			0xA0BE
+SYS_PCIBIOS_SERVICE_CALL::
+				BRK			0xA0BF
+C32_EAX::
+				BRK			0xA0C0
+C32_EBX::
+				BRK			0xA0C1
+C32_ECX::
+				BRK			0xA0C2
+C32_EDX::
+				BRK			0xA0C3
+C32_ESI::
+				BRK			0xA0C4
+C32_EDI::
+				BRK			0xA0C5
+C32_EFLAGS::
+				BRK			0xA0C6
+C32_RSP::
+				BRK			0xA0C7
+_FAR_CALL32::
+				BRK			0xA0C8
+C32_ADD::
+				BRK			0xA0C9
+}
+
+_extern C32_EAX		U32 c32_eax;
+_extern C32_EBX		U32 c32_ebx;
+_extern C32_ECX		U32 c32_ecx;
+_extern C32_EDX		U32 c32_edx;
+_extern C32_ESI		U32 c32_esi;
+_extern C32_EDI		U32 c32_edi;
+_extern C32_EFLAGS	U32 c32_eflags;
+
+_extern SYS_PCI_SERVICES U32 sys_pci_services;
+
+_extern _FAR_CALL32 Bool FarCall32(U0 (*fp_addr)());//Not reentrant.For PCIBIOS.
+
+U8 PCIBIOSReadU8(I64 bus, I64 dev, I64 fun, I64 rg)
+{//Read U8 in PCI configspace at bus, dev, fun, reg.
+	I64 res;
+
+	PUSHFD
+	CLI
+	while (LBts(&sys_semas[SEMA_FAR_CALL32], 0))
+		Yield;
+	c32_eax = 0xB108;
+	c32_ebx = bus << 8 + dev << 3 + fun;
+	c32_edi = rg;
+	if (FarCall32(sys_pci_services))
+		res = c32_ecx.u8[0];
+	else
+		res = 0xFF;
+	LBtr(&sys_semas[SEMA_FAR_CALL32], 0);
+	POPFD
+
+	return res;
+}
+
+U16 PCIBIOSReadU16(I64 bus, I64 dev, I64 fun, I64 rg)
+{//Read U16 in PCI configspace at bus, dev, fun, reg.
+	I64 res;
+
+	PUSHFD
+	CLI
+	while (LBts(&sys_semas[SEMA_FAR_CALL32], 0))
+		Yield;
+	c32_eax = 0xB109;
+	c32_ebx = bus << 8 + dev << 3 + fun;
+	c32_edi = rg;
+	if (FarCall32(sys_pci_services))
+		res = c32_ecx.u16[0];
+	else
+		res = 0xFFFF;
+	LBtr(&sys_semas[SEMA_FAR_CALL32], 0);
+	POPFD
+
+	return res;
+}
+
+U32 PCIBIOSReadU32(I64 bus, I64 dev, I64 fun, I64 rg)
+{//Read U32 in PCI configspace at bus, dev, fun, reg.
+	I64 res;
+
+	PUSHFD
+	CLI
+	while (LBts(&sys_semas[SEMA_FAR_CALL32], 0))
+		Yield;
+	c32_eax = 0xB10A;
+	c32_ebx = bus << 8 + dev << 3 + fun;
+	c32_edi = rg;
+	if (FarCall32(sys_pci_services))
+		res = c32_ecx;
+	else
+		res = 0xFFFFFFFF;
+	LBtr(&sys_semas[SEMA_FAR_CALL32], 0);
+	POPFD
+
+	return res;
+}
+
+U0 PCIBIOSWriteU8(I64 bus, I64 dev, I64 fun, I64 rg, I64 val)
+{//Write U8 in PCI configspace at bus, dev, fun, reg.
+	PUSHFD
+	CLI
+	while (LBts(&sys_semas[SEMA_FAR_CALL32], 0))
+		Yield;
+	c32_eax = 0xB10B;
+	c32_ebx = bus << 8 + dev << 3 + fun;
+	c32_edi = rg;
+	c32_ecx = val;
+	FarCall32(sys_pci_services);
+	LBtr(&sys_semas[SEMA_FAR_CALL32], 0);
+	POPFD
+}
+
+U0 PCIBIOSWriteU16(I64 bus, I64 dev, I64 fun, I64 rg, I64 val)
+{//Write U16 in PCI configspace at bus, dev, fun, reg.
+	PUSHFD
+	CLI
+	while (LBts(&sys_semas[SEMA_FAR_CALL32], 0))
+		Yield;
+	c32_eax = 0xB10C;
+	c32_ebx = bus << 8 + dev << 3 + fun;
+	c32_edi = rg;
+	c32_ecx = val;
+	FarCall32(sys_pci_services);
+	LBtr(&sys_semas[SEMA_FAR_CALL32], 0);
+	POPFD
+}
+
+U0 PCIBIOSWriteU32(I64 bus, I64 dev, I64 fun, I64 rg, I64 val)
+{//Write U32 in PCI configspace at bus, dev, fun, reg.
+	PUSHFD
+	CLI
+	while (LBts(&sys_semas[SEMA_FAR_CALL32], 0))
+		Yield;
+	c32_eax = 0xB10D;
+	c32_ebx = bus << 8 + dev << 3 + fun;
+	c32_edi = rg;
+	c32_ecx = val;
+	FarCall32(sys_pci_services);
+	LBtr(&sys_semas[SEMA_FAR_CALL32], 0);
+	POPFD
+}
+
+I64 PCIBIOSClassFind(I64 class_code, I64 n)
+{/*Find bus, dev, fun of Nth class_code dev.
+
+class_code is low three bytes
+n is index starting at zero
+Return: -1 not found
+else bus, dev, fun.
+*/
+	I64 res;
+
+	PUSHFD
+	CLI
+	while (LBts(&sys_semas[SEMA_FAR_CALL32], 0))
+		Yield;
+	c32_eax = 0xB103;
+	c32_esi = n;
+	c32_ecx = class_code;
+	if (FarCall32(sys_pci_services) && !c32_eax.u8[1])
+		res = c32_ebx.u8[1] << 16 + (c32_ebx & 0xF8) << 5 + c32_ebx & 7;
+	else
+		res = -1;
+	LBtr(&sys_semas[SEMA_FAR_CALL32], 0);
+	POPFD
+
+	return res;
+}
+

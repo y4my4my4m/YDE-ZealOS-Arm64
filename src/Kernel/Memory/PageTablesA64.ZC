@@ -1,0 +1,50 @@
+//AArch64 stub. The x86 in Memory/PageTables.ZC has no counterpart yet; each
+//export traps with its own immediate so a reached routine is named.
+asm {
+SYS_INIT_PAGE_TABLES::
+				BRK			0xA0B7
+SYS_INIT_16MEG_SYS_CODE_BP::
+				BRK			0xA0B8
+}
+
+I64 *MemPageTable(U8 *a)
+{//Point to page table entry for address.
+	if (Bt(&mem_page_size, 30))
+		return *MEM_PML3(U64 *) + a >> 30 * 8;
+	else
+		return *MEM_PML2(U64 *) + a >> 21 * 8;
+}
+
+#define MSR_IA32_PAT	0x277
+
+U0 PATInit()
+{//PA4 = write-combining; PA0-PA3 keep their reset types.
+//IA32_PAT is per-logical-processor, so this runs from $LK,"MPAPICInit",A="MN:MPAPICInit"$ on each core.
+	I64 pat = MSRRead(MSR_IA32_PAT);
+
+	pat = (pat & ~(0xFF << 32)) | (0x01 << 32);
+	MSRWrite(MSR_IA32_PAT, pat);
+}
+
+U0 MemWriteCombineSet(U8 *base, I64 size)
+{//Retype [base, base+size) as write-combining by selecting PA4.
+//PAT index is PAT<<2 | PCD<<1 | PWT. Bit 12 is PAT on a 2MiB or 1GiB entry,
+//bit 7 on a 4KiB one; the identity map uses large pages only.
+//MTRRs stay at firmware defaults; effective type is the more restrictive of
+//MTRR and PAT except WC, which PAT wins.
+	U8	*a;
+	U8	*end = base + size;
+	I64	*pte;
+
+	a = base(I64) & ~(mem_page_size - 1);
+	while (a < end)
+	{
+		pte = MemPageTable(a);
+		if (pte && (*pte & 0x80))
+		{
+			*pte = (*pte & ~0x18) | 0x1000;
+			InvalidatePage(a);
+		}
+		a += mem_page_size;
+	}
+}

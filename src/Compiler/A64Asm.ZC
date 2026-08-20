@@ -88,6 +88,20 @@ Bool A64ArgStart(CCompCtrl *cc)
 	return TRUE;
 }
 
+Bool A64FormsWantArgs(CA64HashOpcode *tmpo)
+{//TRUE if any form of this mnemonic takes an operand.
+//
+//A64ArgStart cannot decide this alone: a ZealC keyword lexes as TK_IDENT with a
+//HTT_KEYWORD entry, so the statement after a zero-operand mnemonic reads as the
+//start of an operand.
+	I64 i;
+
+	for (i = 0; i < tmpo->form_count; i++)
+		if (a64_form_table[tmpo->form_idx + i].argc)
+			return TRUE;
+	return FALSE;
+}
+
 U0 ParseA64Mem(CCompCtrl *cc, CA64Arg *arg)
 {//[Xn] [Xn,imm] [Xn,imm]! [Xn],imm [Xn,Xm] [Xn,Xm,LSL s] [Xn,Wm,UXTW s]
 	CA64HashReg *tmpr;
@@ -702,6 +716,8 @@ Bool ParseA64Inst(CCompCtrl *cc, CA64HashOpcode *tmpo, CA64Arg *args, I64 argcou
 						ins.reloc_num->global_asm_undef_hash,
 						cc->lex_include_stack->line_num, FALSE);
 				AOTStoreCodeU32(cc, word);
+				if (f->flags & A64F_SECOND)
+					AOTStoreCodeU32(cc, f->pad);
 				return TRUE;
 			}
 		}
@@ -743,7 +759,7 @@ U0 ParseA64Blk(CCompCtrl *cc, I64 comp_flags)
 		{
 			Lex(cc); //skip opcode
 			argcount = 0;
-			if (A64ArgStart(cc))
+			if (A64FormsWantArgs(tmpo) && A64ArgStart(cc))
 			{
 				ParseA64Arg(cc, &args[0]);
 				argcount = 1;

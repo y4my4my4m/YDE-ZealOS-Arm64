@@ -144,6 +144,7 @@
 //Form flags
 #define A64F_NONE		0x0000
 #define A64F_INV_COND	0x0001	//CSET/CSETM encode the inverse condition
+#define A64F_SECOND 	0x0002	//also emit pad, as a second word after base
 
 #define A64_NOREG		(-1)
 
@@ -232,7 +233,7 @@ CA64Field a64_field_table[A64V_NUM] = {
 	{22,  1},	//A64V_SH12
 };
 
-#define A64_FORMS_NUM	295
+#define A64_FORMS_NUM	302
 
 CA64Form a64_form_table[A64_FORMS_NUM] = {
 //	 mnemonic	base		flags			size argc arg1		arg2		arg3		arg4	 pad
@@ -504,6 +505,21 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{"SEV", 	0xD503209F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 	{"ISB", 	0xD5033FDF, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 	{"ERET",	0xD69F03E0, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+
+//x86 mnemonics ZealC accepts as bare statements outside any asm block: 500 of
+//them across 48 kernel and system sources. Aliasing them here assembles those
+//sources for A64 unchanged.
+//
+//PUSHFD/POPFD carry the interrupt state across a critical section, which on
+//AArch64 is DAIF. x14 is outside A64Reg's image, so no allocated value is
+//clobbered, and the 16-byte push keeps SP aligned for SCTLR_EL1.SA.
+	{"CLI",		0xD50342DF, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+	{"STI",		0xD50342FF, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+	{"PAUSE",	0xD503203F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+	{"HLT",		0xD503207F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+	{"IRET",	0xD69F03E0, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+	{"PUSHFD",	0xD53B422E, A64F_SECOND,	0,	0, 0,			0,			0,			0,			0xF81F0FEE},
+	{"POPFD",	0xF84107EE, A64F_SECOND,	0,	0, 0,			0,			0,			0,			0xD51B422E},
 	{"DMB", 	0xD50330BF, A64F_NONE,		0,	1, A64T_IMM4,	0,			0,			0,			0},
 	{"DSB", 	0xD503309F, A64F_NONE,		0,	1, A64T_IMM4,	0,			0,			0,			0},
 	{"DAIFSET",	0xD50340DF, A64F_NONE,		0,	1, A64T_IMM4,	0,			0,			0,			0},

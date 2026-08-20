@@ -38,17 +38,21 @@ projects = os.environ['PROJECTS'].split()
 body = 'FileWrite("/Tmp/SVMARK", "start", 5);\n'
 for i, pr in enumerate(projects):
     body += (
+        'FileWrite("/Tmp/M1", "1", 1);\n'
         '{\n'
         '\tCDoc *_ed%02d = DocNew("/Tmp/ERR%02d.DD");\n'
         '\tCDoc *_op%02d = Fs->put_doc;\n'
         '\tI64 _rc%02d = -1;\n'
         '\tU8 *_s%02d;\n'
+        '\tFileWrite("/Tmp/M2", "2", 1);\n'
         '\tFs->put_doc = _ed%02d;\n'
         '\ttry\n\t{\n'
         '\t\t_rc%02d = Comp("%s", , "/Tmp/SV%02d.ZXE", , TARGET_A64);\n'
         '\t}\n\tcatch\n\t{\n\t\tPutExcept(OFF);\n\t}\n'
         '\tFs->put_doc = _op%02d;\n'
+        '\tFileWrite("/Tmp/M3", "3", 1);\n'
         '\tDocWrite(_ed%02d);\n'
+        '\tFileWrite("/Tmp/M4", "4", 1);\n'
         '\t_s%02d = MStrPrint("errs=%%d", _rc%02d);\n'
         '\tFileWrite("/Tmp/RC%02d", _s%02d, StrLen(_s%02d));\n'
         '\tFree(_s%02d);\n'
@@ -71,7 +75,7 @@ IMG="$WORK/ZealOS.raw@@$((OFF*512))"
 mkdir -p "$WORK/zxe"
 mcopy -i "$IMG" "::/Tmp/SV*.ZXE" "$WORK/zxe/" 2>/dev/null
 echo "== per-project result =="
-for m in SVMARK RC00 RC01 RC02; do
+for m in SVMARK M1 M2 M3 M4 RC00 RC01 RC02; do
   mcopy -i "$IMG" "::/Tmp/$m" "$WORK/$m" 2>/dev/null && echo "  $m: $(cat "$WORK/$m")"
 done
 for e in ERR00.DD ERR01.DD; do

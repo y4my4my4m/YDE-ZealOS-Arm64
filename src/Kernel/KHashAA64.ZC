@@ -1,0 +1,44 @@
+//AArch64 stub. The x86 in KHashA.ZC has no counterpart yet; each
+//export traps with its own immediate so a reached routine is named.
+asm {
+SYS_HASH_STR::
+				BRK			0xA004
+SYS_HASH_SINGLE_TABLE_FIND1::
+				BRK			0xA005
+SYS_HASH_SINGLE_TABLE_FIND::
+				BRK			0xA006
+SYS_HASH_FIND1::
+				BRK			0xA007
+SYS_HASH_FIND::
+				BRK			0xA008
+SYS_HASH_BUCKET_FIND::
+				BRK			0xA009
+_HASH_STR::
+				BRK			0xA00A
+_HASH_FIND::
+				BRK			0xA00B
+_HASH_SINGLE_TABLE_FIND::
+				BRK			0xA00C
+_HASH_BUCKET_FIND::
+				BRK			0xA00D
+_HASH_ADD::
+				BRK			0xA00E
+_HASH_ADD_AFTER::
+				BRK			0xA00F
+_HASH_REM_DEL::
+				BRK			0xA010
+}
+
+// Hash a string.
+_extern _HASH_STR				I64		HashStr(U8 *st);
+// Find string in hash table.
+_extern _HASH_FIND				CHash  *HashFind(U8 *needle_str, CHashTable *haystack_table, I64 mask, I64 instance=1);
+// Find string in single hash table.
+_extern _HASH_SINGLE_TABLE_FIND	CHash  *HashSingleTableFind(U8 *needle_str, CHashTable *haystack_table,
+															I64 mask, I64 instance=1);
+// Find hash bucket.
+_extern _HASH_BUCKET_FIND		CHash **HashBucketFind(U8 *needle_str, CHashTable *haystack_table);
+// Add entry to hash table.
+_extern _HASH_ADD				U0		HashAdd(CHash *tmph, CHashTable *table);
+// Remove hash entry and del. Instance must match.
+_extern _HASH_REM_DEL			Bool	HashRemDel(CHash *tmph, CHashTable *table, I64 instance=1);
