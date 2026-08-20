@@ -1,16 +1,16 @@
-//AArch64 stub. The x86 in Memory/MAllocFree.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
+//AArch64 stub. The x86 in Memory/MAllocFree.ZC has no counterpart yet;
+//each export traps with its own immediate.
 asm {
 _MALLOC::
-				BRK			0xA0B2
+				BRK			0xA0DD
 _FREE::
-				BRK			0xA0B3
+				BRK			0xA0DE
 _MSIZE::
-				BRK			0xA0B4
+				BRK			0xA0DF
 _MSIZE2::
-				BRK			0xA0B5
+				BRK			0xA0E0
 _MHEAP_CTRL::
-				BRK			0xA0B6
+				BRK			0xA0E1
 }
 
 _extern _FREE		U0			 Free(U8 *addr); //Free $LK,"MAlloc",A="MN:MAlloc"$()ed memory chunk.

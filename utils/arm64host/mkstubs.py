@@ -20,6 +20,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '../..'))
 KERNEL = os.path.join(ROOT, 'src/Kernel')
 
+# x86 mnemonics that take operands. The zero-operand ones (CLI, STI, PAUSE, HLT,
+# IRET, PUSHFD, POPFD) are aliased in a64_form_table and must not match here.
+X86_STMT = (r'(MOV|LEA|PUSH|POP|CALL|JMP|ADD|SUB|XOR|AND|OR|CMP|TEST|SHL|SHR|'
+            r'INC|DEC|MUL|DIV|IMUL|IDIV|NOT|NEG|MOVZX|MOVSX|XCHG|OUT|IN|INT|'
+            r'RET1|LGDT|LIDT|LTR|LLDT|SGDT|SIDT|WRMSR|RDMSR|LODSB|STOSB|'
+            r'REP_MOVSB|INVLPG)')
+
 
 def strip_noncode(s):
     """Blank comments and string bodies, keeping newlines so lines still align.
@@ -83,17 +90,21 @@ def asm_blocks(text):
 
 
 def main():
-    files = sorted(
-        os.path.join(dp, f)
-        for dp, _, fs in os.walk(KERNEL) for f in fs
-        if f.endswith('.ZC') and re.search(r'\basm\s*\{', open(os.path.join(dp, f), encoding='latin1').read())
-    )
+    # a file qualifies on an asm block OR a bare x86 statement; KDebug.ZC has
+    # only the latter
+    files = []
+    for dp, _, fs in sorted(os.walk(KERNEL)):
+        for f in sorted(fs):
+            if not f.endswith('.ZC') or f.endswith('A64.ZC'):
+                continue
+            t = open(os.path.join(dp, f), encoding='latin1').read()
+            if re.search(r'\basm\s*\{', t) or re.search(
+                    r'^[ \t]*' + X86_STMT + r'[ \t]+\S', t, re.M):
+                files.append(os.path.join(dp, f))
     idx, mapping, made = 0, [], []
     for path in files:
         text = open(path, encoding='latin1').read()
         blocks = asm_blocks(text)
-        if not blocks:
-            continue                       # inline-only, handled by hand
         lines = text.split('\n')
         rel = os.path.relpath(path, KERNEL)
         out, prev = [], 0
@@ -110,20 +121,50 @@ def main():
                                      src, re.M):
                     if m.group(1) not in labels:
                         labels.append(m.group(1))
-            out.append('//AArch64 stub. The x86 in %s has no counterpart yet; each' % rel)
-            out.append('//export traps with its own immediate so a reached routine is named.')
-            out.append('asm {')
-            for lab in labels:
+            pad = re.match(r'^[ \t]*', lines[a]).group(0)
+            if not labels:
+                # An inline block inside a function exports nothing; it still has
+                # to go, and the statement position has to keep its indentation.
                 idx += 1
-                out.append('%s::' % lab)
-                out.append('\t\t\t\tBRK\t\t\t0x%04X' % (0xA000 + idx))
-                mapping.append('%04X %s %s' % (0xA000 + idx, rel, lab))
-            out.append('}')
+                mapping.append('%04X %s inline@%d' % (0xA000 + idx, rel, a + 1))
+                out.append('%s//AArch64 stub for the x86 block at %s:%d.' % (pad, rel, a + 1))
+                out.append('%sasm { BRK 0x%04X }' % (pad, 0xA000 + idx))
+            else:
+                out.append('%s//AArch64 stub. The x86 in %s has no counterpart yet;' % (pad, rel))
+                out.append('%s//each export traps with its own immediate.' % pad)
+                out.append('%sasm {' % pad)
+                for lab in labels:
+                    idx += 1
+                    out.append('%s::' % lab)
+                    out.append('\t\t\t\tBRK\t\t\t0x%04X' % (0xA000 + idx))
+                    mapping.append('%04X %s %s' % (0xA000 + idx, rel, lab))
+                out.append('%s}' % pad)
             prev = b
         out.extend(lines[prev:])
+
+        # Bare x86 statements outside any asm block. ZealC accepts a mnemonic as
+        # a statement, so these are not caught by the block pass. The
+        # zero-operand ones are aliased in a64_form_table; the rest carry x86
+        # registers and addressing and have no alias, so they trap.
+        for k, l in enumerate(out):
+            if re.match(r'^[ \t]*' + X86_STMT + r'[ \t]+\S', l):
+                idx += 1
+                pad = re.match(r'^[ \t]*', l).group(0)
+                # BRK is not in the global x86 hash, so ZealC will not take it
+                # as a bare statement; it needs an explicit asm block. The
+                # original is quoted with its own trailing comment removed, so a
+                # brace in that comment cannot end the block.
+                was = re.sub(r'//.*', '', l).strip()
+                mapping.append('%04X %s bare:%s' % (0xA000 + idx, rel, was[:40]))
+                out[k] = '%sasm { BRK 0x%04X }\t//was: %s' % (pad, 0xA000 + idx, was)
+
         dst = path[:-3] + 'A64.ZC'
         open(dst, 'w', encoding='latin1').write('\n'.join(out))
-        made.append((rel, len(blocks), sum(1 for m in mapping if m.split()[1] == rel)))
+        n = sum(1 for m in mapping if m.split()[1] == rel)
+        if not n:
+            os.remove(dst)                 # nothing actually replaced
+            continue
+        made.append((rel, len(blocks), n))
 
     open(os.path.join(HERE, 'stubmap.txt'), 'w').write('\n'.join(mapping) + '\n')
     for rel, nb, ne in made:

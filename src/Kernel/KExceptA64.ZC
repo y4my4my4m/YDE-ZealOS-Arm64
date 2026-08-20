@@ -1,12 +1,12 @@
-//AArch64 stub. The x86 in KExcept.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
+//AArch64 stub. The x86 in KExcept.ZC has no counterpart yet;
+//each export traps with its own immediate.
 asm {
 _TEST_EXCEPT::
-				BRK			0xA001
-_TAKE_EXCEPT::
 				BRK			0xA002
-_SAVE_EXCEPT_REGS::
+_TAKE_EXCEPT::
 				BRK			0xA003
+_SAVE_EXCEPT_REGS::
+				BRK			0xA004
 }
 
 _extern _TEST_EXCEPT		U0 TestExcept();

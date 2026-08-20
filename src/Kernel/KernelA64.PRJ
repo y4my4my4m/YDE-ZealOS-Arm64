@@ -47,7 +47,7 @@
 #include "KDefine"
 #include "Display"
 #include "KMisc"
-#include "KDebug"
+#include "KDebugA64"
 #include "KeyDev"
 #include "KExceptA64"
 #include "SerialDev/MakeSerialDevA64"

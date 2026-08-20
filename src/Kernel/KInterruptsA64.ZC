@@ -1,16 +1,16 @@
-//AArch64 stub. The x86 in KInterrupts.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
+//AArch64 stub. The x86 in KInterrupts.ZC has no counterpart yet;
+//each export traps with its own immediate.
 asm {
 INT_MP_CRASH_ADDR::
-				BRK			0xA011
-INT_WAKE::
 				BRK			0xA012
-IRQ_TIMER::
+INT_WAKE::
 				BRK			0xA013
-INT_FAULT::
+IRQ_TIMER::
 				BRK			0xA014
-INT_FAULT_ERR_CODE_BITMAP::
+INT_FAULT::
 				BRK			0xA015
+INT_FAULT_ERR_CODE_BITMAP::
+				BRK			0xA016
 }
 
 U8 *IntEntryGet(I64 irq)
@@ -178,7 +178,7 @@ interrupt U0 IntDivZero()
 		mp_count = 1;
 		debug.mp_crash->cpu_num = Gs->num;
 		debug.mp_crash->task = Fs;
-		MOV RAX, U64 8[RBP] //Get RIP off of stack.
+		asm { BRK 0xA017 }	//was: MOV RAX, U64 8[RBP]
 		debug.mp_crash->rip = RAXGet;
 		debug.mp_crash->message = "Div Zero";
 		debug.mp_crash->message_num = 0;
@@ -219,7 +219,7 @@ U0 IntInit1()
 	tmp_ptr.limit = 256 * sizeof(CIDTEntry) - 1;
 	tmp_ptr.base = dev.idt;
 	RAXSet(&tmp_ptr);
-	LIDT U64 [RAX]
+	asm { BRK 0xA018 }	//was: LIDT U64 [RAX]
 }
 
 U0 IntInit2()

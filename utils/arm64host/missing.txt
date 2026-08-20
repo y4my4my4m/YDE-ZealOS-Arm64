@@ -1,55 +1,272 @@
-modules 1, instructions 108284, traps 446
+modules 1, instructions 103556, traps 1199
 
 unlowered opcodes, by frequency:
-       50   83 IC_SWITCH
-       39   22 IC_MOV_FS
-       24   14 IC_ADDR_IMPORT
-       23   82 IC_SUB_CALL
-       18   84 IC_NOBOUND_SWITCH
-       16  132 IC_STRLEN
-       15   68 IC_ASSIGN              [bad-result-mode]
-       13  129 IC_QUEUE_INSERT
-       11   21 IC_FS
-        9  131 IC_QUEUE_REMOVE
-        6  128 IC_QUEUE_INIT
-        1    0 IC_END
-        1   49 IC_DIV
-        1   50 IC_MOD
+      161   21 IC_FS
+      152   97 IC_ASM
+      102   22 IC_MOV_FS
+       66  132 IC_STRLEN
+       36  105 IC_OUT_U8
+       32   83 IC_SWITCH
+       23   49 IC_DIV
+       22  131 IC_QUEUE_REMOVE
+       20  129 IC_QUEUE_INSERT
+       19  128 IC_QUEUE_INIT
+       18   68 IC_ASSIGN              [bad-result-mode]
+       18  102 IC_IN_U8
+       16  110 IC_RFLAGS_SET
+       15  112 IC_RAX_SET
+       14   24 IC_MOV_GS
+        9  108 IC_RFLAGS_GET
+        6   23 IC_GS
+        4  140 IC_BR_GREATER_EQU
+        4  113 IC_RBP_GET
+        3  139 IC_BR_LESS
+        3  130 IC_QUEUE_INSERT_REV
+        3  107 IC_OUT_U32
+        2  142 IC_BR_LESS_EQU
+        2  141 IC_BR_GREATER
+        2   84 IC_NOBOUND_SWITCH
+        2  115 IC_RSP_GET
+        2   52 IC_OR                  [bad-result-mode]
+        2   36 IC_DEREF               [bad-result-mode]
+        1  111 IC_RAX_GET
+        1  114 IC_RBP_SET
+        1  152 IC_BR_MM_NOT_ZERO
+        1  180 IC_SQRT
+        1  117 IC_RIP
+        1  104 IC_IN_U32
+        1  151 IC_BR_MM_ZERO
+        1   45 IC_SHL_CONST           [bad-result-mode]
 
 unhandled operand modes:
-       67  0x9060
-       21  0xF005
-        5  0xB005
-        5  0xB00A
-        5  0xB00F
-        5  0xB014
-        5  0xB019
-        5  0xB01E
-        5  0xB023
-        5  0xB028
-        5  0xB02D
-        5  0xB032
-        5  0xB037
-        5  0xB03C
-        5  0xB041
-        5  0xB046
-        5  0xB04B
-        5  0xB050
-        5  0xB055
-        5  0xB05A
-        5  0xB05F
-        5  0xB064
-        5  0xB069
-        5  0x804F
-        4  0xB06E
-        4  0xF00A
-        4  0x8050
-        2  0xB073
-        2  0xB078
-        2  0x8049
-        1  0xB07D
-        1  0xB082
-        1  0xB100
+      152  0x9060
+       23  0xF005
+       15  0xF00A
+       15  0xF009
+        5  0xE7E7
+        1  0xA03D
+        1  0xA03E
+        1  0xA03F
+        1  0xA040
+        1  0xA041
+        1  0xA042
+        1  0xA043
+        1  0xA044
+        1  0xA045
+        1  0xA046
+        1  0xA047
+        1  0xA048
+        1  0xA049
+        1  0xA04A
+        1  0xA04B
+        1  0xA04C
+        1  0xA04D
+        1  0xA04E
+        1  0xA04F
+        1  0xA050
+        1  0xA051
+        1  0xA052
+        1  0xA053
+        1  0xA054
+        1  0xA055
+        1  0xA056
+        1  0xA057
+        1  0xA058
+        1  0xA059
+        1  0xA05A
+        1  0xA05B
+        1  0xA05C
+        1  0xA05D
+        1  0xA05E
+        1  0xA05F
+        1  0xA060
+        1  0xA061
+        1  0xA062
+        1  0xA063
+        1  0xA064
+        1  0xA065
+        1  0xA066
+        1  0xA067
+        1  0xA068
+        1  0xA069
+        1  0xA06A
+        1  0xA06B
+        1  0xA06C
+        1  0xA06D
+        1  0xA06E
+        1  0xA06F
+        1  0xA070
+        1  0xA071
+        1  0xA072
+        1  0xA073
+        1  0xA074
+        1  0xA075
+        1  0xA076
+        1  0xA077
+        1  0xA078
+        1  0xA079
+        1  0xA07A
+        1  0xA07B
+        1  0xA07C
+        1  0xA07D
+        1  0xA07E
+        1  0xA07F
+        1  0xA080
+        1  0xA081
+        1  0xA082
+        1  0xA083
+        1  0xA084
+        1  0xA085
+        1  0xA086
+        1  0xA087
+        1  0xA088
+        1  0xA089
+        1  0xA08A
+        1  0xA08B
+        1  0xA08C
+        1  0xA019
+        1  0xA01A
+        1  0xA01B
+        1  0xA01C
+        1  0xA01D
+        1  0xA01E
+        1  0xA01F
+        1  0xA020
+        1  0xA021
+        1  0xA022
+        1  0xA023
+        1  0xA024
+        1  0xA025
+        1  0xA026
+        1  0xA027
+        1  0xA028
+        1  0xA029
+        1  0xA02A
+        1  0xA02B
+        1  0xA02C
+        1  0xA02D
+        1  0xA02E
+        1  0xA02F
+        1  0xA030
+        1  0xA031
+        1  0xA032
+        1  0xA033
+        1  0xA034
+        1  0xA035
+        1  0xA036
+        1  0xA037
+        1  0xA038
+        1  0xA039
+        1  0xA03A
+        1  0xA03B
+        1  0xA03C
+        1  0xA08F
+        1  0xA090
+        1  0xA091
+        1  0xA092
+        1  0xA093
+        1  0xA094
+        1  0xA095
+        1  0xA096
+        1  0xA097
+        1  0xA098
+        1  0xA099
+        1  0xA09A
+        1  0xA09B
+        1  0xA09C
+        1  0xA09D
+        1  0xA09E
+        1  0xA09F
+        1  0xA0A0
+        1  0xA0A1
+        1  0xA0A2
+        1  0xA0A3
+        1  0xA0A4
+        1  0xA0A5
+        1  0xA0A6
+        1  0xA0A7
+        1  0xA0A8
+        1  0xA0A9
+        1  0xA0AA
+        1  0xA0AB
+        1  0xA0AC
+        1  0xA0AD
+        1  0xA0AE
+        1  0xA0AF
+        1  0xA0B0
+        1  0xA0B1
+        1  0xA0B2
+        1  0xA0B3
+        1  0xA0B4
+        1  0xA0B5
+        1  0xA0B6
+        1  0xA0CF
+        1  0xA0D0
+        1  0xA0D1
+        1  0xA0D2
+        1  0xA0D3
+        1  0xA0D4
+        1  0xA0D5
+        1  0xA0D6
+        1  0xA0D7
+        1  0xA0D8
+        1  0xA0D9
+        1  0xA0DA
+        1  0xA0DB
+        1  0xA0DC
+        1  0xA0CA
+        1  0xA0CB
+        1  0xA0CC
+        1  0xA0CD
+        1  0xA0CE
+        1  0xA0E2
+        1  0xA0E3
+        1  0xA0DD
+        1  0xA0DE
+        1  0xA0DF
+        1  0xA0E0
+        1  0xA0E1
+        1  0xA005
+        1  0xA006
+        1  0xA007
+        1  0xA008
+        1  0xA009
+        1  0xA00A
+        1  0xA00B
+        1  0xA00C
+        1  0xA00D
+        1  0xA00E
+        1  0xA00F
+        1  0xA010
+        1  0xA011
+        1  0xA012
+        1  0xA013
+        1  0xA014
+        1  0xA015
+        1  0xA016
+        1  0xA002
+        1  0xA003
+        1  0xA004
+        1  0xA0E4
+        1  0xA0E5
+        1  0xA0E6
+        1  0xA0BB
+        1  0xA0BC
+        1  0xA0BD
+        1  0xA0BE
+        1  0xA0BF
+        1  0xA0C0
+        1  0xA0C1
+        1  0xA0C2
+        1  0xA0C3
+        1  0xA0C4
+        1  0xA0C5
+        1  0xA0C6
+        1  0xA0C7
+        1  0xA0C8
+        1  0xA0C9
+        1  0xA0B7
+        1  0xA0B8
 
 worst modules:
-      446  SV00.ZXE
+     1199  SV00.ZXE

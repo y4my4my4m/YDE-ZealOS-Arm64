@@ -1,10 +1,10 @@
-//AArch64 stub. The x86 in KStart64.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
+//AArch64 stub. The x86 in KStart64.ZC has no counterpart yet;
+//each export traps with its own immediate.
 asm {
 SYS_ENTER_LONG_MODE::
-				BRK			0xA087
+				BRK			0xA08A
 SYS_RAM_REBOOT::
-				BRK			0xA088
+				BRK			0xA08B
 SYS_RAM_REBOOT_END::
-				BRK			0xA089
+				BRK			0xA08C
 }

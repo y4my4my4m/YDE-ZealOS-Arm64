@@ -1,10 +1,10 @@
-//AArch64 stub. The x86 in Memory/PageTables.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
+//AArch64 stub. The x86 in Memory/PageTables.ZC has no counterpart yet;
+//each export traps with its own immediate.
 asm {
 SYS_INIT_PAGE_TABLES::
-				BRK			0xA0B7
+				BRK			0xA0E2
 SYS_INIT_16MEG_SYS_CODE_BP::
-				BRK			0xA0B8
+				BRK			0xA0E3
 }
 
 I64 *MemPageTable(U8 *a)

@@ -135,10 +135,8 @@ argpop I64 CallStackGrow(I64 stack_size_threshold, I64 stack_size, /*argpop*/I64
 	if (UnusedStack >= stack_size_threshold)
 	{
 
-//AArch64 stub. The x86 in KTask.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
-asm {
-}
+		//AArch64 stub for the x86 block at KTask.ZC:138.
+		asm { BRK 0xA08D }
 
 	}
 	else
@@ -152,10 +150,8 @@ asm {
 			*--rsp2 = *--rsp;
 		_stack = &Fs->stack;
 		tmps->stack_ptr = rsp = RSPGet;
-//AArch64 stub. The x86 in KTask.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
-asm {
-}
+		//AArch64 stub for the x86 block at KTask.ZC:160.
+		asm { BRK 0xA08E }
 	}
 
 	return 0; //dummy to get rid of warning

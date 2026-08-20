@@ -233,7 +233,7 @@ CA64Field a64_field_table[A64V_NUM] = {
 	{22,  1},	//A64V_SH12
 };
 
-#define A64_FORMS_NUM	302
+#define A64_FORMS_NUM	305
 
 CA64Form a64_form_table[A64_FORMS_NUM] = {
 //	 mnemonic	base		flags			size argc arg1		arg2		arg3		arg4	 pad
@@ -513,6 +513,12 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 //PUSHFD/POPFD carry the interrupt state across a critical section, which on
 //AArch64 is DAIF. x14 is outside A64Reg's image, so no allocated value is
 //clobbered, and the 16-byte push keeps SP aligned for SCTLR_EL1.SA.
+//
+//CLD is a NOP: AArch64 has no direction flag, its loads and stores only ascend.
+//MOV_RAX_CR2 reads the faulting address, which is FAR_EL1, into x0 = RAX.
+//WBINVD becomes DSB SY. AArch64 has no clean-and-invalidate-all instruction; a
+//real flush walks the cache levels by set and way, so this orders memory but
+//does not write back.
 	{"CLI",		0xD50342DF, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 	{"STI",		0xD50342FF, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 	{"PAUSE",	0xD503203F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
@@ -520,6 +526,9 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{"IRET",	0xD69F03E0, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 	{"PUSHFD",	0xD53B422E, A64F_SECOND,	0,	0, 0,			0,			0,			0,			0xF81F0FEE},
 	{"POPFD",	0xF84107EE, A64F_SECOND,	0,	0, 0,			0,			0,			0,			0xD51B422E},
+	{"CLD",		0xD503201F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+	{"MOV_RAX_CR2",	0xD5386000, A64F_NONE,	0,	0, 0,			0,			0,			0,			0},
+	{"WBINVD",	0xD5033F9F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 	{"DMB", 	0xD50330BF, A64F_NONE,		0,	1, A64T_IMM4,	0,			0,			0,			0},
 	{"DSB", 	0xD503309F, A64F_NONE,		0,	1, A64T_IMM4,	0,			0,			0,			0},
 	{"DAIFSET",	0xD50340DF, A64F_NONE,		0,	1, A64T_IMM4,	0,			0,			0,			0},

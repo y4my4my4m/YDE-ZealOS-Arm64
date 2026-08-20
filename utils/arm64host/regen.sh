@@ -1,0 +1,45 @@
+#!/bin/bash
+# Regenerate every generated AArch64 kernel source.
+#
+# The generated files are derived from their x86 originals, so they are rebuilt
+# rather than edited. Order matters: mkkernelprj.py discovers substitutions by
+# looking for *A64.ZC next to an original, so the stubs and KConfigA64 have to
+# exist first.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+
+rm -f "$REPO"/src/Kernel/*A64.ZC "$REPO"/src/Kernel/*/*A64.ZC \
+      "$REPO"/src/Kernel/KernelA64.PRJ
+
+python3 "$HERE/mkstubs.py" | tail -1
+
+# KConfigA64 is not a stub: KConfigNew prompts at the console, which a headless
+# cross-compile cannot answer, so it gets the defaults the prompts offer.
+python3 - "$REPO" <<'EOF'
+import sys, os
+repo = sys.argv[1]
+src = open(os.path.join(repo, 'src/Kernel/KConfig.ZC'), encoding='latin1').read()
+a = src.find('CKConfig *KConfigNew()')
+b = src.find('\n}\n', a) + 3
+new = '''CKConfig *KConfigNew()
+{//Non-interactive. KConfigNew prompts at the console for the cache size, boot
+//drive and options; a cross-compile has no console, so the same defaults the
+//prompts offer are supplied directly. Drive letters match KMain.ZC:19-23.
+\tCKConfig *c = CAlloc(sizeof(CKConfig));
+
+\tc->add_dev\t\t\t\t\t= DocNew;
+\tc->home_dir \t\t\t\t= StrNew("::/Home");
+\tc->disk_cache_size_exp\t\t= StrNew("Scale2Mem(0x80000,0x8000000)");
+\tc->boot_drive_let\t\t\t= 'C';
+\tc->mount_ide_auto_hd_let\t= 'C';
+\tc->mount_ide_auto_cd_let\t= 'T';
+\treturn c;
+}
+'''
+open(os.path.join(repo, 'src/Kernel/KConfigA64.ZC'), 'w', encoding='latin1').write(
+    '//AArch64 kernel config. Differs from KConfig.ZC only in KConfigNew, which\n'
+    '//must not prompt.\n' + src[:a] + new + src[b:])
+EOF
+
+python3 "$HERE/mkkernelprj.py" | tail -1

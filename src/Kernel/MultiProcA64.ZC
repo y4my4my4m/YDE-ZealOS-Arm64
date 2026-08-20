@@ -1,10 +1,10 @@
-//AArch64 stub. The x86 in MultiProc.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
+//AArch64 stub. The x86 in MultiProc.ZC has no counterpart yet;
+//each export traps with its own immediate.
 asm {
 COREAP_16BIT_INIT::
-				BRK			0xA0B9
+				BRK			0xA0B7
 COREAP_16BIT_INIT_END::
-				BRK			0xA0BA
+				BRK			0xA0B8
 }
 
 U0 TSSBusy(I64 tr, Bool val=OFF)
@@ -127,7 +127,7 @@ U0 MPAPICInit()
 	//	MemSet(dev.uncached_alias + LAPIC_TMR, 0, 0x20);
 
 	RAXSet(Gs->tss->tr);
-	LTR 	AX
+	asm { BRK 0xA0B9 }	//was: LTR 	AX
 	if (Gs->num)
 	{
 		IntInit1;
@@ -315,7 +315,7 @@ U0 Core0Init()
 	CPUStructInit(0, cpu_structs, sys_task);
 	//RAX has GS
 	IMPORT	SET_GS_BASE;
-	CALL	SET_GS_BASE
+	asm { BRK 0xA0BA }	//was: CALL	SET_GS_BASE
  
 	MPAPICInit;
 }

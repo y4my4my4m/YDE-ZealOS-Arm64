@@ -1,12 +1,12 @@
-//AArch64 stub. The x86 in SerialDev/Keyboard.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
+//AArch64 stub. The x86 in SerialDev/Keyboard.ZC has no counterpart yet;
+//each export traps with its own immediate.
 asm {
 NORMAL_KEY_SCAN_DECODE_TABLE::
-				BRK			0xA0CF
+				BRK			0xA0E4
 SHIFT_KEY_SCAN_DECODE_TABLE::
-				BRK			0xA0D0
+				BRK			0xA0E5
 CTRL_KEY_SCAN_DECODE_TABLE::
-				BRK			0xA0D1
+				BRK			0xA0E6
 }
 
 U0 KbdCmdSend(I64 port, U8 val)

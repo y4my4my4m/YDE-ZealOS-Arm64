@@ -1,32 +1,32 @@
-//AArch64 stub. The x86 in KHashA.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
+//AArch64 stub. The x86 in KHashA.ZC has no counterpart yet;
+//each export traps with its own immediate.
 asm {
 SYS_HASH_STR::
-				BRK			0xA004
-SYS_HASH_SINGLE_TABLE_FIND1::
 				BRK			0xA005
-SYS_HASH_SINGLE_TABLE_FIND::
+SYS_HASH_SINGLE_TABLE_FIND1::
 				BRK			0xA006
-SYS_HASH_FIND1::
+SYS_HASH_SINGLE_TABLE_FIND::
 				BRK			0xA007
-SYS_HASH_FIND::
+SYS_HASH_FIND1::
 				BRK			0xA008
-SYS_HASH_BUCKET_FIND::
+SYS_HASH_FIND::
 				BRK			0xA009
-_HASH_STR::
+SYS_HASH_BUCKET_FIND::
 				BRK			0xA00A
-_HASH_FIND::
+_HASH_STR::
 				BRK			0xA00B
-_HASH_SINGLE_TABLE_FIND::
+_HASH_FIND::
 				BRK			0xA00C
-_HASH_BUCKET_FIND::
+_HASH_SINGLE_TABLE_FIND::
 				BRK			0xA00D
-_HASH_ADD::
+_HASH_BUCKET_FIND::
 				BRK			0xA00E
-_HASH_ADD_AFTER::
+_HASH_ADD::
 				BRK			0xA00F
-_HASH_REM_DEL::
+_HASH_ADD_AFTER::
 				BRK			0xA010
+_HASH_REM_DEL::
+				BRK			0xA011
 }
 
 // Hash a string.

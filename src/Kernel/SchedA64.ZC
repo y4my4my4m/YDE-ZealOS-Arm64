@@ -56,8 +56,8 @@ U0 TaskFocusNext()
 	while (task != _task);
 }
 
-//AArch64 stub. The x86 in Sched.ZC has no counterpart yet; each
-//export traps with its own immediate so a reached routine is named.
+//AArch64 stub. The x86 in Sched.ZC has no counterpart yet;
+//each export traps with its own immediate.
 asm {
 TASK_CONTEXT_SAVE::
 				BRK			0xA0CA
