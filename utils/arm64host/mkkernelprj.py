@@ -22,6 +22,12 @@ KERNEL = os.path.join(ROOT, 'src/Kernel')
 # define the same labels twice.
 BOOT = {'KStart16': 'KStartA64', 'KStart32': None, 'KStart64': None}
 
+# SYS_FIXED_AREA holds the system task, boot CPU, system HeapCtrl and code block
+# pool. Its x86 value 0x100000 is not RAM on AArch64: QEMU virt's lowest usable
+# region starts at 0x40000000. Sited 8MB in, clear of the kernel image, which
+# Limine places at the base of that same region.
+A64_FIXED_AREA = 0x40800000
+
 
 def base(inc):
     return inc.strip('/').split('/')[-1]
@@ -81,6 +87,9 @@ def main():
             swapped.append(i)
     # the init half calls KMain, so it goes in after it; ZealC is single-pass
     prj = prj.replace('#include "KMain"', '#include "KMain"\n#include "KStartA64B"', 1)
+    prj = prj.replace('#include "KernelA.HH"',
+                      '#define SYS_FIXED_AREA\t\t\t0x%X\n#include "KernelA.HH"'
+                      % A64_FIXED_AREA, 1)
     prj = prj.replace('//Compile this by calling',
                       '//AArch64 kernel. Sources carrying hand-written x86 are replaced by\n'
                       '//A64 counterparts whose exports trap; see utils/arm64host/stubmap.txt.\n'

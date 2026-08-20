@@ -4283,7 +4283,12 @@ public class CCPU //The Gs segment register points to current CCPU.
 #help_index "Memory/Page Tables"
 #define MEM_MIN_MEG 			256 //256 Meg minimum.
 
+//0x100000 is x86 low memory. AArch64 has none: on QEMU virt the lowest usable
+//region starts at 0x40000000, so the A64 project overrides this before including
+//this header.
+#ifndef SYS_FIXED_AREA
 #define SYS_FIXED_AREA			0x100000
+#endif
 #define SYS_16MEG_AREA_LIMIT	0x1000000
 public class CSysFixedArea
 {

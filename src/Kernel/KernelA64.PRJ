@@ -12,6 +12,7 @@
 	kernel_config = KConfigNew;
 };
 
+#define SYS_FIXED_AREA			0x40800000
 #include "KernelA.HH"
 #include "KStartA64"
 #include "KMathAA64"
