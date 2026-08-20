@@ -1757,13 +1757,29 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_CALL:
-				//The target is an absolute address. BL would reach it only
-				//within +/-128MB of the emitted code, and the final address is
-				//not known here, so it always goes through the IP0 scratch.
-				//No AOT relocation is registered yet, so this is correct only at
-				//the link address.
-				A64EmitImm64(tmpi, A64R_IP0, tmpi->ic_data);
-				ICA64Word(tmpi, A64Blr(A64R_IP0));
+				//x86 forms a PC-relative CALL from ic_data - (rip2 + size)
+				//(OptPass789A.ZC:360-372), so ic_data shares rip2's space. BL
+				//reaches +/-128MB, which spans any module, and being
+				//PC-relative it needs no relocation.
+				//
+				//The MOVZ/MOVK chain this replaced could not be relocated at
+				//all: its immediates are bitfields and every patch kind writes
+				//whole bytes, so every call landed at its module offset.
+				disp = tmpi->ic_data - (rip2 + tmpi->ic_count);
+				if (-0x8000000 <= disp <= 0x7FFFFFF)
+				{
+					ICA64Word(tmpi, A64Bl(disp));
+				}
+				else if (cc->flags & CCF_AOT_COMPILE)
+				{//Beyond BL: a relocated literal.
+					A64EmitAbsAddr(cc, tmpi, A64R_IP0, tmpi->ic_data, rip2, buf);
+					ICA64Word(tmpi, A64Blr(A64R_IP0));
+				}
+				else
+				{//JIT, where the address is already final.
+					A64EmitImm64(tmpi, A64R_IP0, tmpi->ic_data);
+					ICA64Word(tmpi, A64Blr(A64R_IP0));
+				}
 				break;
 
 			case IC_CALL_INDIRECT:

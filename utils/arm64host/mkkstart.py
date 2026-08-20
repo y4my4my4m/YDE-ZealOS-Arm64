@@ -129,6 +129,78 @@ TAIL = """
 \t\tALIGN\t\t2048, OC_NOP
 SYS_A64_VECTORS::
 %(vectors)s
+//Common fault reporter. Every vector entry arrives with its index in X0. Writes
+//one line to the PL011 data register at 0x09000000 and halts. Nothing is stacked
+//and SP is never read, so a fault taken on a bad SP still reports.
+		ALIGN		128, OC_NOP
+SYS_A64_FAULT::
+		DAIFSET		15
+		MOVZ		X20, 0x0900, LSL 16
+		ADR			X22, @@fr_busy
+		LDR			W23, [X22]
+		CBNZ		W23, @@fr_halt
+		MOV			W23, 1
+		STR			W23, [X22]
+		MOV			X19, X0
+		ADR			X21, @@fr_head
+		BL			@@fr_puts
+		MOV			X0, X19
+		BL			@@fr_hex
+		ADR			X21, @@fr_esr
+		BL			@@fr_puts
+		MRS			X0, ESR_EL1
+		BL			@@fr_hex
+		ADR			X21, @@fr_elr
+		BL			@@fr_puts
+		MRS			X0, ELR_EL1
+		BL			@@fr_hex
+		ADR			X21, @@fr_far
+		BL			@@fr_puts
+		MRS			X0, FAR_EL1
+		BL			@@fr_hex
+		ADR			X21, @@fr_spsr
+		BL			@@fr_puts
+		MRS			X0, SPSR_EL1
+		BL			@@fr_hex
+		ADR			X21, @@fr_eol
+		BL			@@fr_puts
+@@fr_halt:
+		WFI
+		B			@@fr_halt
+
+//X21 is the string, NUL terminated.
+@@fr_puts:
+		LDRB		W1, [X21]
+		CBZ			W1, @@fr_puts_end
+		STR			W1, [X20]
+		ADD			X21, X21, 1
+		B			@@fr_puts
+@@fr_puts_end:
+		RET			X30
+
+//X0 as 16 hex digits, high nibble first.
+@@fr_hex:
+		MOV			X2, 64
+@@fr_hex_loop:
+		SUB			X2, X2, 4
+		LSR			X3, X0, X2
+		AND			X3, X3, 15
+		ADD			X1, X3, 48			//'0'
+		ADD			X4, X3, 87			//'a' - 10
+		CMP			X3, 10
+		CSEL		X1, X4, X1, HS
+		STR			W1, [X20]
+		CBNZ		X2, @@fr_hex_loop
+		RET			X30
+
+@@fr_head:	DU8			13, 10, "A64 FAULT vec=", 0;
+@@fr_esr:	DU8			" ESR=", 0;
+@@fr_elr:	DU8			" ELR=", 0;
+@@fr_far:	DU8			" FAR=", 0;
+@@fr_spsr:	DU8			" SPSR=", 0;
+@@fr_eol:	DU8			13, 10, 0;
+@@fr_busy:	DU32		0;
+
 //Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned;
 //task stacks of MEM_SYSTEM_STACK come from TaskInit.
 \t\tALIGN\t\t16, OC_NOP
@@ -212,7 +284,8 @@ def main():
         body.extend(lines)
         body.append('')
         codes += code
-    vec = ''.join('\t\tALIGN\t\t128, OC_NOP\n\t\tBRK\t\t\t0x%04X\n' % (0xE100 + i)
+    vec = ''.join('\t\tALIGN\t\t128, OC_NOP\n\t\tMOV\t\t\tX0, %d\n'
+                  '\t\tB\t\t\tSYS_A64_FAULT\n' % i
                   for i in range(16))
     out = HEAD + '\n'.join(body) + (TAIL % {'vectors': vec})
     open(os.path.join(KERNEL, 'KStartA64.ZC'), 'w', encoding='latin1').write(out)
