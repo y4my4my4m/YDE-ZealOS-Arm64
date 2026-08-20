@@ -15,6 +15,9 @@
 //reserved, so this uses x10-x12.
 #define A64_BR_UNKNOWN	0x7FFFFFFFFFFFFFFF	//label not yet placed
 
+I64  a64_cur_rip2 = 0;	//module-relative address of the IC being emitted
+U8  *a64_cur_buf = NULL;	//output buffer, NULL on the sizing passes
+
 #define A64_BRK_BASE	0xD4200000	//BRK #imm16, imm at bits 20:5
 
 #define A64R_T0 	10
@@ -132,6 +135,35 @@ U0 A64EmitStoreDisp(CIntermediateCode *tmpi, I64 src, I64 base, I64 disp, I64 sz
 	}
 }
 
+U0 A64EmitAbsAddr(CCompCtrl *cc, CIntermediateCode *tmpi, I64 dst, I64 val,
+				  I64 rip2, U8 *buf)
+{//Materialise a module address that the loader must relocate.
+//
+//MOVZ/MOVK would split the value across four instructions' bitfields, and every
+//existing relocation kind (IET_*, applied by LoadPass1) patches whole bytes. So
+//the address is emitted as an inline 8-byte literal, loaded PC-relative and
+//branched over. The literal is a plain U64 that AAT_ADD_U64 can patch, and the
+//sequence costs the same 16 bytes the MOVK chain would.
+//
+//    LDR  dst, #8      load the literal
+//    B    #12          step over it
+//    <8-byte address>
+	CAOTAbsAddr *tmpa;
+
+	ICA64Word(tmpi, A64LdrLit(dst, 8));
+	ICA64Word(tmpi, A64B(12));
+	if (buf && (cc->flags & CCF_AOT_COMPILE) &&
+		!(cc->flags & (CCF_NO_ABSS | CCF_ASM_EXPRESSIONS)))
+	{
+		tmpa = CAlloc(sizeof(CAOTAbsAddr));
+		tmpa->next = cc->aotc->abss;
+		tmpa->type = AAT_ADD_U64;
+		cc->aotc->abss = tmpa;
+		tmpa->rip = rip2 + tmpi->ic_count;
+	}
+	ICU64(tmpi, val);
+}
+
 I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
 {//Materialise an operand into a register and return which one. A value already
 //in a register is used in place.
@@ -158,9 +190,9 @@ I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch
 			ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, 16));
 			return scratch;
 		case MDf_RIP_DISP32:
-			//disp is the absolute address, not a delta. Materialised rather
-			//than reached with ADR because ADR only spans +/-1MB.
-			A64EmitImm64(tmpi, scratch, arg->disp);
+			//disp is the absolute address, not a delta, and the loader has to
+			//relocate it.
+			A64EmitAbsAddr(cc, tmpi, scratch, arg->disp, a64_cur_rip2, a64_cur_buf);
 			ICA64Word(tmpi, A64Ldr(scratch, scratch, 0, 8));
 			return scratch;
 	}
@@ -193,7 +225,7 @@ U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
 			ICA64Word(tmpi, A64Str(src, REGA64_SP, 0, 8));
 			return;
 		case MDf_RIP_DISP32:
-			A64EmitImm64(tmpi, A64R_T2, arg->disp);
+			A64EmitAbsAddr(cc, tmpi, A64R_T2, arg->disp, a64_cur_rip2, a64_cur_buf);
 			ICA64Word(tmpi, A64Str(src, A64R_T2, 0, 8));
 			return;
 	}
@@ -469,7 +501,8 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 {
 	CIntermediateCode	*tmpi, *tmpi_next;
 	CCodeMisc			*lb;
-	I64					 rip = 0, count, a, b, argbytes;
+	CAOTCtrl			*aotc = cc->aotc;
+	I64					 rip = 0, rip2, count, a, b, argbytes;
 	//ZealC locals are function-scoped, so everything the opcode arms use has to
 	//be declared here rather than inside a case.
 	I64					 cond, bt_base, bt_gpr_base, bt_idx, bt_ptr, bt_res_used;
@@ -489,6 +522,18 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 		tmpi_next = tmpi->next;
 		tmpi->ic_count = 0;
 		tmpi->ic_last_start = -1;
+		//Module-relative address of this IC, which is what a relocation records.
+		rip2 = rip;
+		if (cc->flags & CCF_AOT_COMPILE)
+		{
+			rip2 += aotc->rip;
+		}
+		else
+		{
+			rip2 += buf;
+		}
+		a64_cur_rip2 = rip2;
+		a64_cur_buf = buf;
 
 		switch (tmpi->ic_code)
 		{
@@ -570,10 +615,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_ABS_ADDR:
-				//Absolute module address. The AOT relocation is not registered
-				//yet, so the result is only correct when loaded at its link
-				//address; enough to disassemble, not enough to run relocated.
-				A64EmitImm64(tmpi, A64R_T0, tmpi->ic_data);
+				A64EmitAbsAddr(cc, tmpi, A64R_T0, tmpi->ic_data, rip2, buf);
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				break;
 
