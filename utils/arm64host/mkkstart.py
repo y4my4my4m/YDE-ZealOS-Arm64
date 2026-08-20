@@ -264,15 +264,12 @@ CORE0_32BIT_INIT::
 INIT = """U0 KStartA64()
 {//Counterpart of KStart64.ZC's long-mode entry, in ZealC rather than asm.
 //
-//Nothing is held in a local across a call. The allocator leaves values in
-//caller-saved registers over a call here -- the system task survived in x7
-//across CPUStructInit and came back destroyed -- so each address is formed
-//again where it is used.
+//The heap is built before CPUStructInit, not after as x86 does. Anything that
+//allocates during CPU setup reaches MAlloc, and a CHeapCtrl whose signature is
+//still zero fails its check there.
 //
-//Order matters: the system HeapCtrl has to be valid before TaskInit allocates,
-//and CPUStructInit wants the executive task.
-\tCPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu,
-\t\t\t\t  SYS_FIXED_AREA + CSysFixedArea.system);
+//Nothing is held in a local across a call: the allocator leaves values in
+//caller-saved registers over one, so each address is formed again where used.
 \t{
 \t\tCTask\t\t*sys = SYS_FIXED_AREA + CSysFixedArea.system;
 \t\tCHeapCtrl\t*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
@@ -288,12 +285,13 @@ INIT = """U0 KStartA64()
 \t\tsys->data_heap\t\t= hc;
 \t\tsys->task_signature = TASK_SIGNATURE_VAL;
 \t}
-//Set through the global rather than Bts(&sys_run_level, ...): taking the
-//address of an asm-defined global hands the backend an MDF_IMM holding a
-//module offset, which A64EmitImm64 bakes into MOVZ/MOVK where no whole-byte
-//relocation can reach it. A read-modify-write goes through MDF_RIP_DISP32,
-//which relocates. Spelled out rather than |= because the compound-assignment
-//arm reads a direct lvalue as a value and then dereferences it again.
+\tCPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu,
+\t\t\t\t  SYS_FIXED_AREA + CSysFixedArea.system);
+//Set through the global rather than Bts(&sys_run_level, ...): the address of an
+//asm-defined global arrives as an MDF_IMM holding a module offset, which
+//A64EmitImm64 bakes into MOVZ/MOVK where no whole-byte relocation reaches it.
+//Spelled out rather than |= because the compound-assignment arm reads a direct
+//lvalue as a value and dereferences it again.
 \tsys_run_level = sys_run_level | (1 << RLf_16MEG_SYSTEM_HEAP_CTRL);
 \tTaskInit(SYS_FIXED_AREA + CSysFixedArea.system, MEM_SYSTEM_STACK);
 \tKMain;

@@ -1,14 +1,39 @@
-//Trampoline into A64MAlloc. Arguments are pushed in reverse, so the last one
-//pushed is SF_ARG1 to the callee.
+//Bring-up allocator: a bump pointer over a fixed arena, in assembly.
+//
+//Not the x86 _MALLOC, which threads a CHeapCtrl through a size-indexed hash, a
+//first-fit free list and the page allocator. None of that is up yet during
+//AArch64 boot and none of it is needed to reach a running system. Memory is
+//never reclaimed.
+//
+//In assembly rather than ZealC because a store through a pointer is currently
+//dropped when the destination's base register is loaded after the value: the
+//same bug that loses hc->bp in KStartA64.
+//
+//CMemUsed is hc at 0, caller1 8, caller2 16, next 24, last 32, size 40, and the
+//payload starts at 48. The arena and its bump pointer sit past SYS_FIXED_AREA
+//inside the region Limine reports usable from 0x40000000.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
-				LDR			X0, [X29, 0x18]
-				SUB			SP, SP, 8
-				STR			X0, [SP]
 				LDR			X0, [X29, 0x10]
-				SUB			SP, SP, 8
-				STR			X0, [SP]
-				BL			A64MAlloc
+				ADD			X0, X0, 55
+				AND			X0, X0, -8
+				MOVZ		X1, 0xFFF0
+				MOVK		X1, 0x40FF, LSL 16
+				MOVZ		X3, 0x4100, LSL 16
+				MOVZ		X4, 0x4500, LSL 16
+				LDR			X2, [X1]
+//A bump pointer outside the arena means it has never been set: the image holds
+//whatever was there, since ZealC ignores initialisers on globals.
+				CMP			X2, X3
+				CSEL		X2, X3, X2, LO
+				CMP			X2, X4
+				CSEL		X2, X3, X2, HS
+				ADD			X5, X2, X0
+				STR			X5, [X1]
+				STR			X0, [X2, 40]
+				MOVZ		X6, 0
+				STR			X6, [X2]
+				ADD			X0, X2, 48
 				MOV			SP, X29
 				LDP			X29, X30, [SP], 16
 				ADD			SP, SP, 16

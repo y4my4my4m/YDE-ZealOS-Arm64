@@ -21,81 +21,103 @@ _MEMSET::
 				ADD			SP, SP, 24
 				RET			X30
 _MEMSET_U16::
-				BRK			0xA092
+				BRK			0xA08F
 _MEMSET_U32::
-				BRK			0xA093
+				BRK			0xA090
 _MEMSET_I64::
-				BRK			0xA094
+				BRK			0xA091
 _MEMCOPY::
-				BRK			0xA095
+//U8 *MemCopy(U8 *dst, U8 *src, I64 count) -- KernelB.HH:135. Forward only, as
+//the x86 form is. Returns dst advanced past the copy.
+//
+//Byte at a time. The x86 version runs 16 bytes per iteration through SSE; the
+//equivalent here would be an LDP/STP pair, which can wait until it matters.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				LDR			X1, [X29, 0x18]
+				LDR			X2, [X29, 0x20]
+@@mc_lp:
+				CBZ			X2, @@mc_end
+				LDRB		W3, [X1]
+				STRB		W3, [X0]
+				ADD			X0, X0, 1
+				ADD			X1, X1, 1
+				SUB			X2, X2, 1
+				B			@@mc_lp
+@@mc_end:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET			X30
 _MEMCOMPARE::
-				BRK			0xA096
+				BRK			0xA092
 _BEQUAL::
-				BRK			0xA097
+				BRK			0xA093
 _LBEQUAL::
-				BRK			0xA098
+				BRK			0xA094
 _CLAMP_I64::
-				BRK			0xA099
+				BRK			0xA095
 _CLAMP_U64::
-				BRK			0xA09A
+				BRK			0xA096
 _CALL::
-				BRK			0xA09B
+				BRK			0xA097
 _BIT_FIELD_OR_U32::
-				BRK			0xA09C
+				BRK			0xA098
 _BIT_FIELD_EXT_U32::
-				BRK			0xA09D
+				BRK			0xA099
 _XCHG_I64::
-				BRK			0xA09E
+				BRK			0xA09A
 _XCHG_U32::
-				BRK			0xA09F
+				BRK			0xA09B
 _XCHG_U16::
-				BRK			0xA0A0
+				BRK			0xA09C
 _XCHG_U8::
-				BRK			0xA0A1
+				BRK			0xA09D
 _LXCHG_I64::
-				BRK			0xA0A2
+				BRK			0xA09E
 _LXCHG_U32::
-				BRK			0xA0A3
+				BRK			0xA09F
 _LXCHG_U16::
-				BRK			0xA0A4
+				BRK			0xA0A0
 _LXCHG_U8::
-				BRK			0xA0A5
+				BRK			0xA0A1
 _ENDIAN_U16::
-				BRK			0xA0A6
+				BRK			0xA0A2
 _ENDIAN_U32::
-				BRK			0xA0A7
+				BRK			0xA0A3
 _ENDIAN_U64::
-				BRK			0xA0A8
+				BRK			0xA0A4
 _REP_IN_U32::
-				BRK			0xA0A9
+				BRK			0xA0A5
 _REP_IN_U16::
-				BRK			0xA0AA
+				BRK			0xA0A6
 _REP_IN_U8::
-				BRK			0xA0AB
+				BRK			0xA0A7
 _REP_OUT_U32::
-				BRK			0xA0AC
+				BRK			0xA0A8
 _REP_OUT_U16::
-				BRK			0xA0AD
+				BRK			0xA0A9
 _REP_OUT_U8::
-				BRK			0xA0AE
+				BRK			0xA0AA
 _CPUID::
-				BRK			0xA0AF
+				BRK			0xA0AB
 _CALL_IND::
-				BRK			0xA0B0
+				BRK			0xA0AC
 _CALLEXTNUM::
-				BRK			0xA0B1
+				BRK			0xA0AD
 _CALLEXTSTR::
-				BRK			0xA0B2
+				BRK			0xA0AE
 SET_GS_BASE::
-				BRK			0xA0B3
+				BRK			0xA0AF
 SET_FS_BASE::
-				BRK			0xA0B4
+				BRK			0xA0B0
 _RET::
-				BRK			0xA0B5
+				BRK			0xA0B1
 _MSR_READ::
-				BRK			0xA0B6
+				BRK			0xA0B2
 _MSR_WRITE::
-				BRK			0xA0B7
+				BRK			0xA0B3
 _SYS_HLT::
-				BRK			0xA0B8
+				BRK			0xA0B4
 }

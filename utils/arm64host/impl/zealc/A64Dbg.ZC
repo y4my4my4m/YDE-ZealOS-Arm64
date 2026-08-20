@@ -1,0 +1,40 @@
+//Printf for the AArch64 bring-up. PL011 on QEMU virt has its data register at
+//0x09000000 and the firmware has already initialised it, so a byte written there
+//appears on the serial line. A constant address, not a module one, so the
+//MOVZ/MOVK the backend emits for it is correct.
+U0 A64PutChar(I64 ch)
+{
+	U8 *uart = 0x09000000;
+
+	*uart = ch;
+}
+
+U0 A64PutHex(I64 v)
+{
+	I64 i, d;
+
+	i = 60;
+	while (i >= 0)
+	{
+		d = (v >> i) & 15;
+		if (d < 10)
+		{
+			A64PutChar('0' + d);
+		}
+		else
+		{
+			A64PutChar('a' + d - 10);
+		}
+		i -= 4;
+	}
+}
+
+U0 A64Say(I64 tag, I64 v)
+{//One-character tag, value, newline. A character rather than a string because a
+//string constant's address arrives unrelocated and faults on the first read.
+	A64PutChar(tag);
+	A64PutChar('=');
+	A64PutHex(v);
+	A64PutChar(13);
+	A64PutChar(10);
+}
