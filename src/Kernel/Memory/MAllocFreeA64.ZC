@@ -2,15 +2,15 @@
 //each export traps with its own immediate.
 asm {
 _MALLOC::
-				BRK			0xA0DD
+				BRK			0xA0DC
 _FREE::
-				BRK			0xA0DE
+				BRK			0xA0DD
 _MSIZE::
-				BRK			0xA0DF
+				BRK			0xA0DE
 _MSIZE2::
-				BRK			0xA0E0
+				BRK			0xA0DF
 _MHEAP_CTRL::
-				BRK			0xA0E1
+				BRK			0xA0E0
 }
 
 _extern _FREE		U0			 Free(U8 *addr); //Free $LK,"MAlloc",A="MN:MAlloc"$()ed memory chunk.

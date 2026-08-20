@@ -19,6 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '../..'))
 KERNEL = os.path.join(ROOT, 'src/Kernel')
+IMPL = os.path.join(HERE, 'impl')   # per-symbol AArch64 replacements
 
 # x86 mnemonics that take operands. The zero-operand ones (CLI, STI, PAUSE, HLT,
 # IRET, PUSHFD, POPFD) are aliased in a64_form_table and must not match here.
@@ -101,13 +102,13 @@ def main():
             if re.search(r'\basm\s*\{', t) or re.search(
                     r'^[ \t]*' + X86_STMT + r'[ \t]+\S', t, re.M):
                 files.append(os.path.join(dp, f))
-    idx, mapping, made = 0, [], []
+    idx, mapping, made, ported = 0, [], [], []
     for path in files:
         text = open(path, encoding='latin1').read()
         blocks = asm_blocks(text)
         lines = text.split('\n')
         rel = os.path.relpath(path, KERNEL)
-        out, prev = [], 0
+        out, prev, protected = [], 0, set()
         for (a, b) in blocks:
             out.extend(lines[prev:a])
             body = '\n'.join(lines[a:b])
@@ -122,6 +123,7 @@ def main():
                     if m.group(1) not in labels:
                         labels.append(m.group(1))
             pad = re.match(r'^[ \t]*', lines[a]).group(0)
+            blk_start = len(out)
             if not labels:
                 # An inline block inside a function exports nothing; it still has
                 # to go, and the statement position has to keep its indentation.
@@ -129,16 +131,29 @@ def main():
                 mapping.append('%04X %s inline@%d' % (0xA000 + idx, rel, a + 1))
                 out.append('%s//AArch64 stub for the x86 block at %s:%d.' % (pad, rel, a + 1))
                 out.append('%sasm { BRK 0x%04X }' % (pad, 0xA000 + idx))
+                protected.update(range(blk_start, len(out)))
             else:
                 out.append('%s//AArch64 stub. The x86 in %s has no counterpart yet;' % (pad, rel))
                 out.append('%s//each export traps with its own immediate.' % pad)
                 out.append('%sasm {' % pad)
                 for lab in labels:
+                    # A hand-written AArch64 replacement wins over the stub. This
+                    # is how routines get ported one at a time: the boot loop
+                    # names the trap, the routine lands here, the next boot names
+                    # the next one.
+                    impl = os.path.join(IMPL, lab + '.asm')
+                    if os.path.exists(impl):
+                        out.append('%s::' % lab)
+                        out.extend(open(impl, encoding='latin1').read()
+                                   .rstrip('\n').split('\n'))
+                        ported.append(lab)
+                        continue
                     idx += 1
                     out.append('%s::' % lab)
                     out.append('\t\t\t\tBRK\t\t\t0x%04X' % (0xA000 + idx))
                     mapping.append('%04X %s %s' % (0xA000 + idx, rel, lab))
                 out.append('%s}' % pad)
+            protected.update(range(blk_start, len(out)))
             prev = b
         out.extend(lines[prev:])
 
@@ -146,7 +161,12 @@ def main():
         # a statement, so these are not caught by the block pass. The
         # zero-operand ones are aliased in a64_form_table; the rest carry x86
         # registers and addressing and have no alias, so they trap.
+        # Only lines OUTSIDE the emitted asm blocks. A ported implementation is
+        # AArch64 and legitimately contains MOV, ADD and friends; rewriting those
+        # would replace the routine with a trap.
         for k, l in enumerate(out):
+            if k in protected:
+                continue
             if re.match(r'^[ \t]*' + X86_STMT + r'[ \t]+\S', l):
                 idx += 1
                 pad = re.match(r'^[ \t]*', l).group(0)
@@ -169,7 +189,8 @@ def main():
     open(os.path.join(HERE, 'stubmap.txt'), 'w').write('\n'.join(mapping) + '\n')
     for rel, nb, ne in made:
         print(f"  {rel:34s} {nb} block(s) {ne:3d} exports")
-    print(f"{len(made)} files, {idx} stubbed exports")
+    print(f"{len(made)} files, {idx} stubbed exports, {len(ported)} ported"
+          + (": " + " ".join(ported) if ported else ""))
 
 
 if __name__ == '__main__':

@@ -60,15 +60,15 @@ U0 TaskFocusNext()
 //each export traps with its own immediate.
 asm {
 TASK_CONTEXT_SAVE::
-				BRK			0xA0CA
+				BRK			0xA0C9
 _TASK_CONTEXT_RESTORE::
-				BRK			0xA0CB
+				BRK			0xA0CA
 _TASK_END_NOW::
-				BRK			0xA0CC
+				BRK			0xA0CB
 _YIELD::
-				BRK			0xA0CD
+				BRK			0xA0CC
 SYS_IDLE_PT::
-				BRK			0xA0CE
+				BRK			0xA0CD
 }
 
 _extern _TASK_CONTEXT_RESTORE	U0 TaskContextRestore(); //Restore a task context.

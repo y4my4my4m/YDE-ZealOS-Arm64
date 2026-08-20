@@ -1,4 +1,4 @@
-modules 1, instructions 107284, traps 564
+modules 1, instructions 107300, traps 563
 
 unlowered opcodes, by frequency:
        36  105 IC_OUT_U8
@@ -111,7 +111,7 @@ unhandled operand modes:
         1  0xA0B3
         1  0xA0B4
         1  0xA0B5
-        1  0xA0B6
+        1  0xA0CE
         1  0xA0CF
         1  0xA0D0
         1  0xA0D1
@@ -125,19 +125,18 @@ unhandled operand modes:
         1  0xA0D9
         1  0xA0DA
         1  0xA0DB
-        1  0xA0DC
+        1  0xA0C9
         1  0xA0CA
         1  0xA0CB
         1  0xA0CC
         1  0xA0CD
-        1  0xA0CE
+        1  0xA0E1
         1  0xA0E2
-        1  0xA0E3
+        1  0xA0DC
         1  0xA0DD
         1  0xA0DE
         1  0xA0DF
         1  0xA0E0
-        1  0xA0E1
         1  0xA005
         1  0xA006
         1  0xA007
@@ -162,11 +161,12 @@ unhandled operand modes:
         1  0xA002
         1  0xA003
         1  0xA004
+        1  0xA0E3
         1  0xA0E4
         1  0xA0E5
-        1  0xA0E6
         1  0xA08D
         1  0xA08E
+        1  0xA0BA
         1  0xA0BB
         1  0xA0BC
         1  0xA0BD
@@ -181,11 +181,10 @@ unhandled operand modes:
         1  0xA0C6
         1  0xA0C7
         1  0xA0C8
-        1  0xA0C9
+        1  0xA0B6
         1  0xA0B7
         1  0xA0B8
         1  0xA0B9
-        1  0xA0BA
 
 worst modules:
-      564  SV00.ZXE
+      563  SV00.ZXE
