@@ -223,6 +223,13 @@ SYS_A64_BOOT_CPU::\tDU64\tSYS_FIXED_AREA + CSysFixedArea.boot_cpu;
 CORE0_A64_INIT::
 \t\tADR\t\t\tX0, SYS_A64_STACK
 \t\tMOV\t\t\tSP, X0
+//ZealC packs arguments 8 bytes apart (SF_ARG1/2/3), so SP is not kept
+//16-aligned. Clear SCTLR_EL1.SA, which would otherwise fault every SP-relative
+//access made on an odd number of pushes.
+\t\tMRS\t\t\tX0, SCTLR_EL1
+\t\tAND\t\t\tX0, X0, -9
+\t\tMSR\t\t\tSCTLR_EL1, X0
+\t\tISB
 \t\tADR\t\t\tX0, SYS_A64_VECTORS
 \t\tMSR\t\t\tVBAR_EL1, X0
 \t\tISB

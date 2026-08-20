@@ -194,10 +194,12 @@ I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch
 			A64EmitLoadDisp(tmpi, scratch, A64Reg(arg->reg & 0xFF), arg->disp, 8);
 			return scratch;
 		case MDf_STACK:
-			//Pops the operand stack. 16 not 8 keeps SP 16-byte aligned, which
-			//SCTLR_EL1.SA requires.
+			//8 bytes, matching the ZealC ABI: SF_ARG1/2/3 are 8 apart, so a
+			//16-byte stride puts every argument after the first at the wrong
+			//offset. KStartA64 clears SCTLR_EL1.SA so SP need not stay
+			//16-aligned.
 			ICA64Word(tmpi, A64Ldr(scratch, REGA64_SP, 0, 8));
-			ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, 16));
+			ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, 8));
 			return scratch;
 		case MDf_RIP_DISP32:
 			//disp is the absolute address, not a delta, and the loader has to
@@ -231,7 +233,7 @@ U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
 			A64EmitStoreDisp(tmpi, src, A64Reg(arg->reg & 0xFF), arg->disp, 8);
 			return;
 		case MDf_STACK:
-			ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 16));
+			ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 8));
 			ICA64Word(tmpi, A64Str(src, REGA64_SP, 0, 8));
 			return;
 		case MDf_RIP_DISP32:
@@ -480,16 +482,15 @@ U0 A64EmitBrTbz(CIntermediateCode *tmpi, I64 rip, I64 rt, I64 bit, Bool set, U8 
 }
 
 U0 A64PushRegs(CIntermediateCode *tmpi, I64 mask)
-{//Each register takes a 16-byte slot rather than 8. SP has to stay 16-byte
-//aligned while SCTLR_EL1.SA is set, and pairing registers would require the
-//mask's population count to be even.
+{//8-byte slots. KStartA64 clears SCTLR_EL1.SA, so SP need not stay 16-aligned,
+//and the ZealC ABI spaces stack slots 8 apart.
 	I64 i;
 
 	for (i = 0; i < REG_REGS_NUM; i++)
 	{
 		if (Bt(&mask, i))
 		{
-			ICA64Word(tmpi, A64StrPre(A64Reg(i), REGA64_SP, -16));
+			ICA64Word(tmpi, A64StrPre(A64Reg(i), REGA64_SP, -8));
 		}
 	}
 }
@@ -502,7 +503,7 @@ U0 A64PopRegs(CIntermediateCode *tmpi, I64 mask)
 	{
 		if (Bt(&mask, i))
 		{
-			ICA64Word(tmpi, A64LdrPost(A64Reg(i), REGA64_SP, 16));
+			ICA64Word(tmpi, A64LdrPost(A64Reg(i), REGA64_SP, 8));
 		}
 	}
 }
@@ -561,6 +562,13 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_TYPE:
 			case IC_SIZEOF:
 			case IC_CALL_START:
+				//Should spill the caller-saved registers the call destroys, as
+				//ICPushRegs does (OptPass789A.ZC:1194-1197). Emitting them here
+				//grows every call site enough to break pass 9's shrink-only
+				//loop, so the spill waits on that being understood. Until then a
+				//value left live in a clobbered register across a call is lost:
+				//KStartA64 keeps the system task and HeapCtrl in x6 and x7
+				//across CPUStructInit and loses both.
 				break;
 
 			case IC_LABEL:
@@ -998,9 +1006,8 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				if (tmpi->ic_flags & ICF_PUSH_CMP)
 				{//After the res store, so a stack res sits under the operand as in
-				 //ICMov's MDf_STACK case. 16 not 8 keeps SP aligned, matching
-				 //A64ArgToReg's MDf_STACK.
-					ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 16));
+				 //ICMov's MDf_STACK case, 8 bytes to match the ABI.
+					ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 8));
 					ICA64Word(tmpi, A64Str(A64R_T1, REGA64_SP, 0, 8));
 				}
 				break;
