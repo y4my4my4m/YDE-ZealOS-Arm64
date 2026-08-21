@@ -53,7 +53,10 @@
 #define REGA64_STACK		REGA64_SP	//RSP.
 
 //Register classes.  Bit n is register xn.  The six masks partition x0-x30.
-#define REGGA64_CLOBBERED			0x0003FDFF	//x0-x8, x10-x17
+#define REGGA64_CLOBBERED			0x0003FDCF	//x0-x3, x6-x8, x10-x17
+//x4 and x5 are held out: the shared passes build frame-relative operands naming
+//REG_RSP and REG_RBP, which are 4 and 5, and A64Reg turns those into SP and x29.
+//Allocating them would put two different values in one register.
 #define REGGA64_STACK_TMP			0x00000200	//x9
 #define REGGA64_RESERVED			0x00040000	//x18
 #define REGGA64_LOCAL_VARS			0x1FF80000	//x19-x28

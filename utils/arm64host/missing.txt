@@ -1,31 +1,30 @@
-modules 1, instructions 126178, traps 330
+modules 1, instructions 126056, traps 351
 
 unlowered opcodes, by frequency:
-       36  105 IC_OUT_U8
-       32   83 IC_SWITCH
-       23   49 IC_DIV
-       18  102 IC_IN_U8
+       53   83 IC_SWITCH
+       30   49 IC_DIV
+       22  112 IC_RAX_SET
+       18  140 IC_BR_GREATER_EQU
        16  110 IC_RFLAGS_SET
-       15  112 IC_RAX_SET
+        9  139 IC_BR_LESS
+        9  152 IC_BR_MM_NOT_ZERO
         9  108 IC_RFLAGS_GET
-        4  140 IC_BR_GREATER_EQU
-        4  113 IC_RBP_GET
-        3  139 IC_BR_LESS
-        3  107 IC_OUT_U32
-        2  142 IC_BR_LESS_EQU
+        7  113 IC_RBP_GET
+        3  142 IC_BR_LESS_EQU
+        3   84 IC_NOBOUND_SWITCH
+        3  115 IC_RSP_GET
         2  141 IC_BR_GREATER
-        2   84 IC_NOBOUND_SWITCH
-        2  115 IC_RSP_GET
-        1  111 IC_RAX_GET
+        2  111 IC_RAX_GET
+        1   47 IC_POWER
         1  114 IC_RBP_SET
-        1  152 IC_BR_MM_NOT_ZERO
         1  180 IC_SQRT
         1  117 IC_RIP
-        1  104 IC_IN_U32
         1  151 IC_BR_MM_ZERO
 
 unhandled operand modes:
         5  0xE7E7
+        5  0x8049
+        3  0x804A
         1  0xE200
         1  0xE201
         1  0xA019
@@ -145,7 +144,7 @@ unhandled operand modes:
         1  0xA016
         1  0xA017
         1  0xA018
-        1  0xAFC8
+        1  0xA001
         1  0xA002
         1  0xA003
         1  0xA004
@@ -175,4 +174,4 @@ unhandled operand modes:
         1  0xA0B8
 
 worst modules:
-      330  SV00.ZXE
+      351  SV00.ZXE

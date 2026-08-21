@@ -28,7 +28,19 @@ U8  *a64_cur_buf = NULL;	//output buffer, NULL on the sizing passes
 
 I64 A64Reg(I64 r)
 {//Passes 3-6 allocate from reg_model_a64, whose masks are AArch64 register
-//numbers, so this is identity.
+//numbers, so this is identity apart from the frame and stack pointers.
+//
+//Those two are not allocated: the shared passes name them by their x86 numbers,
+//REG_RBP and REG_RSP, when they build frame-relative operands. REGGA64_CLOBBERED
+//excludes both so nothing else can be given x4 or x5 and collide.
+	if (r == REG_RBP)
+	{
+		return REGA64_FP;
+	}
+	if (r == REG_RSP)
+	{
+		return REGA64_SP;
+	}
 //
 //It used to remap 8-15 onto x19-x26 and REG_RSP/REG_RBP onto SP/x29, from an
 //earlier design where the allocator numbered registers like x86. Against
@@ -1589,7 +1601,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 					A64EmitAddConst(tmpi, A64R_T0, A64R_T0, step);
 					if (base >= 0)
 				{
-					A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
+					A64EmitStoreRt(tmpi, A64R_T0, base, disp, rt);
 				}
 				else
 				{
@@ -1703,21 +1715,29 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
 					break;
 				}
-				//ICF_BY_VAL means arg1 holds the pointer; otherwise arg1
-				//addresses the target itself, as it does for IC_ASSIGN. Reading
-				//arg1 as a value in that second case dereferences once too
-				//often: a global lands its own contents in the base register.
+				//Same convention as IC_ASSIGN: ICF_BY_VAL set means arg1 IS
+				//the lvalue, clear means arg1 holds its ADDRESS (ICAssign,
+				//BackC.ZC:200-248).
 				rt = tmpi->arg1_type_pointed_to;
 				base = -1;
-				if (tmpi->ic_flags & ICF_BY_VAL)
+				disp = 0;
+				if (!(tmpi->ic_flags & ICF_BY_VAL))
 				{
-					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					if (tmpi->arg1.type & MDF_REG)
+					{
+						base = A64Reg(tmpi->arg1.reg & 0xFF);
+						disp = tmpi->arg1.disp;
+					}
+					else
+					{
+						base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					}
 				}
 				b = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T2,
 								  tmpi->arg2.type.raw_type);
 				if (base >= 0)
 				{
-					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
+					A64EmitLoadRt(tmpi, A64R_T0, base, disp, rt);
 				}
 				else
 				{
@@ -2002,13 +2022,24 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_IN_U8:
 			case IC_IN_U16:
 			case IC_IN_U32:
+				//AArch64 has no I/O port space, and QEMU virt has nothing behind
+				//the legacy ports the kernel probes. Zero is what an absent
+				//device reads as, so a probe fails cleanly instead of trapping.
+				//Devices that matter here are memory mapped and reached through
+				//their own drivers.
+				ICA64Word(tmpi, A64Movz(A64Reg(REG_RAX), 0));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64Reg(REG_RAX));
+				break;
+
 			case IC_OUT_U8:
 			case IC_OUT_U16:
 			case IC_OUT_U32:
-				//AArch64 has no I/O port space. Device registers are memory
-				//mapped, so there is nothing to lower these to; BRK #ic_code
-				//names the gap in the disassembly and traps if reached.
-				ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				//Discarded, for the same reason. The operands are still
+				//materialised so anything on the operand stack is consumed.
+				if (tmpi->arg1.type & MDG_MASK)
+					A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				if (tmpi->arg2.type & MDG_MASK)
+					A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
 				break;
 
 			case IC_LEA:

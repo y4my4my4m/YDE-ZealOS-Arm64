@@ -189,6 +189,12 @@ U0 ParseFun(CCompCtrl *cc, CHashClass *tmp_return, U8 *name, I64 fsp_flags)
 	cc->htc.fun->size &= ~7;
 	if (cc->flags & CCF_AOT_COMPILE)
 	{
+		if (COCTarget(cc) == TARGET_A64)
+		{//Instructions are words. Code and data share the AOT buffer, so a global
+		//of an odd size leaves rip unaligned and the next function starts mid
+		//word: DriveTextAttrGet landed at 0x43B6B, one byte into drv_text_attr.
+			A64CodeAlign(cc);
+		}
 		cc->htc.fun->exe_addr = cc->aotc->rip;
 		cc->htc.fun->type |= HTF_EXPORT | HTF_RESOLVE;
 		r = COCCompile(cc, &size, &cc->htc.fun->debug_info, NULL);
