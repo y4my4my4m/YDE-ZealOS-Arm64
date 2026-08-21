@@ -73,33 +73,27 @@ Bool A64HashStrEqual(U8 *a, U8 *b)
 	return *a == *b;
 }
 
-CHash *A64HashSTF(U8 *needle_str, CHashTable *table, I64 mask,
-				  I64 *instance, CHash ***bucket)
+CHash *A64HashSTF(U8 *needle_str, CHashTable *table, I64 mask, I64 *instance)
 {//instance counts down across tables, so it is by reference.
-	CHash **pp, *tmph;
-	I64 h;
+	CHash *tmph;
+	I64	   h;
 
 	if (!*instance)
 		return NULL;
 	h = A64HashStr(needle_str) & table->mask;
-	pp = &table->body[h];
-	while (TRUE)
+	tmph = table->body[h];
+	while (tmph)
 	{
-		tmph = *pp;
-		if (!tmph)
-			return NULL;
 		if (tmph->type & mask && A64HashStrEqual(tmph->str, needle_str))
 		{
 			*instance = *instance - 1;
 			if (!*instance)
 			{
 				tmph->use_count++;
-				if (bucket)
-					*bucket = pp;
 				return tmph;
 			}
 		}
-		pp = &tmph->next;
+		tmph = tmph->next;
 	}
 	return NULL;
 }
@@ -110,7 +104,7 @@ CHash *A64HashFind(U8 *needle_str, CHashTable *table, I64 mask, I64 instance)
 
 	while (table)
 	{
-		res = A64HashSTF(needle_str, table, mask, &instance, NULL);
+		res = A64HashSTF(needle_str, table, mask, &instance);
 		if (res)
 			return res;
 		table = table->next;
@@ -121,7 +115,7 @@ CHash *A64HashFind(U8 *needle_str, CHashTable *table, I64 mask, I64 instance)
 CHash *A64HashSingleTableFind(U8 *needle_str, CHashTable *table, I64 mask,
 							  I64 instance)
 {
-	return A64HashSTF(needle_str, table, mask, &instance, NULL);
+	return A64HashSTF(needle_str, table, mask, &instance);
 }
 
 CHash **A64HashBucketFind(U8 *needle_str, CHashTable *table)
@@ -144,17 +138,26 @@ U0 A64HashAddAfter(CHash *tmph, CHash **pp)
 }
 
 Bool A64HashRemDel(CHash *tmph, CHashTable *table, I64 instance)
-{
-	CHash **pp = NULL, *found;
+{//Relinks by walking the bucket rather than carrying a CHash *** out of the
+//search: three levels of indirection in a parameter faults the compiler.
+	CHash **pp, *cur;
+	I64		inst = instance;
 
 	if (!tmph)
 		return FALSE;
-	found = A64HashSTF(tmph->str, table, tmph->type & ~HTG_FLAGS_MASK,
-					   &instance, &pp);
-	if (found != tmph || !pp)
+	if (A64HashSTF(tmph->str, table, tmph->type & ~HTG_FLAGS_MASK, &inst) != tmph)
 		return FALSE;
-	*pp = tmph->next;
-	HashDel(tmph);
-	return TRUE;
+	pp = A64HashBucketFind(tmph->str, table);
+	while (cur = *pp)
+	{
+		if (cur == tmph)
+		{
+			*pp = tmph->next;
+			HashDel(tmph);
+			return TRUE;
+		}
+		pp = &cur->next;
+	}
+	return FALSE;
 }
 

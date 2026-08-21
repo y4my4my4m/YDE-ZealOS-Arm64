@@ -569,13 +569,16 @@ U0 A64EmitBrTbz(CIntermediateCode *tmpi, I64 rip, I64 rt, I64 bit, Bool set, U8 
 U0 A64PushRegs(CIntermediateCode *tmpi, I64 mask)
 {//8-byte slots. KStartA64 clears SCTLR_EL1.SA, so SP need not stay 16-aligned,
 //and the ZealC ABI spaces stack slots 8 apart.
+//
+//The mask is already in AArch64 register numbering, so the bit index is the
+//register: A64Reg would remap 4 and 5 to SP and x29.
 	I64 i;
 
-	for (i = 0; i < REG_REGS_NUM; i++)
+	for (i = 0; i < REGA64_REGS_NUM; i++)
 	{
 		if (Bt(&mask, i))
 		{
-			ICA64Word(tmpi, A64StrPre(A64Reg(i), REGA64_SP, -8));
+			ICA64Word(tmpi, A64StrPre(i, REGA64_SP, -8));
 		}
 	}
 }
@@ -584,11 +587,11 @@ U0 A64PopRegs(CIntermediateCode *tmpi, I64 mask)
 {//Reverse order, so the pops match the pushes.
 	I64 i;
 
-	for (i = REG_REGS_NUM - 1; i >= 0; i--)
+	for (i = REGA64_REGS_NUM - 1; i >= 0; i--)
 	{
 		if (Bt(&mask, i))
 		{
-			ICA64Word(tmpi, A64LdrPost(A64Reg(i), REGA64_SP, 8));
+			ICA64Word(tmpi, A64LdrPost(i, REGA64_SP, 8));
 		}
 	}
 }
@@ -677,7 +680,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 						ICA64Word(tmpi, A64SubReg(REGA64_SP, REGA64_SP, A64R_T2));
 					}
 				}
-				if (cc->htc.fun)
+								if (cc->htc.fun)
 				{//Save the callee-saved registers this function uses, then load
 				//every register-promoted variable from its frame slot
 				//(OptPass789A.ZC:810-827). Without the second loop a parameter
@@ -707,6 +710,14 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				//different frame; not lowered.
 					ICA64Word(tmpi, A64_BRK_BASE | ((0xE7E7 & 0xFFFF) << 5));
 					break;
+				}
+								//Restore what IC_ENTER saved (OptPass789A.ZC:440-447). SP is
+				//still on the pushed block: the argument pushes around each
+				//call are popped by the callee.
+				if (cc->htc.fun)
+				{
+					A64PopRegs(tmpi, cc->htc.fun->used_reg_mask &
+							   (REGGA64_LOCAL_VARS | REGGA64_LOCAL_NON_PTR_VARS));
 				}
 				ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_FP, 0));
 				ICA64Word(tmpi, A64LdpPost(REGA64_FP, REGA64_LR, REGA64_SP, 16));
@@ -1998,7 +2009,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_CALL_END:
-				A64PopRegs(tmpi, tmpi->ic_data);
+								A64PopRegs(tmpi, tmpi->ic_data);
 				if (tmpi->res.type.mode)
 				{//ZealC returns in the x0 slot.
 					A64RegToArg(cc, tmpi, &tmpi->res, A64Reg(REG_RAX));
@@ -2017,10 +2028,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_ADD_RSP:
-				//Argument-area cleanup. Rounded to 16 to match the slot size the
-				//pushes use and to keep SP aligned.
-				A64EmitAddConst(tmpi, REGA64_SP, REGA64_SP,
-								(tmpi->ic_data + 15) & -16);
+				//Argument-area cleanup, exactly what was pushed. ZealC spaces
+				//stack slots 8 apart and KStartA64 clears SCTLR_EL1.SA, so
+				//rounding this to 16 pops a slot that was never pushed and the
+				//next argument store lands in the caller's frame.
+				A64EmitAddConst(tmpi, REGA64_SP, REGA64_SP, tmpi->ic_data);
 				break;
 
 			case IC_ADD_RSP1:

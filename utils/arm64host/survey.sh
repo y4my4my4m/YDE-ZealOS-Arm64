@@ -26,10 +26,35 @@ s = s.replace('\trm -rf "$TMPDIR"',
 # runs forever, and killing this script does not reach it. setsid gives the guest
 # its own process group so timeout can kill the whole thing.
 s = s.replace('"$QEMU_BIN_PATH/qemu-system-x86_64"',
-              'setsid timeout ${GUEST_TIMEOUT:-1000} "$QEMU_BIN_PATH/qemu-system-x86_64"')
+              'setsid timeout ${GUEST_TIMEOUT:-1500} "$QEMU_BIN_PATH/qemu-system-x86_64"')
+# ZealOS reports compile errors on its VGA console, not the serial port, so a
+# stuck guest leaves nothing in the log. A monitor socket allows a screendump.
+s = s.replace('-device isa-debug-exit',
+              '-device isa-debug-exit -monitor unix:%s/mon,server,nowait' % work, 1)
 open(dst, 'w').write(s)
 EOF
 chmod +x "$BUILD"
+
+# Screendump the guest console shortly before the timeout would kill it, so a
+# compile that never returns can still be diagnosed.
+(
+	for _ in $(seq 1 600); do [ -S "$WORK/mon" ] && break; sleep 1; done
+	sleep $(( ${GUEST_TIMEOUT:-1500} - 240 ))
+	[ -S "$WORK/mon" ] || exit 0
+	printf 'screendump %s/guest-console.ppm\n' "$WORK" \
+		| timeout 20 socat - "UNIX-CONNECT:$WORK/mon" >/dev/null 2>&1
+	# The guest is sitting at the ZealOS debugger. Type "StackRep;" at it for a
+	# backtrace, which names the call chain the screendump alone cannot.
+	{
+		for k in shift-s t a c k shift-r e p shift-semicolon; do
+			printf 'sendkey %s\n' "$k"; sleep 0.2
+		done
+		printf 'sendkey ret\n';     sleep 3
+		printf 'screendump %s/guest-bt.ppm\n' "$WORK"; sleep 2
+	} | timeout 40 socat - "UNIX-CONNECT:$WORK/mon" >/dev/null 2>&1
+) >/dev/null 2>&1 &
+SHOT_PID=$!
+trap 'kill $SHOT_PID 2>/dev/null' EXIT INT TERM
 
 AF5="$REPO/src/Misc/Auto/AutoFullDistro5.ZC"
 # A run killed before its trap fires leaves the injected compile block behind.

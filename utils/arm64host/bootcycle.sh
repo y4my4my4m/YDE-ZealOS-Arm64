@@ -12,6 +12,12 @@
 #   BRK 0xE200/0xE201   an x86 mode-switch entry
 #   BRK < 0x100         an unlowered IC opcode
 set -uo pipefail
+
+# Concurrent runs regenerate src/Kernel/*A64.ZC underneath each other.
+# fd 9 is closed for children: survey.sh and its screendump watcher would
+# otherwise inherit it and hold the lock after this script exits.
+exec 9>/tmp/bc.lock
+flock -n 9 || { echo "another bootcycle is running"; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 FW=${FW:-/usr/share/edk2/aarch64/QEMU_EFI.fd}
@@ -24,7 +30,7 @@ if [ -z "${SKIP_COMPILE:-}" ]; then
 	echo "== regenerating =="
 	"$HERE/regen.sh" | tail -2
 	echo "== compiling KernelA64 =="
-	W=$(KEEP=1 PROJECTS=/Kernel/KernelA64 timeout 1100 "$HERE/survey.sh" 2>&1 \
+	W=$(KEEP=1 PROJECTS=${PROJECTS:-/Kernel/KernelA64} timeout 1700 "$HERE/survey.sh" 9<&- 2>&1 \
 		| tee /tmp/bc_compile.log | grep -aoE "work=\S+" | cut -d= -f2)
 	grep -aE "Errs:|^modules" /tmp/bc_compile.log
 	if ! grep -qa "Errs:0" /tmp/bc_compile.log; then
