@@ -55,7 +55,22 @@ cp "$FWVARS" "$VARS"
 	-drive if=pflash,format=raw,unit=0,file="$FW",readonly=on \
 	-drive if=pflash,format=raw,unit=1,file="$VARS" \
 	-cdrom "$ISO" -device ramfb -display none -serial stdio \
-	-d int -D /tmp/bc_int.log >/tmp/bc_ser.log 2>&1
+	-monitor unix:/tmp/bc_mon,server,nowait \
+	-d int -D /tmp/bc_int.log >/tmp/bc_ser.log 2>&1 &
+QPID=$!
+# A hang produces no serial output at all, so ask the monitor where the PC is
+# before the timeout kills the guest.
+(
+	for _ in $(seq 1 60); do [ -S /tmp/bc_mon ] && break; sleep 1; done
+	sleep $((RUNSECS - 5))
+	[ -S /tmp/bc_mon ] && { printf 'info registers\n'; sleep 1
+		printf 'x/6gx 0x41000258\n'; sleep 1
+		printf 'x/6gx 0x48267868\n'; sleep 1; } \
+		| timeout 20 socat - UNIX-CONNECT:/tmp/bc_mon > /tmp/bc_regs.txt 2>&1
+) >/dev/null 2>&1 &
+RPID=$!
+wait $QPID
+kill $RPID 2>/dev/null
 rm -f "$VARS"
 
 echo

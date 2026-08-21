@@ -166,81 +166,6 @@ U0 A64EmitAbsAddr(CCompCtrl *cc, CIntermediateCode *tmpi, I64 dst, I64 val,
 	}
 }
 
-I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
-{//Materialise an operand into a register and return which one. A value already
-//in a register is used in place.
-	no_warn cc;
-	if (!(arg->type & MDG_MASK))
-	{//Null operand. The immediate carries ic_code so the trap names the arm that
-	//asked for an operand its opcode does not have.
-		ICA64Word(tmpi, A64_BRK_BASE | (((0xC000 | tmpi->ic_code) & 0xFFFF) << 5));
-		return scratch;
-	}
-	switch (Bsr(arg->type))
-	{
-		case MDf_REG:
-			return A64Reg(arg->reg & 0xFF);
-		case MDf_IMM:
-			A64EmitImm64(tmpi, scratch, arg->disp);
-			return scratch;
-		case MDf_DISP:
-			A64EmitLoadDisp(tmpi, scratch, A64Reg(arg->reg & 0xFF), arg->disp, 8);
-			return scratch;
-		case MDf_STACK:
-			//8 bytes, matching the ZealC ABI: SF_ARG1/2/3 are 8 apart, so a
-			//16-byte stride puts every argument after the first at the wrong
-			//offset. KStartA64 clears SCTLR_EL1.SA so SP need not stay
-			//16-aligned.
-			ICA64Word(tmpi, A64Ldr(scratch, REGA64_SP, 0, 8));
-			ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, 8));
-			return scratch;
-		case MDf_RIP_DISP32:
-			//disp is the absolute address, not a delta, and the loader has to
-			//relocate it.
-			A64EmitAbsAddr(cc, tmpi, scratch, arg->disp, a64_cur_rip2, a64_cur_buf);
-			ICA64Word(tmpi, A64Ldr(scratch, scratch, 0, 8));
-			return scratch;
-	}
-	//MDF_SIB and MDF_RIP_DISP32 are x86 addressing forms with no single A64
-	//instruction. They need an address computation and a literal pool; not
-	//lowered yet, so fail loudly rather than emit something wrong.
-	//Unhandled addressing mode: BRK carrying the mode bits, same reasoning.
-	ICA64Word(tmpi, A64_BRK_BASE | (((0xE000 | arg->type) & 0xFFFF) << 5));
-	return scratch;
-}
-
-U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
-{
-	no_warn cc;
-	if (!(arg->type & MDG_MASK))
-	{//MDF_NULL: the opcode produces no result.
-		return;
-	}
-	switch (Bsr(arg->type))
-	{
-		case MDf_REG:
-			if (A64Reg(arg->reg & 0xFF) != src)
-				ICA64Word(tmpi, A64MovReg(A64Reg(arg->reg & 0xFF), src));
-			return;
-		case MDf_DISP:
-			A64EmitStoreDisp(tmpi, src, A64Reg(arg->reg & 0xFF), arg->disp, 8);
-			return;
-		case MDf_STACK:
-			ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 8));
-			ICA64Word(tmpi, A64Str(src, REGA64_SP, 0, 8));
-			return;
-		case MDf_RIP_DISP32:
-			A64EmitAbsAddr(cc, tmpi, A64R_T2, arg->disp, a64_cur_rip2, a64_cur_buf);
-			ICA64Word(tmpi, A64Str(src, A64R_T2, 0, 8));
-			return;
-	}
-	ICA64Word(tmpi, A64_BRK_BASE | (((0xD000 | tmpi->ic_code) & 0xFFFF) << 5));
-}
-
-//--- Size-aware access ------------------------------------------------------
-//Operands carry a raw type; a byte store must not write eight bytes. x86 gets
-//this from the operand-size prefix, so the size has to be reconstructed here.
-
 I64 A64RtSize(I64 rt)
 {//Bytes an lvalue of this raw type occupies.
 	switch (rt & RTG_MASK)
@@ -281,6 +206,84 @@ U0 A64EmitStoreRt(CIntermediateCode *tmpi, I64 src, I64 base, I64 disp, I64 rt)
 {
 	A64EmitStoreDisp(tmpi, src, base, disp, A64RtSize(rt));
 }
+
+I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
+{//Materialise an operand into a register and return which one. A value already
+//in a register is used in place.
+	no_warn cc;
+	if (!(arg->type & MDG_MASK))
+	{//Null operand. The immediate carries ic_code so the trap names the arm that
+	//asked for an operand its opcode does not have.
+		ICA64Word(tmpi, A64_BRK_BASE | (((0xC000 | tmpi->ic_code) & 0xFFFF) << 5));
+		return scratch;
+	}
+	switch (Bsr(arg->type))
+	{
+		case MDf_REG:
+			return A64Reg(arg->reg & 0xFF);
+		case MDf_IMM:
+			A64EmitImm64(tmpi, scratch, arg->disp);
+			return scratch;
+		case MDf_DISP:
+			//The low byte of CICType is the raw type. Loading eight bytes
+			//regardless reads whatever follows a narrow global.
+			A64EmitLoadRt(tmpi, scratch, A64Reg(arg->reg & 0xFF), arg->disp,
+						  arg->type & 0xFF);
+			return scratch;
+		case MDf_STACK:
+			//8 bytes, matching the ZealC ABI: SF_ARG1/2/3 are 8 apart, so a
+			//16-byte stride puts every argument after the first at the wrong
+			//offset. KStartA64 clears SCTLR_EL1.SA so SP need not stay
+			//16-aligned.
+			ICA64Word(tmpi, A64Ldr(scratch, REGA64_SP, 0, 8));
+			ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, 8));
+			return scratch;
+		case MDf_RIP_DISP32:
+			//disp is the absolute address, not a delta, and the loader has to
+			//relocate it.
+			A64EmitAbsAddr(cc, tmpi, scratch, arg->disp, a64_cur_rip2, a64_cur_buf);
+			A64EmitLoadRt(tmpi, scratch, scratch, 0, arg->type & 0xFF);
+			return scratch;
+	}
+	//MDF_SIB and MDF_RIP_DISP32 are x86 addressing forms with no single A64
+	//instruction. They need an address computation and a literal pool; not
+	//lowered yet, so fail loudly rather than emit something wrong.
+	//Unhandled addressing mode: BRK carrying the mode bits, same reasoning.
+	ICA64Word(tmpi, A64_BRK_BASE | (((0xE000 | arg->type) & 0xFFFF) << 5));
+	return scratch;
+}
+
+U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
+{
+	no_warn cc;
+	if (!(arg->type & MDG_MASK))
+	{//MDF_NULL: the opcode produces no result.
+		return;
+	}
+	switch (Bsr(arg->type))
+	{
+		case MDf_REG:
+			if (A64Reg(arg->reg & 0xFF) != src)
+				ICA64Word(tmpi, A64MovReg(A64Reg(arg->reg & 0xFF), src));
+			return;
+		case MDf_DISP:
+			A64EmitStoreDisp(tmpi, src, A64Reg(arg->reg & 0xFF), arg->disp, 8);
+			return;
+		case MDf_STACK:
+			ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 8));
+			ICA64Word(tmpi, A64Str(src, REGA64_SP, 0, 8));
+			return;
+		case MDf_RIP_DISP32:
+			A64EmitAbsAddr(cc, tmpi, A64R_T2, arg->disp, a64_cur_rip2, a64_cur_buf);
+			A64EmitStoreRt(tmpi, src, A64R_T2, 0, arg->type & 0xFF);
+			return;
+	}
+	ICA64Word(tmpi, A64_BRK_BASE | (((0xD000 | tmpi->ic_code) & 0xFFFF) << 5));
+}
+
+//--- Size-aware access ------------------------------------------------------
+//Operands carry a raw type; a byte store must not write eight bytes. x86 gets
+//this from the operand-size prefix, so the size has to be reconstructed here.
 
 U0 A64EmitExtendRt(CIntermediateCode *tmpi, I64 dst, I64 rt)
 {//Narrow a 64-bit register to the raw type, as an x86 partial-register write
@@ -359,6 +362,12 @@ I64 A64ArgToRegRt(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scrat
 	if ((arg->type & MDG_MASK) && Bsr(arg->type) == MDf_DISP)
 	{
 		A64EmitLoadRt(tmpi, scratch, A64Reg(arg->reg & 0xFF), arg->disp, rt);
+		return scratch;
+	}
+	if ((arg->type & MDG_MASK) && Bsr(arg->type) == MDf_RIP_DISP32)
+	{
+		A64EmitAbsAddr(cc, tmpi, scratch, arg->disp, a64_cur_rip2, a64_cur_buf);
+		A64EmitLoadRt(tmpi, scratch, scratch, 0, rt);
 		return scratch;
 	}
 	return A64ArgToReg(cc, tmpi, arg, scratch);
@@ -464,7 +473,7 @@ U0 A64EmitSwitch(CCompCtrl *cc, CIntermediateCode *tmpi, I64 rip, Bool nobound,
 //The narrow CMF_*_JMP_TABLE encodings x86 picks are never set on this path, so
 //entries stay 4 bytes and hold whole addresses: one LDR reaches an entry.
 	CCodeMisc	*lb = tmpi->ic_data;
-	I64			 r, b, disp;
+	I64			 r, b, disp, tbl;
 
 	r = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 	if (r != A64R_T0)
@@ -492,7 +501,13 @@ U0 A64EmitSwitch(CCompCtrl *cc, CIntermediateCode *tmpi, I64 rip, Bool nobound,
 			ICA64Word(tmpi, A64B(disp - 4));
 		}
 	}
-	A64EmitAbsAddr(cc, tmpi, A64R_T1, lb->addr, rip2, buf);
+	//lb->addr is an offset within this function's code, so it needs the same
+	//base the entries get: aotc->rip under AOT, buf when jitting.
+	if (buf && cc->flags & CCF_AOT_COMPILE)
+		tbl = lb->addr + cc->aotc->rip;
+	else
+		tbl = lb->addr + buf;
+	A64EmitAbsAddr(cc, tmpi, A64R_T1, tbl, rip2, buf);
 	ICA64Word(tmpi, A64LdrReg(A64R_T2, A64R_T1, r, 4, A64X_LSL, 1));
 	ICA64Word(tmpi, A64Br(A64R_T2));
 }
@@ -611,6 +626,8 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	I64					 base, bitn, lvoff, mask, rt, step, disp, bits;
 	CAOTHeapGlobal		*tmphg;
 	CAOTImportExport	*tmpie;
+	CAOTAbsAddr			*tmpa;
+	U8					*ptr;
 	CAOT				*tmpaot;
 	CHashClass			*tmpc;
 	CExternUsage		*tmpeu;
@@ -2640,6 +2657,42 @@ a64_skip_copy:
 			if (buf)
 				MemCopy(buf + rip, lb->str, lb->st_len);
 			rip += lb->st_len;
+		}
+		else if (lb->type == CMT_JMP_TABLE)
+		{//Whole addresses, 4 bytes each: A64EmitSwitch never sets the narrow
+		//CMF_*_JMP_TABLE forms. Without this the table has no address and the
+		//switch loads its base from a literal still holding INVALID_PTR.
+			rip = (rip + 3) & -4;
+			lb->addr = rip;
+			if (buf)
+			{
+				ptr = buf + lb->addr;
+				for (i = 0; i < lb->range; i++)
+				{
+					if (cc->flags & CCF_AOT_COMPILE &&
+						!(cc->flags & CCF_NO_ABSS))
+					{
+						tmpa = CAlloc(sizeof(CAOTAbsAddr));
+						tmpa->next = aotc->abss;
+						tmpa->type = AAT_ADD_U32;
+						aotc->abss = tmpa;
+						tmpa->rip = aotc->rip + lb->addr + i << 2;
+						*ptr(U32 *)++ = lb->jmp_table[i]->addr + aotc->rip;
+					}
+					else
+						*ptr(U32 *)++ = lb->jmp_table[i]->addr + buf;
+				}
+			}
+			rip += lb->range << 2;
+		}
+		else if (lb->type == CMT_FLOAT_CONSTS)
+		{
+			rip = (rip + 7) & -8;
+			lb->addr = rip;
+			if (buf)
+				MemCopy(buf + lb->addr, lb->float_consts,
+						lb->num_consts * sizeof(F64));
+			rip += lb->num_consts * sizeof(F64);
 		}
 		lb = lb->next;
 	}

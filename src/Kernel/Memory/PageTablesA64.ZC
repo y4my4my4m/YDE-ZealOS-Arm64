@@ -7,12 +7,16 @@ SYS_INIT_16MEG_SYS_CODE_BP::
 				BRK			0xA0CC
 }
 
+I64 mem_pte_scratch;
+
 I64 *MemPageTable(U8 *a)
-{//Point to page table entry for address.
-	if (Bt(&mem_page_size, 30))
-		return *MEM_PML3(U64 *) + a >> 30 * 8;
-	else
-		return *MEM_PML2(U64 *) + a >> 21 * 8;
+{//No page table walk. AArch64 translation uses TTBR0/TTBR1 and a descriptor
+//format with none of x86's PML layout, and the kernel does not own the tables
+//Limine leaves in place. Callers read a PTE, set cache bits and write it back,
+//so they get a scratch word: the memory type they ask for is whatever the
+//bootloader mapped.
+	no_warn a;
+	return &mem_pte_scratch;
 }
 
 #define MSR_IA32_PAT	0x277

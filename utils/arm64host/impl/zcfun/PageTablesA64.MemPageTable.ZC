@@ -1,0 +1,11 @@
+I64 mem_pte_scratch;
+
+I64 *MemPageTable(U8 *a)
+{//No page table walk. AArch64 translation uses TTBR0/TTBR1 and a descriptor
+//format with none of x86's PML layout, and the kernel does not own the tables
+//Limine leaves in place. Callers read a PTE, set cache bits and write it back,
+//so they get a scratch word: the memory type they ask for is whatever the
+//bootloader mapped.
+	no_warn a;
+	return &mem_pte_scratch;
+}

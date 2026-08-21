@@ -57,7 +57,11 @@ repo, here = sys.argv[1], sys.argv[2]
 for f in sorted(glob.glob(os.path.join(here, 'impl/zcfun/*.ZC'))):
     stem = os.path.basename(f)[:-3]
     a64, fun = stem.split('.', 1)
-    dst = os.path.join(repo, 'src/Kernel', a64 + '.ZC')
+    hits = glob.glob(os.path.join(repo, 'src/Kernel', a64 + '.ZC')) or \
+           glob.glob(os.path.join(repo, 'src/Kernel', '*', a64 + '.ZC'))
+    if not hits:
+        raise SystemExit('%s: no %s.ZC under src/Kernel' % (stem, a64))
+    dst = hits[0]
     src = open(dst, encoding='latin1').read()
     m = re.search(r'^[A-Za-z_][A-Za-z0-9_ *]*\b' + re.escape(fun) + r'\s*\(',
                   src, re.M)

@@ -310,6 +310,10 @@ INIT = """U0 KStartA64()
 //Spelled out rather than |= because the compound-assignment arm reads a direct
 //lvalue as a value and dereferences it again.
 \tsys_run_level = sys_run_level | (1 << RLf_16MEG_SYSTEM_HEAP_CTRL);
+//x86 sets this from its own paging setup. MEM_PAGE_SIZE is DU64 0 here, and a
+//zero page size makes every "a += mem_page_size" page walk spin forever.
+//4K is the granule Limine maps with.
+\tmem_page_size = 0x1000;
 //Proof of life on the display, before the kernel's own graphics exist. Also a
 //layout check: zealbooter writes these fields into the module at fixed offsets
 //in its struct CKernel, past mem_E820, so a correct picture means the data
