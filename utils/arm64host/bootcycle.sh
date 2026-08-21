@@ -65,10 +65,11 @@ QPID=$!
 (
 	for _ in $(seq 1 60); do [ -S /tmp/bc_mon ] && break; sleep 1; done
 	sleep $((RUNSECS - 5))
+	# One connection: reconnecting races with the guest being torn down.
 	[ -S /tmp/bc_mon ] && { printf 'info registers\n'; sleep 1
-		printf 'x/6gx 0x41000258\n'; sleep 1
-		printf 'x/6gx 0x48267868\n'; sleep 1; } \
-		| timeout 20 socat - UNIX-CONNECT:/tmp/bc_mon > /tmp/bc_regs.txt 2>&1
+		printf 'x/16gx 0x41000268\n'; sleep 1
+		printf 'x/32gx 0x41000000\n'; sleep 1; } \
+		| timeout 25 socat - UNIX-CONNECT:/tmp/bc_mon > /tmp/bc_regs.txt 2>&1
 ) >/dev/null 2>&1 &
 RPID=$!
 wait $QPID

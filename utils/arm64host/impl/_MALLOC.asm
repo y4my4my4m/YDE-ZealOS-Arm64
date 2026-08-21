@@ -14,9 +14,13 @@
 //inside the region Limine reports usable from 0x40000000.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
+//48 for the header, 32 of slack, then rounded to 32. The slack is not padding
+//for its own sake: SysGlobalsInit fills pow10_I64[1..617] out of a 617-element
+//CAlloc, and x86 survives that because its MAlloc rounds sizes up. Exact-fit
+//blocks turn the same overrun into corruption of the next allocation.
 				LDR			X0, [X29, 0x10]
-				ADD			X0, X0, 55
-				AND			X0, X0, -8
+				ADD			X0, X0, 111
+				AND			X0, X0, -32
 				MOVZ		X1, 0xFFF0
 				MOVK		X1, 0x40FF, LSL 16
 				MOVZ		X3, 0x4100, LSL 16

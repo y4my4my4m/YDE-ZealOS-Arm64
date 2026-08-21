@@ -130,6 +130,13 @@ U0 A64EmitStoreDisp(CIntermediateCode *tmpi, I64 src, I64 base, I64 disp, I64 sz
 	}
 }
 
+I64 A64Brk(I64 imm)
+{//BRK carries a 16-bit immediate in bits 20:5.
+	I64 v = imm & 0xFFFF;
+
+	return A64_BRK_BASE | v << 5;
+}
+
 I64 A64EmitLit64(CIntermediateCode *tmpi, I64 dst, I64 val, I64 rip2)
 {//Load a 64-bit value from an inline literal and return the literal's
 //module-relative offset, so the caller can attach whatever relocation it needs.
@@ -212,11 +219,10 @@ U0 A64EmitStoreRt(CIntermediateCode *tmpi, I64 src, I64 base, I64 disp, I64 rt)
 I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
 {//Materialise an operand into a register and return which one. A value already
 //in a register is used in place.
-	no_warn cc;
 	if (!(arg->type & MDG_MASK))
 	{//Null operand. The immediate carries ic_code so the trap names the arm that
 	//asked for an operand its opcode does not have.
-		ICA64Word(tmpi, A64_BRK_BASE | (((0xC000 | tmpi->ic_code) & 0xFFFF) << 5));
+		ICA64Word(tmpi, A64Brk(0xC000 | tmpi->ic_code));
 		return scratch;
 	}
 	switch (Bsr(arg->type))
@@ -251,13 +257,12 @@ I64 A64ArgToReg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch
 	//instruction. They need an address computation and a literal pool; not
 	//lowered yet, so fail loudly rather than emit something wrong.
 	//Unhandled addressing mode: BRK carrying the mode bits, same reasoning.
-	ICA64Word(tmpi, A64_BRK_BASE | (((0xE000 | arg->type) & 0xFFFF) << 5));
+	ICA64Word(tmpi, A64Brk(0xE000 | arg->type));
 	return scratch;
 }
 
 U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
 {
-	no_warn cc;
 	if (!(arg->type & MDG_MASK))
 	{//MDF_NULL: the opcode produces no result.
 		return;
@@ -280,7 +285,7 @@ U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
 			A64EmitStoreRt(tmpi, src, A64R_T2, 0, arg->type & 0xFF);
 			return;
 	}
-	ICA64Word(tmpi, A64_BRK_BASE | (((0xD000 | tmpi->ic_code) & 0xFFFF) << 5));
+	ICA64Word(tmpi, A64Brk(0xD000 | tmpi->ic_code));
 }
 
 //--- Size-aware access ------------------------------------------------------
@@ -724,7 +729,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				if (cc->htc.fun && Bt(&cc->htc.fun->flags, Ff_INTERRUPT))
 				{//An interrupt return needs ERET off ELR_EL1/SPSR_EL1 and a
 				//different frame; not lowered.
-					ICA64Word(tmpi, A64_BRK_BASE | ((0xE7E7 & 0xFFFF) << 5));
+					ICA64Word(tmpi, A64Brk(0xE7E7));
 					break;
 				}
 								//Restore what IC_ENTER saved (OptPass789A.ZC:440-447). SP is
@@ -994,7 +999,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				else
 				{
 					//F64 modulo, ICFMod expands FPREM. No float lowering here.
-					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+					ICA64Word(tmpi, A64Brk(tmpi->ic_code));
 				}
 				break;
 			case IC_MOD_U64:
@@ -1367,7 +1372,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 							//MDF_SIB, MDF_IMM and MDF_STACK bit bases. x86 loads
 							//these into a register and bit-tests the register,
 							//which drops the memory bit base. Not reproduced.
-							ICA64Word(tmpi, A64_BRK_BASE | (((0xE200 | tmpi->arg2.type) & 0xFFFF) << 5));
+							ICA64Word(tmpi, A64Brk(0xE200 | tmpi->arg2.type));
 							break;
 					}
 				}
@@ -1723,7 +1728,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC__MM:
 				if (!(tmpi->ic_flags & ICF_USE_INT))
 				{//ICFPostIncDec is not lowered.
-					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
+					ICA64Word(tmpi, A64Brk(0x8000 | tmpi->ic_code));
 					break;
 				}
 				step = 1;
@@ -1773,7 +1778,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_MM_:
 				if (!(tmpi->ic_flags & ICF_USE_INT))
 				{//ICFPreIncDec is not lowered.
-					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
+					ICA64Word(tmpi, A64Brk(0x8000 | tmpi->ic_code));
 					break;
 				}
 				step = 1;
@@ -1869,7 +1874,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_SUB_EQU:
 				if (!(tmpi->ic_flags & ICF_USE_INT))
 				{//ICFOpEqu drives the x87 stack; no float lowering here yet.
-					ICA64Word(tmpi, A64_BRK_BASE | (((0x8000 | tmpi->ic_code) & 0xFFFF) << 5));
+					ICA64Word(tmpi, A64Brk(0x8000 | tmpi->ic_code));
 					break;
 				}
 				//Same convention as IC_ASSIGN: ICF_BY_VAL set means arg1 IS
@@ -2365,7 +2370,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 							//MDF_SIB, MDF_IMM and MDF_STACK bit bases. x86 loads
 							//these into a register and bit-tests the register, which
 							//drops the memory bit base. Not reproduced.
-							ICA64Word(tmpi, A64_BRK_BASE | (((0xE200 | bt_ba->type) & 0xFFFF) << 5));
+							ICA64Word(tmpi, A64Brk(0xE200 | bt_ba->type));
 							break;
 					}
 				}
@@ -2628,7 +2633,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				//immediate. Traps loudly if such code is ever run. Doing this
 				//in-line beats logging from inside the compiler, which is not a
 				//safe place for file I/O.
-				ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				ICA64Word(tmpi, A64Brk(tmpi->ic_code));
 				break;
 		}
 

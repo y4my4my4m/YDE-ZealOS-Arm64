@@ -33,14 +33,18 @@ Bool A64HashStrEqual(U8 *a, U8 *b)
 CHash *A64HashSTF(U8 *needle_str, CHashTable *table, I64 mask, I64 *instance)
 {//instance counts down across tables, so it is by reference.
 	CHash *tmph;
-	I64	   h;
+	I64	   h, guard;
 
 	if (!*instance)
 		return NULL;
 	h = A64HashStr(needle_str) & table->mask;
 	tmph = table->body[h];
+	guard = 0;
 	while (tmph)
 	{
+		guard++;
+		if (guard > 1 << 16)
+			return NULL;
 		if (tmph->type & mask && A64HashStrEqual(tmph->str, needle_str))
 		{
 			*instance = *instance - 1;
