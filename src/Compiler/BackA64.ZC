@@ -656,12 +656,27 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_ASSIGN:
-				//arg1 addresses the target, so the store keeps arg1's addressing
-				//mode and takes its size from arg1_type_pointed_to (ICAssign,
-				//BackFA.ZC:200-211).
+				//ICF_BY_VAL says arg1 IS the lvalue; clear, arg1 holds its
+				//ADDRESS (ICAssign, BackC.ZC:200-248). Missing that made an
+				//MDf_REG arg1 a register destination, so the store became a
+				//register move that both dropped the assignment and overwrote
+				//the pointer every later field write was based on.
 				rt = tmpi->arg1_type_pointed_to;
 				a = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T0, rt);
-				A64RegToArgRt(cc, tmpi, &tmpi->arg1, a, rt);
+				if (tmpi->ic_flags & ICF_BY_VAL)
+				{
+					A64RegToArgRt(cc, tmpi, &tmpi->arg1, a, rt);
+				}
+				else if (tmpi->arg1.type & MDF_REG)
+				{//The address is in a register: store through it.
+					A64EmitStoreRt(tmpi, a, A64Reg(tmpi->arg1.reg & 0xFF),
+								   tmpi->arg1.disp, rt);
+				}
+				else
+				{//Fetch the address first, then store through it.
+					base = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
+					A64EmitStoreRt(tmpi, a, base, 0, rt);
+				}
 				if (tmpi->res.type & MDG_MASK)
 					A64RegToArgRt(cc, tmpi, &tmpi->res, a, rt);
 				break;

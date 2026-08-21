@@ -1,3 +1,8 @@
+//Register variables come from the target's model, not cmp's. cmp's maps are
+//built once from the x86 masks (CInit.ZC:466-479), so on AArch64 they placed
+//register variables in x6, x7, x10, x11, x14, x15 and non-pointer ones in x12
+//and x13 -- x10-x13 being A64R_T0..T3, the emitter's own scratch, which
+//destroyed a register variable on every operand it materialised.
 U0 OptPass3(CCompCtrl *cc, COptReg *reg_offsets)
 {
 	CHashClass			*tmpc, *tmpc1, *tmpc2;
@@ -624,20 +629,20 @@ so we only use R12 and R13 as non-pointer register variables, such as index vari
 			{
 				if (Bt(&cc->flags, CCf_PASS_TRACE_PRESENT))
 					"Fun:%s\n", cc->htc.fun->str;
-				if (j > cmp.num_reg_vars)
+				if (j > reg_model->num_reg_vars)
 				{
 					l = 0;
-					for (i = 0; i < j && l < cmp.num_non_ptr_vars; i++)
+					for (i = 0; i < j && l < reg_model->num_non_ptr_vars; i++)
 					{
 						tmpm = mv[i].m;
 						tmpc = OptClassFwd(tmpm->member_class);
 						if (!tmpc->ptr_stars_count && !tmpm->dim.next)
 						{
-							while (l < cmp.num_non_ptr_vars && Bts(&cc->htc.fun->used_reg_mask, cmp.non_ptr_vars_map[l]))
+							while (l < reg_model->num_non_ptr_vars && Bts(&cc->htc.fun->used_reg_mask, reg_model->non_ptr_vars_map[l]))
 								l++;
-							if (l < cmp.num_non_ptr_vars)
+							if (l < reg_model->num_non_ptr_vars)
 							{
-								tmpm->reg = cmp.non_ptr_vars_map[l++];
+								tmpm->reg = reg_model->non_ptr_vars_map[l++];
 								reg_offsets[tmpm->reg].offset = mv[i].offset_start;
 								reg_offsets[tmpm->reg].m = tmpm;
 								if (Bt(&cc->flags, CCf_PASS_TRACE_PRESENT))
@@ -655,17 +660,17 @@ so we only use R12 and R13 as non-pointer register variables, such as index vari
 					}
 				}
 				l = 0;
-				for (i = 0; i < j && l < cmp.num_reg_vars;i++)
+				for (i = 0; i < j && l < reg_model->num_reg_vars;i++)
 				{
 					tmpm = mv[i].m;
 //if not just flagged as register variable
 					if (mv[i].offset_start && (!mv[i].m->dim.next || tmpm->offset > 0 && StrCompare(tmpm->str, "argv")))
 					{
-						while (l < cmp.num_reg_vars && Bts(&cc->htc.fun->used_reg_mask, cmp.to_reg_vars_map[l]))
+						while (l < reg_model->num_reg_vars && Bts(&cc->htc.fun->used_reg_mask, reg_model->to_reg_vars_map[l]))
 							l++;
-						if (l < cmp.num_reg_vars)
+						if (l < reg_model->num_reg_vars)
 						{
-							tmpm->reg = cmp.to_reg_vars_map[l++];
+							tmpm->reg = reg_model->to_reg_vars_map[l++];
 							reg_offsets[tmpm->reg].offset = mv[i].offset_start;
 							reg_offsets[tmpm->reg].m = tmpm;
 							if (Bt(&cc->flags, CCf_PASS_TRACE_PRESENT))
