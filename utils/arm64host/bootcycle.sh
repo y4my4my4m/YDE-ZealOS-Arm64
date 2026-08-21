@@ -29,6 +29,8 @@ if [ -z "${SKIP_COMPILE:-}" ]; then
 	# edit to mkkstart.py / mkstubs.py / impl/ silently does not reach the build.
 	echo "== regenerating =="
 	"$HERE/regen.sh" | tail -2
+	python3 "$HERE/bracecheck.py" "$REPO"/src/Compiler/BackA64*.ZC \
+		|| { echo "BRACE CHECK FAILED"; exit 1; }
 	echo "== compiling KernelA64 =="
 	W=$(KEEP=1 PROJECTS=${PROJECTS:-/Kernel/KernelA64} timeout 1700 "$HERE/survey.sh" 9<&- 2>&1 \
 		| tee /tmp/bc_compile.log | grep -aoE "work=\S+" | cut -d= -f2)

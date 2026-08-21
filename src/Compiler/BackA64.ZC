@@ -18,6 +18,7 @@
 I64  a64_cur_rip2 = 0;	//module-relative address of the IC being emitted
 U8  *a64_cur_buf = NULL;	//output buffer, NULL on the sizing passes
 
+
 #define A64_BRK_BASE	0xD4200000	//BRK #imm16, imm at bits 20:5
 
 #define A64R_T0 	10
@@ -148,8 +149,8 @@ I64 A64EmitLit64(CIntermediateCode *tmpi, I64 dst, I64 val, I64 rip2)
 	return lit_rip;
 }
 
-U0 A64EmitAbsAddr(CCompCtrl *cc, CIntermediateCode *tmpi, I64 dst, I64 val,
-				  I64 rip2, U8 *buf)
+I64 A64EmitAbsAddr(CCompCtrl *cc, CIntermediateCode *tmpi, I64 dst, I64 val,
+				   I64 rip2, U8 *buf)
 {//A module address the loader must relocate: AAT_ADD_U64 adds the module base
 //to the literal, exactly as it does for the x86 MOV imm64.
 	CAOTAbsAddr *tmpa;
@@ -164,6 +165,7 @@ U0 A64EmitAbsAddr(CCompCtrl *cc, CIntermediateCode *tmpi, I64 dst, I64 val,
 		cc->aotc->abss = tmpa;
 		tmpa->rip = lit_rip;
 	}
+	return lit_rip;
 }
 
 I64 A64RtSize(I64 rt)
@@ -491,15 +493,12 @@ U0 A64EmitSwitch(CCompCtrl *cc, CIntermediateCode *tmpi, I64 rip, Bool nobound,
 			disp = 0;
 		}
 		//HS, not GE: the index is compared unsigned, as JAE does.
-		if (-1048576 <= disp <= 1048572)
-		{
-			ICA64Word(tmpi, A64BCond(A64C_HS, disp));
-		}
-		else
-		{
-			ICA64Word(tmpi, A64BCond(A64C_LO, 8));
-			ICA64Word(tmpi, A64B(disp - 4));
-		}
+		//Always the two-instruction form. Choosing on range makes this arm's
+		//size depend on addresses that its own size moves, so pass 9 never
+		//settles and the jump table lands at an offset the base literal was
+		//written before.
+		ICA64Word(tmpi, A64BCond(A64C_LO, 8));
+		ICA64Word(tmpi, A64B(disp - 4));
 	}
 	//lb->addr is an offset within this function's code, so it needs the same
 	//base the entries get: aotc->rip under AOT, buf when jitting.
