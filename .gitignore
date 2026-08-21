@@ -77,3 +77,4 @@ src/Apps/OpenEmpire/*.SAV
 build/vars-arm64.fd
 build/YDE-arm64-*.iso
 build/KernelA64.ZXE
+utils/arm64host/__pycache__/

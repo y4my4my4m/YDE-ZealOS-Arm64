@@ -49,6 +49,29 @@ ended it was reading the machine rather than the source.
   function in the x86 Kernel.ZXE showed `fildll` on one side and a bit-copying
   `fmov` on the other, which named the missing flags outright.
 
+## The next defect: branches into inline literals
+
+`litcheck.py` reports 11 in CompilerA64.ZXE and 8 in KernelA64.ZXE. A64EmitLit64
+emits `LDR <lit>,#8 / B #12 / 8 bytes`; those 8 bytes are data, and a branch that
+lands on them faults with EC 0. This is what stops the boot now: LexCharGet's
+`goto lgc_here` is `b #60` at module +0x8484 and reaches +0x84C0, the second word
+of a jump table's base literal.
+
+Four of the eleven branches share one target, so the label is wrong rather than
+the branches. The targets split evenly between the first and second word of a
+literal, so there is no single off-by-N.
+
+Ruled out: pass-to-pass layout drift. COCCompileA64's fixed point stops when the
+total size stops changing, and equal size does not mean equal layout, so
+iterating until a position-weighted sum of every label address also stops
+changing looked like the cause. It is not: with that loop the count went from 11
+to 11 (the two additions were large backward "branches" in data, which litcheck
+cannot tell from code). The change was reverted.
+
+Still to check: whether these labels are ever placed at an IC that emits a
+literal, i.e. whether the label address is recorded before or after the literal
+within the same IC.
+
 ## Known limits
 
 - Nothing dispatches interrupts. IntInit1 allocates dev.idt and IntEntrySet
