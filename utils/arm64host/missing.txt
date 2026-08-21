@@ -1,4 +1,4 @@
-modules 1, instructions 126226, traps 351
+modules 1, instructions 126310, traps 351
 
 unlowered opcodes, by frequency:
        53   83 IC_SWITCH

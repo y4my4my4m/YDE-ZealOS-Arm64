@@ -298,6 +298,39 @@ INIT = """U0 KStartA64()
 //Spelled out rather than |= because the compound-assignment arm reads a direct
 //lvalue as a value and dereferences it again.
 \tsys_run_level = sys_run_level | (1 << RLf_16MEG_SYSTEM_HEAP_CTRL);
+//Proof of life on the display, before the kernel's own graphics exist. Also a
+//layout check: zealbooter writes these fields into the module at fixed offsets
+//in its struct CKernel, past mem_E820, so a correct picture means the data
+//KStartA64 carries still lines up with what the booter expects.
+\t{
+\t\tU8	*fb = sys_framebuffer_addr;
+\t\tI64	 x, y, w = sys_framebuffer_width, h = sys_framebuffer_height;
+\t\tI64	 pitch = sys_framebuffer_pitch;
+
+\t\tif (fb && w && h && pitch)
+\t\t{
+\t\t\ty = 0;
+\t\t\twhile (y < h)
+\t\t\t{
+\t\t\t\tx = 0;
+\t\t\t\twhile (x < w)
+\t\t\t\t{
+//Bands: blue, then a lighter stripe every 64 rows, so a torn or wrongly pitched
+//buffer is obvious rather than a flat colour that could be anything.
+\t\t\t\t\tif (y & 64)
+\t\t\t\t\t{
+\t\t\t\t\t\t(fb + y * pitch)(U32 *)[x] = 0x2244AA;
+\t\t\t\t\t}
+\t\t\t\t\telse
+\t\t\t\t\t{
+\t\t\t\t\t\t(fb + y * pitch)(U32 *)[x] = 0x112255;
+\t\t\t\t\t}
+\t\t\t\t\tx++;
+\t\t\t\t}
+\t\t\t\ty++;
+\t\t\t}
+\t\t}
+\t}
 \tTaskInit(SYS_FIXED_AREA + CSysFixedArea.system, MEM_SYSTEM_STACK);
 \tKMain;
 }
