@@ -39,10 +39,27 @@ which is the 0x40000000 that gets called.
   Operand materialisation order was wrong (x86 does arg2 first) and is fixed,
   but that did not move the boot.
 
+## The allocator rules out the other reading
+
+_MALLOC rounds a request to `(size + 111) & ~31` and returns `block + 48`, so a
+0x30-byte CKeyDevEntry occupies 0x80 and payloads are 0x80 apart. 0x41042B00 and
+0x41042B10 cannot both be allocations. The 0x80 at 0x41042B08 is the size field
+of a block at 0x41042AE0, whose payload is 0x41042B10 -- the node. 0x41042B00 is
+not a payload at all, it is that block's header.
+
 ## What that leaves
 
-`pred->next = entry` and `entry->last = pred` are adjacent stores from the same
-register, so they cannot disagree. Since they do, `head.next` is being written
+The inlined QueueInsert loads entry into x11 once and does not reload it:
+
+    ldur x11, [x29, -0x10]      entry
+    ldur x10, [x29, -0x8]       pred
+    ldr  x12, [x10]             old = pred->next
+    str  x11, [x10]             pred->next = entry
+    str  x12, [x11]             entry->next = old
+    str  x10, [x11, #8]         entry->last = pred
+    str  x11, [x12, #8]         old->last = entry
+
+so `pred->next` and `entry->last` cannot disagree. Since they do, `head.next` is being written
 by something other than that store -- a later KeyDevAdd, or KbdMouseInit's own
 registration. Three entries go into this chain: KDInputFilterPutKey (priority
 0x40000000), KDRawPutKey (0x60000000), and whatever KbdMouseInit adds. Dump the
