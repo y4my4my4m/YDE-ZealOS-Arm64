@@ -2546,8 +2546,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_QUEUE_INSERT:
 				//arg1 is the predecessor, arg2 the node; insert after arg1
 				//(ICQueueInsert, BackC.ZC:428-452).
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				//arg2 before arg1, as ICQueueInsert does (BackC.ZC:432-445):
+				//a stack operand is consumed where it is materialised, so the
+				//order decides which value each register receives.
 				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				ICA64Word(tmpi, A64Ldr(A64R_T2, a, 0, 8));
 				ICA64Word(tmpi, A64Str(b, a, 0, 8));
 				ICA64Word(tmpi, A64Str(A64R_T2, b, 0, 8));
@@ -2558,8 +2561,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_QUEUE_INSERT_REV:
 				//arg1 is the successor; insert before it (ICQueueInsertRev,
 				//BackC.ZC:453-477).
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				//arg2 before arg1, as ICQueueInsert does (BackC.ZC:432-445):
+				//a stack operand is consumed where it is materialised, so the
+				//order decides which value each register receives.
 				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				ICA64Word(tmpi, A64Ldr(A64R_T2, a, 8, 8));
 				ICA64Word(tmpi, A64Str(b, A64R_T2, 0, 8));
 				ICA64Word(tmpi, A64Str(a, b, 0, 8));
