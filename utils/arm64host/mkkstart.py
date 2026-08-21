@@ -275,7 +275,7 @@ INIT = """U0 KStartA64()
 \t\tCHeapCtrl\t*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
 
 \t\thc->hc_signature = HEAP_CTRL_SIGNATURE_VAL;
-\t\thc->bp\t\t\t = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
+\t\thc->bp\t\t\t = 0x45000000;
 //An empty used list points at the CMemUsed the CHeapCtrl overlaps.
 \t\thc->next_um\t\t = (&hc->next_um)(U8 *) - offset(CMemUsed.next);
 \t\thc->last_um\t\t = hc->next_um;
@@ -285,6 +285,11 @@ INIT = """U0 KStartA64()
 \t\tsys->data_heap\t\t= hc;
 \t\tsys->task_signature = TASK_SIGNATURE_VAL;
 \t}
+//x86 builds the code block pool in SYS_INIT_16MEG_SYS_CODE_BP, which lived in
+//KStart32.ZC and went with the rest of the mode ladder. BlkPoolInit wants the
+//chunk itself, so the pool gets its own region past the bring-up allocator's
+//arena rather than the CBlkPool slot in SYS_FIXED_AREA.
+\tBlkPoolInit(0x45000000, 0x4000);
 \tCPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu,
 \t\t\t\t  SYS_FIXED_AREA + CSysFixedArea.system);
 //Set through the global rather than Bts(&sys_run_level, ...): the address of an
