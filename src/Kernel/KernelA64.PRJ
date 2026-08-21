@@ -48,7 +48,7 @@
 #include "StrScan"
 #include "KDefine"
 #include "Display"
-#include "KMisc"
+#include "KMiscA64"
 #include "KDebugA64"
 #include "KeyDev"
 #include "KExceptA64"

@@ -60,7 +60,16 @@ for f in sorted(glob.glob(os.path.join(here, 'impl/zcfun/*.ZC'))):
     hits = glob.glob(os.path.join(repo, 'src/Kernel', a64 + '.ZC')) or \
            glob.glob(os.path.join(repo, 'src/Kernel', '*', a64 + '.ZC'))
     if not hits:
-        raise SystemExit('%s: no %s.ZC under src/Kernel' % (stem, a64))
+        # No stub file for this one: mkstubs only makes an A64 copy of a source
+        # that carries x86 assembly. Start from the original, which
+        # mkkernelprj.py then substitutes because the name now exists.
+        orig = glob.glob(os.path.join(repo, 'src/Kernel', a64[:-3] + '.ZC')) or \
+               glob.glob(os.path.join(repo, 'src/Kernel', '*', a64[:-3] + '.ZC'))
+        if not orig:
+            raise SystemExit('%s: no %s.ZC under src/Kernel' % (stem, a64))
+        hits = [os.path.join(os.path.dirname(orig[0]), a64 + '.ZC')]
+        open(hits[0], 'w', encoding='latin1').write(
+            open(orig[0], encoding='latin1').read())
     dst = hits[0]
     src = open(dst, encoding='latin1').read()
     m = re.search(r'^[A-Za-z_][A-Za-z0-9_ *]*\b' + re.escape(fun) + r'\s*\(',

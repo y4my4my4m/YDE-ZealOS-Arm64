@@ -129,10 +129,21 @@ U8 *IntFaultHandlersNew()
 }
 
 U0 IntInit1()
-{//Nothing. This builds a 256-entry x86 IDT and loads it with LIDT. AArch64
-//vectors through VBAR_EL1, which KStartA64 points at SYS_A64_VECTORS before
-//anything else runs, and the table is 16 fixed entries rather than one
-//descriptor per vector.
+{//Interrupt handler table.
+//
+//No LIDT: AArch64 vectors through VBAR_EL1, which KStartA64 points at
+//SYS_A64_VECTORS before anything else runs, and that table is 16 fixed entries
+//rather than one descriptor per vector. dev.idt stays as the handler array the
+//IntEntryGet/IntEntrySet bookkeeping uses; without it IntEntrySet writes
+//through null, which is where KbdInit's IntEntrySet(0x21) landed.
+	I64 i;
+
+	if (!Gs->num)
+	{
+		dev.idt = CAllocAligned(sizeof(CIDTEntry) * 256, 8);
+		for (i = 0; i < 256; i++)
+			IntEntrySet(i, &IntNop);
+	}
 }
 
 U0 IntInit2()

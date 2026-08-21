@@ -1,0 +1,13 @@
+I64 SysTimerRead()
+{//System timer count, in the SYS_TIMER_FREQ units the callers expect.
+//
+//The x86 version latches channel 0 of the 8254 through port I/O and subtracts
+//the countdown from counts.timer. AArch64 has no 8254 and no port I/O; the
+//generic timer's virtual counter is monotonic and TSCGet already reads it
+//(IC_RDTSC lowers to MRS CNTVCT_EL0), so the count is scaled from its own
+//frequency into the kernel's.
+//
+//QEMU virt clocks CNTFRQ_EL0 at 62.5MHz. Reading the register would be better
+//than assuming it, but nothing here can reach a system register from ZealC yet.
+	return TSCGet * SYS_TIMER_FREQ / 62500000;
+}

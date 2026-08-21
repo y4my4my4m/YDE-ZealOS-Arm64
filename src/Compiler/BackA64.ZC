@@ -402,6 +402,52 @@ U0 A64RegToArgRt(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src, I
 	A64RegToArg(cc, tmpi, arg, src);
 }
 
+U0 A64EmitArgConvert(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg,
+					 I64 x86_reg, Bool to_int)
+{//Convert one operand of a float op and rewrite it to name the register holding
+//the result, as OptPass789A.ZC:68-100 does through ICFConvert.
+//
+//The IC stream carries the conversions as ICF_ARG*_TO_F64 and ICF_ARG*_TO_INT
+//rather than as separate opcodes, so a backend that ignores them divides an
+//integer as though its bits were a double. v16 is scratch, outside
+//VREGGA64_FLT_STACK. Truncation toward zero matches FISTTP, sign extension
+//matches FILD.
+	I64 dst = A64Reg(x86_reg), a;
+
+	a = A64ArgToReg(cc, tmpi, arg, A64R_T0);
+	if (to_int)
+	{
+		ICA64Word(tmpi, A64FmovFromGpr(16, a));
+		ICA64Word(tmpi, A64Fcvtzs(dst, 16));
+	}
+	else
+	{
+		ICA64Word(tmpi, A64Scvtf(16, a));
+		ICA64Word(tmpi, A64FmovToGpr(dst, 16));
+	}
+	arg->type = MDF_REG + RT_I64;
+	arg->reg  = x86_reg;
+	arg->disp = 0;
+}
+
+U0 A64EmitResConvert(CCompCtrl *cc, CIntermediateCode *tmpi, Bool to_int)
+{//Convert the result in place, as OptPass789A.ZC:1220-1240 does. No x87 stack
+//here, so the value is always read back and stored, never left on one.
+	I64 a = A64ArgToReg(cc, tmpi, &tmpi->res, A64R_T0);
+
+	if (to_int)
+	{
+		ICA64Word(tmpi, A64FmovFromGpr(16, a));
+		ICA64Word(tmpi, A64Fcvtzs(A64R_T0, 16));
+	}
+	else
+	{
+		ICA64Word(tmpi, A64Scvtf(16, a));
+		ICA64Word(tmpi, A64FmovToGpr(A64R_T0, 16));
+	}
+	A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+}
+
 U0 A64EmitAddConst(CIntermediateCode *tmpi, I64 dst, I64 src, I64 val)
 {//ADD/SUB take a 12-bit immediate; anything wider goes through a scratch.
 	if (0 <= val <= 4095)
@@ -687,6 +733,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	I64					 i;
 	CHashFun			*tmpf;
 	CAOTHeapGlobalRef	*tmphgr;
+	CICArg				 a64_saved_args[3];
 
 	if (_debug)
 		*_debug = NULL;
@@ -712,6 +759,32 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 		}
 		a64_cur_rip2 = rip2;
 		a64_cur_buf = buf;
+
+		//The operands are rewritten to name the conversion's destination, and a
+		//later pass reads them again, so the originals come back below.
+		MemCopy(a64_saved_args, &tmpi->arg1, 3 * sizeof(CICArg));
+		if (tmpi->arg2.type.mode)
+		{
+			if (tmpi->ic_flags & ICF_ARG2_TO_F64)
+			{
+				A64EmitArgConvert(cc, tmpi, &tmpi->arg2, REG_RAX, FALSE);
+			}
+			else if (tmpi->ic_flags & ICF_ARG2_TO_INT)
+			{
+				A64EmitArgConvert(cc, tmpi, &tmpi->arg2, REG_RAX, TRUE);
+			}
+		}
+		if (tmpi->arg1.type.mode)
+		{
+			if (tmpi->ic_flags & ICF_ARG1_TO_F64)
+			{
+				A64EmitArgConvert(cc, tmpi, &tmpi->arg1, REG_RDX, FALSE);
+			}
+			else if (tmpi->ic_flags & ICF_ARG1_TO_INT)
+			{
+				A64EmitArgConvert(cc, tmpi, &tmpi->arg1, REG_RDX, TRUE);
+			}
+		}
 
 		switch (tmpi->ic_code)
 		{
@@ -2681,6 +2754,20 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				ICA64Word(tmpi, A64Brk(tmpi->ic_code));
 				break;
 		}
+
+		//IC_PUSH_CMP converts its own stack slot in place.
+		if (tmpi->res.type.mode && tmpi->ic_code != IC_PUSH_CMP)
+		{
+			if (tmpi->ic_flags & ICF_RES_TO_F64)
+			{
+				A64EmitResConvert(cc, tmpi, FALSE);
+			}
+			else if (tmpi->ic_flags & ICF_RES_TO_INT)
+			{
+				A64EmitResConvert(cc, tmpi, TRUE);
+			}
+		}
+		MemCopy(&tmpi->arg1, a64_saved_args, 3 * sizeof(CICArg));
 
 		count = tmpi->ic_count;
 		if (count && buf)

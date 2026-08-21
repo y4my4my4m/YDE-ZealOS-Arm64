@@ -2,14 +2,21 @@
 //to val atomically and returns its previous value.
 //
 //64-bit granularity, matching x86's BTS U64 [RBX], RCX: bit >> 6 picks the
-//doubleword, bit & 63 the bit within it. The table carries no byte-sized
-//exclusive, and a 64-bit exclusive needs its address 8-byte aligned, which the
-//bit fields this is called on are.
+//doubleword, bit & 63 the bit within it.
+//
+//LDAXR faults on an address that is not 8-byte aligned, and x86's BTS does not
+//care, so the base's low three bits move into the bit index instead: an offset
+//of n bytes is 8n bits.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X1, [X29, 0x10]
 				LDR			X2, [X29, 0x18]
 				LDR			X3, [X29, 0x20]
+				MOVZ		X4, 7
+				AND			X5, X1, X4
+				BIC			X1, X1, X4
+				LSL			X5, X5, 3
+				ADD			X2, X2, X5
 				ASR			X4, X2, 6
 				LSL			X4, X4, 3
 				ADD			X1, X1, X4
