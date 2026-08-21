@@ -26,12 +26,16 @@ s = s.replace('\trm -rf "$TMPDIR"',
 # runs forever, and killing this script does not reach it. setsid gives the guest
 # its own process group so timeout can kill the whole thing.
 s = s.replace('"$QEMU_BIN_PATH/qemu-system-x86_64"',
-              'setsid timeout ${GUEST_TIMEOUT:-600} "$QEMU_BIN_PATH/qemu-system-x86_64"')
+              'setsid timeout ${GUEST_TIMEOUT:-1000} "$QEMU_BIN_PATH/qemu-system-x86_64"')
 open(dst, 'w').write(s)
 EOF
 chmod +x "$BUILD"
 
 AF5="$REPO/src/Misc/Auto/AutoFullDistro5.ZC"
+# A run killed before its trap fires leaves the injected compile block behind.
+# Saving that as the original appends a second copy every run, so the checked-in
+# file is the baseline, not the working tree's.
+git -C "$REPO" checkout -- "$AF5"
 cp "$AF5" "$WORK/AF5.orig"
 restore() { cp "$WORK/AF5.orig" "$AF5"; rm -f "$BUILD"; }
 trap 'restore; [ -n "${KEEP:-}" ] && echo "work=$WORK" || rm -rf "$WORK"' EXIT

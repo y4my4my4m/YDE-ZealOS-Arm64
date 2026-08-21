@@ -590,7 +590,7 @@ CA64Simple a64_extend_table[9] = {
 	{"SXTW", A64X_SXTW}, {"SXTX", A64X_SXTX}, {NULL, 0},
 };
 
-#define A64_SYSREGS_NUM 30
+#define A64_SYSREGS_NUM 31
 #define A64_SYSOPS_NUM	13
 
 //op0 in the encoding is o0+2; MRS/MSR carry o0 = op0 - 2.
@@ -601,6 +601,7 @@ CA64Name a64_sysreg_table[A64_SYSREGS_NUM] = {
 	{"VBAR_EL1",		1, 0, 12, 0, 0},
 	{"TTBR0_EL1",		1, 0,  2, 0, 0},
 	{"TTBR1_EL1",		1, 0,  2, 0, 1},
+	{"CPACR_EL1",		1, 0,  1, 0, 2},
 	{"SCTLR_EL1",		1, 0,  1, 0, 0},
 	{"TCR_EL1", 		1, 0,  2, 0, 2},
 	{"MAIR_EL1",		1, 0, 10, 2, 0},

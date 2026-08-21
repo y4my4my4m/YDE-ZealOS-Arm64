@@ -329,6 +329,14 @@ U0 A64EmitF64Op(CIntermediateCode *tmpi, I64 ic_code, I64 dst, I64 a, I64 b)
 	ICA64Word(tmpi, A64FmovToGpr(dst, 0));
 }
 
+U0 A64EmitF64Cmp(CIntermediateCode *tmpi, I64 a, I64 b)
+{//FCMP leaves NZCV so the unsigned conditions apply, matching the branches x86
+//takes off UCOMISD.
+	ICA64Word(tmpi, A64FmovFromGpr(0, a));
+	ICA64Word(tmpi, A64FmovFromGpr(1, b));
+	ICA64Word(tmpi, A64Fcmp(0, 1));
+}
+
 I64 A64ArgToAddr(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
 {//Materialise an operand that is known to be an address.
 //
@@ -449,6 +457,46 @@ U0 A64EmitBrCond(CIntermediateCode *tmpi, I64 rip, I64 cond, U8 *buf)
 	ICA64Word(tmpi, A64BCond(cond ^ 1, 8));
 	ICA64Word(tmpi, A64B(disp - 4));
 }
+
+U0 A64EmitSwitch(CCompCtrl *cc, CIntermediateCode *tmpi, I64 rip, Bool nobound,
+				 U8 *buf, I64 rip2)
+{//Bounds check against arg2, then an indexed load out of the jump table and BR.
+//The narrow CMF_*_JMP_TABLE encodings x86 picks are never set on this path, so
+//entries stay 4 bytes and hold whole addresses: one LDR reaches an entry.
+	CCodeMisc	*lb = tmpi->ic_data;
+	I64			 r, b, disp;
+
+	r = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+	if (r != A64R_T0)
+	{
+		ICA64Word(tmpi, A64MovReg(A64R_T0, r));
+		r = A64R_T0;
+	}
+	if (!nobound)
+	{
+		b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+		ICA64Word(tmpi, A64CmpReg(r, b));
+		disp = A64BrDisp(tmpi, OptLabelFwd(lb->default), rip + tmpi->ic_count);
+		if (disp == A64_BR_UNKNOWN)
+		{
+			disp = 0;
+		}
+		//HS, not GE: the index is compared unsigned, as JAE does.
+		if (-1048576 <= disp <= 1048572)
+		{
+			ICA64Word(tmpi, A64BCond(A64C_HS, disp));
+		}
+		else
+		{
+			ICA64Word(tmpi, A64BCond(A64C_LO, 8));
+			ICA64Word(tmpi, A64B(disp - 4));
+		}
+	}
+	A64EmitAbsAddr(cc, tmpi, A64R_T1, lb->addr, rip2, buf);
+	ICA64Word(tmpi, A64LdrReg(A64R_T2, A64R_T1, r, 4, A64X_LSL, 1));
+	ICA64Word(tmpi, A64Br(A64R_T2));
+}
+
 
 U0 A64EmitBrCbz(CIntermediateCode *tmpi, I64 rip, I64 rt, Bool nonzero, U8 *buf)
 {//CBZ/CBNZ reach +/-1MB; the long form is the inverted test over a B.
@@ -892,6 +940,8 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				}
 				else
 				{
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
 					A64EmitF64Op(tmpi, tmpi->ic_code, A64R_T0, a, b);
 					A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				}
@@ -1424,8 +1474,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 			case IC_BR_LESS:
 				if (tmpi->ic_flags & ICF_USE_F64)
-				{//ICFCmpAndBranch has no counterpart: no float operand path exists.
-					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+				{
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					A64EmitF64Cmp(tmpi, a, b);
+					A64EmitBrCond(tmpi, rip, A64C_LO, buf);
 				}
 				else
 				{
@@ -1439,7 +1492,10 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_BR_GREATER_EQU:
 				if (tmpi->ic_flags & ICF_USE_F64)
 				{
-					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					A64EmitF64Cmp(tmpi, a, b);
+					A64EmitBrCond(tmpi, rip, A64C_HS, buf);
 				}
 				else
 				{
@@ -1453,7 +1509,10 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_BR_GREATER:
 				if (tmpi->ic_flags & ICF_USE_F64)
 				{
-					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					A64EmitF64Cmp(tmpi, a, b);
+					A64EmitBrCond(tmpi, rip, A64C_HI, buf);
 				}
 				else
 				{
@@ -1467,7 +1526,10 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_BR_LESS_EQU:
 				if (tmpi->ic_flags & ICF_USE_F64)
 				{
-					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+					b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
+					a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+					A64EmitF64Cmp(tmpi, a, b);
+					A64EmitBrCond(tmpi, rip, A64C_LS, buf);
 				}
 				else
 				{
@@ -2467,6 +2529,69 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				//The cursor sits one past the NUL.
 				ICA64Word(tmpi, A64SubReg(A64Reg(REG_RAX), A64R_T1, a));
 				ICA64Word(tmpi, A64SubImm(A64Reg(REG_RAX), A64Reg(REG_RAX), 1));
+				break;
+
+			case IC_BR_MM_ZERO:
+			case IC_BR_MM_NOT_ZERO:
+				//Predecrement the counter in place, then branch on the result.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64SubImm(A64R_T0, a, 1));
+				A64RegToArg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				A64EmitBrCbz(tmpi, rip, A64R_T0,
+							 tmpi->ic_code == IC_BR_MM_NOT_ZERO, buf);
+				break;
+
+			case IC_SWITCH:
+				A64EmitSwitch(cc, tmpi, rip, FALSE, buf, rip2);
+				break;
+
+			case IC_NOBOUND_SWITCH:
+				A64EmitSwitch(cc, tmpi, rip, TRUE, buf, rip2);
+				break;
+
+			case IC_RAX_SET:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64MovReg(A64Reg(REG_RAX), a));
+				break;
+
+			case IC_RAX_GET:
+				//The value is already in the return register.
+				break;
+
+			case IC_RBP_GET:
+				ICA64Word(tmpi, A64MovReg(A64Reg(REG_RAX), REGA64_FP));
+				break;
+
+			case IC_RBP_SET:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64MovReg(REGA64_FP, a));
+				break;
+
+			case IC_RSP_GET:
+				//MOV Xd,SP is the ADD immediate form; the ORR form rejects SP.
+				ICA64Word(tmpi, A64AddImm(A64Reg(REG_RAX), REGA64_SP, 0));
+				break;
+
+			case IC_RSP_SET:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64AddImm(REGA64_SP, a, 0));
+				break;
+
+			case IC_RFLAGS_GET:
+				//NZCV only. x86 PUSHFD carries DF, IF and the arithmetic flags
+				//in one word; the AArch64 counterparts live in DAIF and SPSR and
+				//are not folded in here.
+				ICA64Word(tmpi, A64Mrs(A64Reg(REG_RAX), A64SR_NZCV));
+				break;
+
+			case IC_RFLAGS_SET:
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64Msr(A64SR_NZCV, a));
+				break;
+
+			case IC_RIP:
+				A64EmitAbsAddr(cc, tmpi, A64Reg(REG_RAX), rip2 + tmpi->ic_count,
+							   rip2, buf);
 				break;
 
 			default:

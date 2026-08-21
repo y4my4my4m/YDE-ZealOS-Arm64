@@ -229,6 +229,13 @@ SYS_A64_BOOT_CPU::\tDU64\tSYS_FIXED_AREA + CSysFixedArea.boot_cpu;
 CORE0_A64_INIT::
 \t\tADR\t\t\tX0, SYS_A64_STACK
 \t\tMOV\t\t\tSP, X0
+//Enable FP and SIMD. CPACR_EL1.FPEN is 0 out of reset, so the first FMOV traps
+//as an undefined instruction. The F64 arithmetic the backend emits needs this.
+\t\tMRS\t\t\tX0, CPACR_EL1
+\t\tMOVZ\t\tX1, 0x30, LSL 16
+\t\tORR\t\t\tX0, X0, X1
+\t\tMSR\t\t\tCPACR_EL1, X0
+\t\tISB
 //ZealC packs arguments 8 bytes apart (SF_ARG1/2/3), so SP is not kept
 //16-aligned. Clear SCTLR_EL1.SA, which would otherwise fault every SP-relative
 //access made on an odd number of pushes.

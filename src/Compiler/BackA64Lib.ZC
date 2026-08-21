@@ -40,6 +40,7 @@ relative to the branch itself.
 //option field of the register-offset load/store.
 
 //System registers, o0:op1:CRn:CRm:op2 packed into 16 bits as MRS/MSR take it.
+#define A64SR_NZCV				0x5A10
 #define A64SR_TPIDR_EL1 		0x4684
 #define A64SR_TPIDR_EL0 		0x5E82
 #define A64SR_CNTVCT_EL0		0x5F02

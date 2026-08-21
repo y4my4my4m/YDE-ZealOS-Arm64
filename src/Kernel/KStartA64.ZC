@@ -198,6 +198,21 @@ SYS_A64_VECTORS::
 		ALIGN		128, OC_NOP
 SYS_A64_FAULT::
 		DAIFSET		15
+//x19-x29 are stashed before anything else runs, since the reporter itself uses
+//x19-x26. X1 is lost doing it; the vector index in X0 is already the only
+//caller state the stubs preserve.
+		ADR			X1, @@fr_regs
+		STR			X19, [X1]
+		STR			X20, [X1, 8]
+		STR			X21, [X1, 16]
+		STR			X22, [X1, 24]
+		STR			X23, [X1, 32]
+		STR			X24, [X1, 40]
+		STR			X25, [X1, 48]
+		STR			X26, [X1, 56]
+		STR			X27, [X1, 64]
+		STR			X28, [X1, 72]
+		STR			X29, [X1, 80]
 		MOVZ		X20, 0x0900, LSL 16
 		ADR			X22, @@fr_busy
 		LDR			W23, [X22]
@@ -230,6 +245,18 @@ SYS_A64_FAULT::
 		BL			@@fr_puts
 		MOV			X0, X24
 		BL			@@fr_hex
+		ADR			X21, @@fr_regs_head
+		BL			@@fr_puts
+		ADR			X25, @@fr_regs
+		MOV			X26, 11
+@@fr_dump:
+		LDR			X0, [X25]
+		BL			@@fr_hex
+		MOV			W1, 32
+		STR			W1, [X20]
+		ADD			X25, X25, 8
+		SUB			X26, X26, 1
+		CBNZ		X26, @@fr_dump
 		ADR			X21, @@fr_eol
 		BL			@@fr_puts
 @@fr_halt:
@@ -268,6 +295,9 @@ SYS_A64_FAULT::
 @@fr_spsr:	DU8			" SPSR=", 0;
 @@fr_lr:	DU8			" LR=", 0;
 @@fr_eol:	DU8			13, 10, 0;
+@@fr_regs_head:	DU8			13, 10, "x19-x29: ", 0;
+		ALIGN		8, OC_NOP
+@@fr_regs:	DU8			88 DUP (0);
 @@fr_busy:	DU32		0;
 
 //Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned;
@@ -292,6 +322,13 @@ SYS_A64_BOOT_CPU::	DU64	SYS_FIXED_AREA + CSysFixedArea.boot_cpu;
 CORE0_A64_INIT::
 		ADR			X0, SYS_A64_STACK
 		MOV			SP, X0
+//Enable FP and SIMD. CPACR_EL1.FPEN is 0 out of reset, so the first FMOV traps
+//as an undefined instruction. The F64 arithmetic the backend emits needs this.
+		MRS			X0, CPACR_EL1
+		MOVZ		X1, 0x30, LSL 16
+		ORR			X0, X0, X1
+		MSR			CPACR_EL1, X0
+		ISB
 //ZealC packs arguments 8 bytes apart (SF_ARG1/2/3), so SP is not kept
 //16-aligned. Clear SCTLR_EL1.SA, which would otherwise fault every SP-relative
 //access made on an odd number of pushes.

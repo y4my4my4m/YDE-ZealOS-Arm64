@@ -48,6 +48,27 @@ open(os.path.join(repo, 'src/Kernel/KConfigA64.ZC'), 'w', encoding='latin1').wri
     '//must not prompt.\n' + src[:a] + new + src[b:])
 EOF
 
+# Whole-function replacements for generated A64 sources. A file named
+# <A64File>.<FunName>.ZC replaces that function's definition, for routines whose
+# x86 body has no AArch64 meaning at all.
+python3 - "$REPO" "$HERE" <<'EOF'
+import sys, os, glob, re
+repo, here = sys.argv[1], sys.argv[2]
+for f in sorted(glob.glob(os.path.join(here, 'impl/zcfun/*.ZC'))):
+    stem = os.path.basename(f)[:-3]
+    a64, fun = stem.split('.', 1)
+    dst = os.path.join(repo, 'src/Kernel', a64 + '.ZC')
+    src = open(dst, encoding='latin1').read()
+    m = re.search(r'^[A-Za-z_][A-Za-z0-9_ *]*\b' + re.escape(fun) + r'\s*\(',
+                  src, re.M)
+    if not m:
+        raise SystemExit('%s: %s not found in %s' % (stem, fun, dst))
+    end = src.index('\n}\n', m.start()) + 3
+    open(dst, 'w', encoding='latin1').write(
+        src[:m.start()] + open(f, encoding='latin1').read() + src[end:])
+    print('  %s: replaced %s' % (a64, fun))
+EOF
+
 # ZealC implementations of stubbed routines, concatenated into one file the
 # project includes after KMain so the kernel declarations are all in scope. The
 # asm trampolines reference them forward; AsmResolve fixes those up.

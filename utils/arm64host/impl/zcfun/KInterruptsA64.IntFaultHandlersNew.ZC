@@ -1,0 +1,6 @@
+U8 *IntFaultHandlersNew()
+{//AArch64 dispatches faults through VBAR_EL1, so there is no per-vector
+//trampoline to build. The x86 version writes 256 PUSH imm8 / JMP rel32 stubs
+//and hands back the block.
+	return NULL;
+}

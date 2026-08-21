@@ -1,0 +1,116 @@
+//The hash family, mirroring SYS_HASH_* and _HASH_* in KHashA.ZC.
+//
+//The x86 originals are assembly for the register ABI and for LODSB/LOOP, not
+//for anything the algorithm needs, so this is ZealC and the exported labels are
+//trampolines that move the stack arguments across.
+
+I64 A64HashStr(U8 *st)
+{//h = (h << 1) + ch + carry_out_of_bit63, then folded with its own high half.
+//The carry terms come from SHL1/ADC and SHR/ADC in the original.
+	U64 h = 0, cf;
+
+	if (!st)
+		return 0;
+	while (*st)
+	{
+		cf = (h >> 63) & 1;
+		h = (h << 1) + *st + cf;
+		st++;
+	}
+	return h + (h >> 16) + ((h >> 15) & 1);
+}
+
+Bool A64HashStrEqual(U8 *a, U8 *b)
+{
+	while (*a && *a == *b)
+	{
+		a++;
+		b++;
+	}
+	return *a == *b;
+}
+
+CHash *A64HashSTF(U8 *needle_str, CHashTable *table, I64 mask,
+				  I64 *instance, CHash ***bucket)
+{//instance counts down across tables, so it is by reference.
+	CHash **pp, *tmph;
+	I64 h;
+
+	if (!*instance)
+		return NULL;
+	h = A64HashStr(needle_str) & table->mask;
+	pp = &table->body[h];
+	while (TRUE)
+	{
+		tmph = *pp;
+		if (!tmph)
+			return NULL;
+		if (tmph->type & mask && A64HashStrEqual(tmph->str, needle_str))
+		{
+			*instance = *instance - 1;
+			if (!*instance)
+			{
+				tmph->use_count++;
+				if (bucket)
+					*bucket = pp;
+				return tmph;
+			}
+		}
+		pp = &tmph->next;
+	}
+	return NULL;
+}
+
+CHash *A64HashFind(U8 *needle_str, CHashTable *table, I64 mask, I64 instance)
+{
+	CHash *res;
+
+	while (table)
+	{
+		res = A64HashSTF(needle_str, table, mask, &instance, NULL);
+		if (res)
+			return res;
+		table = table->next;
+	}
+	return NULL;
+}
+
+CHash *A64HashSingleTableFind(U8 *needle_str, CHashTable *table, I64 mask,
+							  I64 instance)
+{
+	return A64HashSTF(needle_str, table, mask, &instance, NULL);
+}
+
+CHash **A64HashBucketFind(U8 *needle_str, CHashTable *table)
+{
+	return &table->body[A64HashStr(needle_str) & table->mask];
+}
+
+U0 A64HashAdd(CHash *tmph, CHashTable *table)
+{//No CLI: interrupts are not enabled during AArch64 bring-up.
+	CHash **pp = A64HashBucketFind(tmph->str, table);
+
+	tmph->next = *pp;
+	*pp = tmph;
+}
+
+U0 A64HashAddAfter(CHash *tmph, CHash **pp)
+{
+	tmph->next = *pp;
+	*pp = tmph;
+}
+
+Bool A64HashRemDel(CHash *tmph, CHashTable *table, I64 instance)
+{
+	CHash **pp = NULL, *found;
+
+	if (!tmph)
+		return FALSE;
+	found = A64HashSTF(tmph->str, table, tmph->type & ~HTG_FLAGS_MASK,
+					   &instance, &pp);
+	if (found != tmph || !pp)
+		return FALSE;
+	*pp = tmph->next;
+	HashDel(tmph);
+	return TRUE;
+}

@@ -24,7 +24,7 @@ if [ -z "${SKIP_COMPILE:-}" ]; then
 	echo "== regenerating =="
 	"$HERE/regen.sh" | tail -2
 	echo "== compiling KernelA64 =="
-	W=$(KEEP=1 PROJECTS=/Kernel/KernelA64 timeout 500 "$HERE/survey.sh" 2>&1 \
+	W=$(KEEP=1 PROJECTS=/Kernel/KernelA64 timeout 1100 "$HERE/survey.sh" 2>&1 \
 		| tee /tmp/bc_compile.log | grep -aoE "work=\S+" | cut -d= -f2)
 	grep -aE "Errs:|^modules" /tmp/bc_compile.log
 	if ! grep -qa "Errs:0" /tmp/bc_compile.log; then
