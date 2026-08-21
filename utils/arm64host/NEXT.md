@@ -65,6 +65,14 @@ registration. Three entries go into this chain: KDInputFilterPutKey (priority
 0x40000000), KDRawPutKey (0x60000000), and whatever KbdMouseInit adds. Dump the
 chain after each insert rather than only at the fault.
 
+The screen shows "KbdMouseInit;" printed before the fault, so the damage happens
+inside it.
+
+Its first statement, `MemSet(&kbd, 0, sizeof(CKbdStateGlobals))`, is not the
+culprit: kbd is at module offset 0xAA20 and keydev at 0xAAA8, exactly 0x88
+apart, and CKbdStateGlobals is exactly 0x88 (five I64, fifo, fifo2,
+scan_code_fifo, two U32[8], two Bool padded). The MemSet fills kbd and stops.
+
 ## Reproducing
 
     ./utils/arm64host/bootcycle.sh              # regen, compile, ISO, boot
