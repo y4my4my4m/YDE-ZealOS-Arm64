@@ -301,6 +301,34 @@ U0 A64EmitExtendRt(CIntermediateCode *tmpi, I64 dst, I64 rt)
 	ICA64Word(tmpi, A64AsrImm(dst, dst, 64 - bits));
 }
 
+U0 A64EmitF64Op(CIntermediateCode *tmpi, I64 ic_code, I64 dst, I64 a, I64 b)
+{//F64 arithmetic. ZealC keeps a double in an integer register as its raw bits,
+//so the operands move across to the FP side, the operation happens there, and
+//the result comes back. d0 and d1 are scratch: nothing allocates FP registers.
+//
+//This is not the x87 template model the F64 group otherwise uses. It does not
+//need to be: AArch64 has the arithmetic outright.
+	ICA64Word(tmpi, A64FmovFromGpr(0, a));
+	ICA64Word(tmpi, A64FmovFromGpr(1, b));
+	if (ic_code == IC_ADD)
+	{
+		ICA64Word(tmpi, A64Fadd(0, 0, 1));
+	}
+	else if (ic_code == IC_SUB)
+	{
+		ICA64Word(tmpi, A64Fsub(0, 0, 1));
+	}
+	else if (ic_code == IC_MUL)
+	{
+		ICA64Word(tmpi, A64Fmul(0, 0, 1));
+	}
+	else
+	{
+		ICA64Word(tmpi, A64Fdiv(0, 0, 1));
+	}
+	ICA64Word(tmpi, A64FmovToGpr(dst, 0));
+}
+
 I64 A64ArgToAddr(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
 {//Materialise an operand that is known to be an address.
 //
@@ -712,14 +740,28 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_ADD:
 				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
-				ICA64Word(tmpi, A64AddReg(A64R_T0, a, b));
+				if (tmpi->ic_flags & ICF_USE_INT)
+				{
+					ICA64Word(tmpi, A64AddReg(A64R_T0, a, b));
+				}
+				else
+				{
+					A64EmitF64Op(tmpi, tmpi->ic_code, A64R_T0, a, b);
+				}
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				break;
 
 			case IC_SUB:
 				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
-				ICA64Word(tmpi, A64SubReg(A64R_T0, a, b));
+				if (tmpi->ic_flags & ICF_USE_INT)
+				{
+					ICA64Word(tmpi, A64SubReg(A64R_T0, a, b));
+				}
+				else
+				{
+					A64EmitF64Op(tmpi, tmpi->ic_code, A64R_T0, a, b);
+				}
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				break;
 
@@ -747,7 +789,14 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_MUL:
 				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				b = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T1);
-				ICA64Word(tmpi, A64Mul(A64R_T0, a, b));
+				if (tmpi->ic_flags & ICF_USE_INT)
+				{
+					ICA64Word(tmpi, A64Mul(A64R_T0, a, b));
+				}
+				else
+				{
+					A64EmitF64Op(tmpi, tmpi->ic_code, A64R_T0, a, b);
+				}
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				break;
 
@@ -843,8 +892,8 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				}
 				else
 				{
-					//F64 divide, ICFDiv on x86. No float lowering here.
-					ICA64Word(tmpi, A64_BRK_BASE | ((tmpi->ic_code & 0xFFFF) << 5));
+					A64EmitF64Op(tmpi, tmpi->ic_code, A64R_T0, a, b);
+					A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				}
 				break;
 			case IC_MOD:

@@ -2,11 +2,11 @@
 //each export traps with its own immediate.
 asm {
 NORMAL_KEY_SCAN_DECODE_TABLE::
-				BRK			0xA0D6
+				BRK			0xA0D5
 SHIFT_KEY_SCAN_DECODE_TABLE::
-				BRK			0xA0D7
+				BRK			0xA0D6
 CTRL_KEY_SCAN_DECODE_TABLE::
-				BRK			0xA0D8
+				BRK			0xA0D7
 }
 
 U0 KbdCmdSend(I64 port, U8 val)

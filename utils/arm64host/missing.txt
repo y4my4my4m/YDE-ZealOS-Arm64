@@ -1,8 +1,7 @@
-modules 1, instructions 126672, traps 342
+modules 1, instructions 127024, traps 311
 
 unlowered opcodes, by frequency:
        53   83 IC_SWITCH
-       30   49 IC_DIV
        22  112 IC_RAX_SET
        18  140 IC_BR_GREATER_EQU
        16  110 IC_RFLAGS_SET
@@ -62,7 +61,7 @@ unhandled operand modes:
         1  0xA039
         1  0xA03A
         1  0xA03B
-        1  0xA03C
+        1  0xA08E
         1  0xA08F
         1  0xA090
         1  0xA091
@@ -91,7 +90,7 @@ unhandled operand modes:
         1  0xA0A8
         1  0xA0A9
         1  0xA0AA
-        1  0xA0AB
+        1  0xA0C3
         1  0xA0C4
         1  0xA0C5
         1  0xA0C6
@@ -105,16 +104,15 @@ unhandled operand modes:
         1  0xA0CE
         1  0xA0CF
         1  0xA0D0
-        1  0xA0D1
+        1  0xA0BE
         1  0xA0BF
         1  0xA0C0
         1  0xA0C1
         1  0xA0C2
-        1  0xA0C3
-        1  0xA0D4
-        1  0xA0D5
-        1  0xA0D2
         1  0xA0D3
+        1  0xA0D4
+        1  0xA0D1
+        1  0xA0D2
         1  0xA005
         1  0xA006
         1  0xA007
@@ -139,11 +137,12 @@ unhandled operand modes:
         1  0xA002
         1  0xA003
         1  0xA004
+        1  0xA0D5
         1  0xA0D6
         1  0xA0D7
-        1  0xA0D8
+        1  0xA08C
         1  0xA08D
-        1  0xA08E
+        1  0xA0AF
         1  0xA0B0
         1  0xA0B1
         1  0xA0B2
@@ -158,11 +157,10 @@ unhandled operand modes:
         1  0xA0BB
         1  0xA0BC
         1  0xA0BD
-        1  0xA0BE
+        1  0xA0AB
         1  0xA0AC
         1  0xA0AD
         1  0xA0AE
-        1  0xA0AF
 
 worst modules:
-      342  SV00.ZXE
+      311  SV00.ZXE

@@ -136,7 +136,7 @@ argpop I64 CallStackGrow(I64 stack_size_threshold, I64 stack_size, /*argpop*/I64
 	{
 
 		//AArch64 stub for the x86 block at KTask.ZC:138.
-		asm { BRK 0xA08D }
+		asm { BRK 0xA08C }
 
 	}
 	else
@@ -151,7 +151,7 @@ argpop I64 CallStackGrow(I64 stack_size_threshold, I64 stack_size, /*argpop*/I64
 		_stack = &Fs->stack;
 		tmps->stack_ptr = rsp = RSPGet;
 		//AArch64 stub for the x86 block at KTask.ZC:160.
-		asm { BRK 0xA08E }
+		asm { BRK 0xA08D }
 	}
 
 	return 0; //dummy to get rid of warning

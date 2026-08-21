@@ -225,45 +225,45 @@ _CLAMP_U64::
 				ADD			SP, SP, 24
 				RET			X30
 _CALL::
-				BRK			0xA08F
+				BRK			0xA08E
 _BIT_FIELD_OR_U32::
-				BRK			0xA090
+				BRK			0xA08F
 _BIT_FIELD_EXT_U32::
-				BRK			0xA091
+				BRK			0xA090
 _XCHG_I64::
-				BRK			0xA092
+				BRK			0xA091
 _XCHG_U32::
-				BRK			0xA093
+				BRK			0xA092
 _XCHG_U16::
-				BRK			0xA094
+				BRK			0xA093
 _XCHG_U8::
-				BRK			0xA095
+				BRK			0xA094
 _LXCHG_I64::
-				BRK			0xA096
+				BRK			0xA095
 _LXCHG_U32::
-				BRK			0xA097
+				BRK			0xA096
 _LXCHG_U16::
-				BRK			0xA098
+				BRK			0xA097
 _LXCHG_U8::
-				BRK			0xA099
+				BRK			0xA098
 _ENDIAN_U16::
-				BRK			0xA09A
+				BRK			0xA099
 _ENDIAN_U32::
-				BRK			0xA09B
+				BRK			0xA09A
 _ENDIAN_U64::
-				BRK			0xA09C
+				BRK			0xA09B
 _REP_IN_U32::
-				BRK			0xA09D
+				BRK			0xA09C
 _REP_IN_U16::
-				BRK			0xA09E
+				BRK			0xA09D
 _REP_IN_U8::
-				BRK			0xA09F
+				BRK			0xA09E
 _REP_OUT_U32::
-				BRK			0xA0A0
+				BRK			0xA09F
 _REP_OUT_U16::
-				BRK			0xA0A1
+				BRK			0xA0A0
 _REP_OUT_U8::
-				BRK			0xA0A2
+				BRK			0xA0A1
 _CPUID::
 //U0 CPUId(U32 rax, CRAXRBXRCXRDX *res) -- KernelB.HH:214.
 //
@@ -285,21 +285,21 @@ _CPUID::
 				ADD			SP, SP, 16
 				RET			X30
 _CALL_IND::
-				BRK			0xA0A3
+				BRK			0xA0A2
 _CALLEXTNUM::
-				BRK			0xA0A4
+				BRK			0xA0A3
 _CALLEXTSTR::
-				BRK			0xA0A5
+				BRK			0xA0A4
 SET_GS_BASE::
-				BRK			0xA0A6
+				BRK			0xA0A5
 SET_FS_BASE::
-				BRK			0xA0A7
+				BRK			0xA0A6
 _RET::
-				BRK			0xA0A8
+				BRK			0xA0A7
 _MSR_READ::
-				BRK			0xA0A9
+				BRK			0xA0A8
 _MSR_WRITE::
-				BRK			0xA0AA
+				BRK			0xA0A9
 _SYS_HLT::
-				BRK			0xA0AB
+				BRK			0xA0AA
 }
