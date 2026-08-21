@@ -68,9 +68,17 @@ changing looked like the cause. It is not: with that loop the count went from 11
 to 11 (the two additions were large backward "branches" in data, which litcheck
 cannot tell from code). The change was reverted.
 
-Still to check: whether these labels are ever placed at an IC that emits a
-literal, i.e. whether the label address is recorded before or after the literal
-within the same IC.
+Also ruled out: the missing CMT_ASM_LABEL rebase. A64's IC_LABEL records
+`lb->addr = rip` and, unlike OptPass789A.ZC:318-328, never adds `lb->rip` for an
+assembly label. Adding it took the kernel from 8 sites to 12, so it is wrong
+here: IC_ASM copies bytes ParseA64Blk already assembled, and those labels are
+already placed. Reverted.
+
+Naming the label is the next step, and that needs the compiler's own view rather
+than the emitted bytes: ICF_PASS_TRACE and ICPut dump the IC stream with its
+labels, and PassTrace selects which passes report. Run it in the guest over
+Lex.ZC alone and compare the label address the trace gives for lgc_here against
+the branch litcheck reports.
 
 ## Known limits
 
