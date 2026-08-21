@@ -732,6 +732,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 	CExternUsage		*tmpeu;
 	I64					 i;
 	CHashFun			*tmpf;
+	CHashGlobalVar		*tmpg;
 	CAOTHeapGlobalRef	*tmphgr;
 	CICArg				 a64_saved_args[3];
 
@@ -2170,6 +2171,24 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 
 			case IC_ADD_RSP1:
 				//Marker only; the callee popped the arguments.
+				break;
+
+			case IC_ADDR_IMPORT:
+				//MOV EAX,imm32 patched by IET_IMM_U32 then MOVSXD on x86
+				//(OptPass789A.ZC:133-146). AArch64 has no contiguous 32-bit
+				//immediate field to patch, so the address goes in a 64-bit
+				//literal and takes IET_IMM_I64, as IC_CALL_IMPORT does.
+				b = A64EmitLit64(tmpi, A64Reg(REG_RAX), 0, rip2);
+				if (buf && !(cc->flags & CCF_NO_ABSS))
+				{
+					tmpg = tmpi->ic_data;
+					tmpie = CAlloc(sizeof(CAOTImportExport));
+					tmpie->type = IET_IMM_I64;
+					tmpie->rip = b;
+					tmpie->next = tmpg->ie_list;
+					tmpg->ie_list = tmpie;
+				}
+				A64RegToArg(cc, tmpi, &tmpi->res, A64Reg(REG_RAX));
 				break;
 
 			case IC_CALL_IMPORT:

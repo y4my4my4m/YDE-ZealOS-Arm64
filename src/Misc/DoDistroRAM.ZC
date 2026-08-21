@@ -220,4 +220,8 @@ U0 MakeRAMDistro(I64 blks=0x30000, I64 app_max_mb=RAMDISTRO_APP_MAX_MB)
 		"FAILED: image not written.\n";
 }
 
+//A caller that needs a size other than the default defines this and calls
+//MakeRAMDistro itself.
+#ifndef RAMDISTRO_NO_AUTORUN
 MakeRAMDistro;
+#endif

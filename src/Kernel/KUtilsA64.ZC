@@ -268,45 +268,56 @@ _CLAMP_U64::
 				ADD			SP, SP, 24
 				RET			X30
 _CALL::
-				BRK			0xA07F
+//I64 Call(U8 *machine_code) -- KernelB.HH:32. Calls the address with no
+//arguments and returns what it returns. A null address returns 0.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				CBZ			X0, @@05
+				BLR			X0
+@@05:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 8
+				RET			X30
 _BIT_FIELD_OR_U32::
-				BRK			0xA080
+				BRK			0xA07F
 _BIT_FIELD_EXT_U32::
-				BRK			0xA081
+				BRK			0xA080
 _XCHG_I64::
-				BRK			0xA082
+				BRK			0xA081
 _XCHG_U32::
-				BRK			0xA083
+				BRK			0xA082
 _XCHG_U16::
-				BRK			0xA084
+				BRK			0xA083
 _XCHG_U8::
-				BRK			0xA085
+				BRK			0xA084
 _LXCHG_I64::
-				BRK			0xA086
+				BRK			0xA085
 _LXCHG_U32::
-				BRK			0xA087
+				BRK			0xA086
 _LXCHG_U16::
-				BRK			0xA088
+				BRK			0xA087
 _LXCHG_U8::
-				BRK			0xA089
+				BRK			0xA088
 _ENDIAN_U16::
-				BRK			0xA08A
+				BRK			0xA089
 _ENDIAN_U32::
-				BRK			0xA08B
+				BRK			0xA08A
 _ENDIAN_U64::
-				BRK			0xA08C
+				BRK			0xA08B
 _REP_IN_U32::
-				BRK			0xA08D
+				BRK			0xA08C
 _REP_IN_U16::
-				BRK			0xA08E
+				BRK			0xA08D
 _REP_IN_U8::
-				BRK			0xA08F
+				BRK			0xA08E
 _REP_OUT_U32::
-				BRK			0xA090
+				BRK			0xA08F
 _REP_OUT_U16::
-				BRK			0xA091
+				BRK			0xA090
 _REP_OUT_U8::
-				BRK			0xA092
+				BRK			0xA091
 _CPUID::
 //U0 CPUId(U32 rax, CRAXRBXRCXRDX *res) -- KernelB.HH:214.
 //
@@ -328,9 +339,9 @@ _CPUID::
 				ADD			SP, SP, 16
 				RET			X30
 _CALL_IND::
-				BRK			0xA093
+				BRK			0xA092
 _CALLEXTNUM::
-				BRK			0xA094
+				BRK			0xA093
 _CALLEXTSTR::
 //CallExtStr(str, argc, ...). SF_ARG3 onward is the varargs block; it is copied
 //onto the stack so the target sees an ordinary ZealC frame, then the symbol is
@@ -384,15 +395,15 @@ _CALLEXTSTR::
 				LDP			X29, X30, [SP], 16
 				RET			X30
 SET_GS_BASE::
-				BRK			0xA095
+				BRK			0xA094
 SET_FS_BASE::
-				BRK			0xA096
+				BRK			0xA095
 _RET::
-				BRK			0xA097
+				BRK			0xA096
 _MSR_READ::
-				BRK			0xA098
+				BRK			0xA097
 _MSR_WRITE::
-				BRK			0xA099
+				BRK			0xA098
 _SYS_HLT::
-				BRK			0xA09A
+				BRK			0xA099
 }
