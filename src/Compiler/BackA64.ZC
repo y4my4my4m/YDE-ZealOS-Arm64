@@ -274,7 +274,10 @@ U0 A64RegToArg(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src)
 				ICA64Word(tmpi, A64MovReg(A64Reg(arg->reg & 0xFF), src));
 			return;
 		case MDf_DISP:
-			A64EmitStoreDisp(tmpi, src, A64Reg(arg->reg & 0xFF), arg->disp, 8);
+			//Sized from the operand, not eight bytes: storing wide over a
+			//narrow global writes across whatever follows it.
+			A64EmitStoreRt(tmpi, src, A64Reg(arg->reg & 0xFF), arg->disp,
+						   arg->type & 0xFF);
 			return;
 		case MDf_STACK:
 			ICA64Word(tmpi, A64SubImm(REGA64_SP, REGA64_SP, 8));
@@ -385,6 +388,15 @@ U0 A64RegToArgRt(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 src, I
 	if ((arg->type & MDG_MASK) && Bsr(arg->type) == MDf_DISP)
 	{
 		A64EmitStoreRt(tmpi, src, A64Reg(arg->reg & 0xFF), arg->disp, rt);
+		return;
+	}
+	if ((arg->type & MDG_MASK) && Bsr(arg->type) == MDf_RIP_DISP32)
+	{//The caller's raw type, which is the width of the destination. Falling
+	//through to A64RegToArg here would size from the operand instead, and a
+	//Bool global took an eight-byte store that reached into the next one:
+	//kbd.irqs_working at 0xAAA1 cleared the low byte of keydev at 0xAAA8.
+		A64EmitAbsAddr(cc, tmpi, A64R_T2, arg->disp, a64_cur_rip2, a64_cur_buf);
+		A64EmitStoreRt(tmpi, src, A64R_T2, 0, rt);
 		return;
 	}
 	A64RegToArg(cc, tmpi, arg, src);
