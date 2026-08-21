@@ -301,6 +301,22 @@ U0 A64EmitExtendRt(CIntermediateCode *tmpi, I64 dst, I64 rt)
 	ICA64Word(tmpi, A64AsrImm(dst, dst, 64 - bits));
 }
 
+I64 A64ArgToAddr(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch)
+{//Materialise an operand that is known to be an address.
+//
+//A64ArgToReg builds an MDf_IMM with A64EmitImm64, a MOVZ/MOVK chain whose
+//immediates are bitfields no whole-byte relocation can reach. That is right for
+//a constant and wrong for an address: a bit base like &sys_run_level arrived as
+//its module offset and stayed there. A relocated literal carries the load base.
+	if ((arg->type & MDG_MASK) && Bsr(arg->type) == MDf_IMM &&
+		(cc->flags & CCF_AOT_COMPILE))
+	{
+		A64EmitAbsAddr(cc, tmpi, scratch, arg->disp, a64_cur_rip2, a64_cur_buf);
+		return scratch;
+	}
+	return A64ArgToReg(cc, tmpi, arg, scratch);
+}
+
 I64 A64ArgToRegRt(CCompCtrl *cc, CIntermediateCode *tmpi, CICArg *arg, I64 scratch, I64 rt)
 {//As A64ArgToReg but honouring the raw type for memory forms, so a byte load
 //does not read eight bytes.
@@ -1214,8 +1230,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 							break;
 
 						case MDf_RIP_DISP32:
-							//disp is the absolute address of the field.
-							A64EmitImm64(tmpi, A64R_T0, tmpi->arg2.disp);
+							//disp is the field's address, which the loader has
+							//to relocate. A MOVZ/MOVK chain cannot carry a
+							//relocation, so it goes through a literal.
+							A64EmitAbsAddr(cc, tmpi, A64R_T0, tmpi->arg2.disp,
+										   a64_cur_rip2, a64_cur_buf);
 							break;
 
 			default:
@@ -1228,7 +1247,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				}
 				else
 				{
-					bt_base = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T0);
+					bt_base = A64ArgToAddr(cc, tmpi, &tmpi->arg2, A64R_T0);
 				}
 				bt_idx = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T1);
 				if (bt_gpr_base)
@@ -2196,8 +2215,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 							break;
 
 						case MDf_RIP_DISP32:
-							//disp is the absolute address of the field.
-							A64EmitImm64(tmpi, A64R_T0, bt_ba->disp);
+							//disp is the field's address, which the loader has
+							//to relocate. A MOVZ/MOVK chain cannot carry a
+							//relocation, so it goes through a literal.
+							A64EmitAbsAddr(cc, tmpi, A64R_T0, bt_ba->disp,
+										   a64_cur_rip2, a64_cur_buf);
 							break;
 
 						default:
@@ -2210,7 +2232,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				}
 				else
 				{
-					bt_base = A64ArgToReg(cc, tmpi, bt_ba, A64R_T0);
+					bt_base = A64ArgToAddr(cc, tmpi, bt_ba, A64R_T0);
 				}
 				bt_idx = A64ArgToReg(cc, tmpi, bt_ia, A64R_T1);
 				if (bt_gpr_base)

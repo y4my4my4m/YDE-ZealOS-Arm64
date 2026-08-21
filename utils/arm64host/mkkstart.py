@@ -275,7 +275,7 @@ INIT = """U0 KStartA64()
 \t\tCHeapCtrl\t*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
 
 \t\thc->hc_signature = HEAP_CTRL_SIGNATURE_VAL;
-\t\thc->bp\t\t\t = 0x45000000;
+\t\thc->bp\t\t\t = sys_code_bp;
 //An empty used list points at the CMemUsed the CHeapCtrl overlaps.
 \t\thc->next_um\t\t = (&hc->next_um)(U8 *) - offset(CMemUsed.next);
 \t\thc->last_um\t\t = hc->next_um;
@@ -290,6 +290,11 @@ INIT = """U0 KStartA64()
 //chunk itself, so the pool gets its own region past the bring-up allocator's
 //arena rather than the CBlkPool slot in SYS_FIXED_AREA.
 \tBlkPoolInit(0x45000000, 0x4000);
+//sys_code_bp is what BlkPoolsInit hands to BlkPoolAdd for every usable region
+//the memory map reports. x86 sets it in SYS_INIT_16MEG_SYS_CODE_BP, which lived
+//in KStart32.ZC and went with the mode ladder, so nothing set it here and every
+//pool came out null.
+\tsys_code_bp = 0x45000000;
 \tCPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu,
 \t\t\t\t  SYS_FIXED_AREA + CSysFixedArea.system);
 //Set through the global rather than Bts(&sys_run_level, ...): the address of an
