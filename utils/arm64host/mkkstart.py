@@ -369,9 +369,9 @@ INIT = """U0 KStartA64()
 //the image; this separates a bad pointer from a bad read. The first word should
 //be 0x88000000: three bytes of jump_and_nop then MBR_PT_REDSEA.
 \tA64Say('R', sys_ram_distro_base);
-\tA64Say('S', sys_ram_distro_size);
-\tA64Say('0', *(sys_ram_distro_base)(U32 *));
+\tA64Say('K', 0);
 \tKMain;
+\tA64Say('Z', 0);
 }
 """
 
