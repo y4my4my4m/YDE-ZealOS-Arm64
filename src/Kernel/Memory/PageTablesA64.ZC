@@ -2,9 +2,9 @@
 //each export traps with its own immediate.
 asm {
 SYS_INIT_PAGE_TABLES::
-				BRK			0xA0DD
+				BRK			0xA0D4
 SYS_INIT_16MEG_SYS_CODE_BP::
-				BRK			0xA0DE
+				BRK			0xA0D5
 }
 
 I64 *MemPageTable(U8 *a)

@@ -1,4 +1,4 @@
-modules 1, instructions 126528, traps 351
+modules 1, instructions 126672, traps 342
 
 unlowered opcodes, by frequency:
        53   83 IC_SWITCH
@@ -92,38 +92,29 @@ unhandled operand modes:
         1  0xA0A9
         1  0xA0AA
         1  0xA0AB
-        1  0xA0AC
-        1  0xA0AD
-        1  0xA0AE
-        1  0xA0AF
-        1  0xA0B0
-        1  0xA0B1
-        1  0xA0B2
-        1  0xA0B3
-        1  0xA0B4
-        1  0xA0CD
-        1  0xA0CE
-        1  0xA0CF
-        1  0xA0D0
-        1  0xA0D1
-        1  0xA0D2
-        1  0xA0D3
-        1  0xA0D4
-        1  0xA0D5
-        1  0xA0D6
-        1  0xA0D7
-        1  0xA0D8
-        1  0xA0D9
-        1  0xA0DA
+        1  0xA0C4
+        1  0xA0C5
+        1  0xA0C6
+        1  0xA0C7
         1  0xA0C8
         1  0xA0C9
         1  0xA0CA
         1  0xA0CB
         1  0xA0CC
-        1  0xA0DD
-        1  0xA0DE
-        1  0xA0DB
-        1  0xA0DC
+        1  0xA0CD
+        1  0xA0CE
+        1  0xA0CF
+        1  0xA0D0
+        1  0xA0D1
+        1  0xA0BF
+        1  0xA0C0
+        1  0xA0C1
+        1  0xA0C2
+        1  0xA0C3
+        1  0xA0D4
+        1  0xA0D5
+        1  0xA0D2
+        1  0xA0D3
         1  0xA005
         1  0xA006
         1  0xA007
@@ -148,30 +139,30 @@ unhandled operand modes:
         1  0xA002
         1  0xA003
         1  0xA004
-        1  0xA0DF
-        1  0xA0E0
-        1  0xA0E1
+        1  0xA0D6
+        1  0xA0D7
+        1  0xA0D8
         1  0xA08D
         1  0xA08E
+        1  0xA0B0
+        1  0xA0B1
+        1  0xA0B2
+        1  0xA0B3
+        1  0xA0B4
+        1  0xA0B5
+        1  0xA0B6
+        1  0xA0B7
+        1  0xA0B8
         1  0xA0B9
         1  0xA0BA
         1  0xA0BB
         1  0xA0BC
         1  0xA0BD
         1  0xA0BE
-        1  0xA0BF
-        1  0xA0C0
-        1  0xA0C1
-        1  0xA0C2
-        1  0xA0C3
-        1  0xA0C4
-        1  0xA0C5
-        1  0xA0C6
-        1  0xA0C7
-        1  0xA0B5
-        1  0xA0B6
-        1  0xA0B7
-        1  0xA0B8
+        1  0xA0AC
+        1  0xA0AD
+        1  0xA0AE
+        1  0xA0AF
 
 worst modules:
-      351  SV00.ZXE
+      342  SV00.ZXE

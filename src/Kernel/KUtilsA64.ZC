@@ -21,11 +21,62 @@ _MEMSET::
 				ADD			SP, SP, 24
 				RET			X30
 _MEMSET_U16::
-				BRK			0xA08F
+//MemSetU16(dst, val, count) -- KernelB.HH. Writes count elements of 2 bytes and
+//returns dst advanced past them, as the x86 REP_STOS form does.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				LDR			X1, [X29, 0x18]
+				LDR			X2, [X29, 0x20]
+@@msU16_lp:
+				CBZ			X2, @@msU16_end
+				STRH		W1, [X0]
+				ADD			X0, X0, 2
+				SUB			X2, X2, 1
+				B			@@msU16_lp
+@@msU16_end:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET			X30
 _MEMSET_U32::
-				BRK			0xA090
+//MemSetU32(dst, val, count) -- KernelB.HH. Writes count elements of 4 bytes and
+//returns dst advanced past them, as the x86 REP_STOS form does.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				LDR			X1, [X29, 0x18]
+				LDR			X2, [X29, 0x20]
+@@msU32_lp:
+				CBZ			X2, @@msU32_end
+				STR			W1, [X0]
+				ADD			X0, X0, 4
+				SUB			X2, X2, 1
+				B			@@msU32_lp
+@@msU32_end:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET			X30
 _MEMSET_I64::
-				BRK			0xA091
+//MemSetI64(dst, val, count) -- KernelB.HH. Writes count elements of 8 bytes and
+//returns dst advanced past them, as the x86 REP_STOS form does.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				LDR			X1, [X29, 0x18]
+				LDR			X2, [X29, 0x20]
+@@msI64_lp:
+				CBZ			X2, @@msI64_end
+				STR			X1, [X0]
+				ADD			X0, X0, 8
+				SUB			X2, X2, 1
+				B			@@msI64_lp
+@@msI64_end:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET			X30
 _MEMCOPY::
 //U8 *MemCopy(U8 *dst, U8 *src, I64 count) -- KernelB.HH:135. Forward only, as
 //the x86 form is. Returns dst advanced past the copy.
@@ -51,73 +102,204 @@ _MEMCOPY::
 				ADD			SP, SP, 24
 				RET			X30
 _MEMCOMPARE::
-				BRK			0xA092
+//I64 MemCompare(U8 *ptr1, U8 *ptr2, I64 count) -- KernelB.HH:134. Returns the
+//difference of the first bytes that differ, zero when the runs match.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X1, [X29, 0x10]
+				LDR			X2, [X29, 0x18]
+				LDR			X3, [X29, 0x20]
+				MOVZ		X0, 0
+@@mc2_lp:
+				CBZ			X3, @@mc2_end
+				LDRB		W4, [X1]
+				LDRB		W5, [X2]
+				SUB			X0, X4, X5
+				CBNZ		X0, @@mc2_end
+				ADD			X1, X1, 1
+				ADD			X2, X2, 1
+				SUB			X3, X3, 1
+				B			@@mc2_lp
+@@mc2_end:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET			X30
 _BEQUAL::
-				BRK			0xA093
+//Bool BEqual(U8 *bit_field, I64 bit, Bool val) -- KernelB.HH:19. Sets the bit
+//to val atomically and returns its previous value.
+//
+//Unlocked in the interface, but the exclusive pair costs nothing here and is
+//harmless, so it shares LBEqual's body.
+//
+//64-bit granularity, matching x86's BTS U64 [RBX], RCX: bit >> 6 picks the
+//doubleword, bit & 63 the bit within it. The table carries no byte-sized
+//exclusive, and a 64-bit exclusive needs its address 8-byte aligned, which the
+//bit fields this is called on are.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X1, [X29, 0x10]
+				LDR			X2, [X29, 0x18]
+				LDR			X3, [X29, 0x20]
+				ASR			X4, X2, 6
+				LSL			X4, X4, 3
+				ADD			X1, X1, X4
+				AND			X5, X2, 63
+				MOVZ		X6, 1
+				LSL			X6, X6, X5
+@@lb_lp:
+				LDAXR		X7, [X1]
+				AND			X0, X7, X6
+				ORR			X8, X7, X6
+				BIC			X9, X7, X6
+				CMP			X3, 0
+				CSEL		X7, X9, X8, EQ
+				STLXR		W10, X7, [X1]
+				CBNZ		W10, @@lb_lp
+				LSR			X0, X0, X5
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET			X30
 _LBEQUAL::
-				BRK			0xA094
+//Bool LBEqual(U8 *bit_field, I64 bit, Bool val) -- KernelB.HH:20. Sets the bit
+//to val atomically and returns its previous value.
+//
+//64-bit granularity, matching x86's BTS U64 [RBX], RCX: bit >> 6 picks the
+//doubleword, bit & 63 the bit within it. The table carries no byte-sized
+//exclusive, and a 64-bit exclusive needs its address 8-byte aligned, which the
+//bit fields this is called on are.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X1, [X29, 0x10]
+				LDR			X2, [X29, 0x18]
+				LDR			X3, [X29, 0x20]
+				ASR			X4, X2, 6
+				LSL			X4, X4, 3
+				ADD			X1, X1, X4
+				AND			X5, X2, 63
+				MOVZ		X6, 1
+				LSL			X6, X6, X5
+@@lb_lp:
+				LDAXR		X7, [X1]
+				AND			X0, X7, X6
+				ORR			X8, X7, X6
+				BIC			X9, X7, X6
+				CMP			X3, 0
+				CSEL		X7, X9, X8, EQ
+				STLXR		W10, X7, [X1]
+				CBNZ		W10, @@lb_lp
+				LSR			X0, X0, X5
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET			X30
 _CLAMP_I64::
-				BRK			0xA095
+//ClampI64(num, lo, hi) -- KernelB.HH. I64 comparison, so the conditions are LT/GT.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				LDR			X1, [X29, 0x18]
+				LDR			X2, [X29, 0x20]
+				CMP			X0, X1
+				CSEL		X0, X1, X0, LT
+				CMP			X0, X2
+				CSEL		X0, X2, X0, GT
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET			X30
 _CLAMP_U64::
-				BRK			0xA096
+//ClampU64(num, lo, hi) -- KernelB.HH. U64 comparison, so the conditions are LO/HI.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				LDR			X1, [X29, 0x18]
+				LDR			X2, [X29, 0x20]
+				CMP			X0, X1
+				CSEL		X0, X1, X0, LO
+				CMP			X0, X2
+				CSEL		X0, X2, X0, HI
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET			X30
 _CALL::
-				BRK			0xA097
+				BRK			0xA08F
 _BIT_FIELD_OR_U32::
-				BRK			0xA098
+				BRK			0xA090
 _BIT_FIELD_EXT_U32::
-				BRK			0xA099
+				BRK			0xA091
 _XCHG_I64::
-				BRK			0xA09A
+				BRK			0xA092
 _XCHG_U32::
-				BRK			0xA09B
+				BRK			0xA093
 _XCHG_U16::
-				BRK			0xA09C
+				BRK			0xA094
 _XCHG_U8::
-				BRK			0xA09D
+				BRK			0xA095
 _LXCHG_I64::
-				BRK			0xA09E
+				BRK			0xA096
 _LXCHG_U32::
-				BRK			0xA09F
+				BRK			0xA097
 _LXCHG_U16::
-				BRK			0xA0A0
+				BRK			0xA098
 _LXCHG_U8::
-				BRK			0xA0A1
+				BRK			0xA099
 _ENDIAN_U16::
-				BRK			0xA0A2
+				BRK			0xA09A
 _ENDIAN_U32::
-				BRK			0xA0A3
+				BRK			0xA09B
 _ENDIAN_U64::
-				BRK			0xA0A4
+				BRK			0xA09C
 _REP_IN_U32::
-				BRK			0xA0A5
+				BRK			0xA09D
 _REP_IN_U16::
-				BRK			0xA0A6
+				BRK			0xA09E
 _REP_IN_U8::
-				BRK			0xA0A7
+				BRK			0xA09F
 _REP_OUT_U32::
-				BRK			0xA0A8
+				BRK			0xA0A0
 _REP_OUT_U16::
-				BRK			0xA0A9
+				BRK			0xA0A1
 _REP_OUT_U8::
-				BRK			0xA0AA
+				BRK			0xA0A2
 _CPUID::
-				BRK			0xA0AB
+//U0 CPUId(U32 rax, CRAXRBXRCXRDX *res) -- KernelB.HH:214.
+//
+//AArch64 has no CPUID. Feature discovery is MIDR_EL1 and the ID_AA64* registers,
+//which do not map onto the leaf/EAX-EBX-ECX-EDX shape at all, so the result is
+//zeroed: every feature bit clear, which is what the callers treat as absent.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X1, [X29, 0x18]
+				CBZ			X1, @@cp_end
+				MOVZ		X2, 0
+				STR			X2, [X1]
+				STR			X2, [X1, 8]
+				STR			X2, [X1, 16]
+				STR			X2, [X1, 24]
+@@cp_end:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 16
+				RET			X30
 _CALL_IND::
-				BRK			0xA0AC
+				BRK			0xA0A3
 _CALLEXTNUM::
-				BRK			0xA0AD
+				BRK			0xA0A4
 _CALLEXTSTR::
-				BRK			0xA0AE
+				BRK			0xA0A5
 SET_GS_BASE::
-				BRK			0xA0AF
+				BRK			0xA0A6
 SET_FS_BASE::
-				BRK			0xA0B0
+				BRK			0xA0A7
 _RET::
-				BRK			0xA0B1
+				BRK			0xA0A8
 _MSR_READ::
-				BRK			0xA0B2
+				BRK			0xA0A9
 _MSR_WRITE::
-				BRK			0xA0B3
+				BRK			0xA0AA
 _SYS_HLT::
-				BRK			0xA0B4
+				BRK			0xA0AB
 }
