@@ -27,33 +27,89 @@ U0 PutHex(I64 num, I64 width)
 //each export traps with its own immediate.
 asm {
 PUT_HEX_U64::
-				BRK			0xA0BB
+				BRK			0xA0B2
 PUT_HEX_U32::
-				BRK			0xA0BC
+				BRK			0xA0B3
 PUT_HEX_U16::
-				BRK			0xA0BD
+				BRK			0xA0B4
 PUT_HEX_U8::
-				BRK			0xA0BE
+				BRK			0xA0B5
 PUT_CHARS::
-				BRK			0xA0BF
+				BRK			0xA0B6
 PUT_STR::
-				BRK			0xA0C0
+				BRK			0xA0B7
 _STRCOPY::
-				BRK			0xA0C1
+//U0 StrCopy(U8 *dst, U8 *src) -- StrA.ZC:320. Copies the NUL as well.
+//A null dst does nothing; a null src stores just the terminator, matching the
+//x86 which falls through with AL zero.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				CBZ			X0, @@sc_end
+				LDR			X1, [X29, 0x18]
+				CBZ			X1, @@sc_nul
+@@sc_lp:
+				LDRB		W2, [X1]
+				STRB		W2, [X0]
+				ADD			X0, X0, 1
+				ADD			X1, X1, 1
+				CBNZ		W2, @@sc_lp
+				B			@@sc_end
+@@sc_nul:
+				MOVZ		W2, 0
+				STRB		W2, [X0]
+@@sc_end:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 16
+				RET			X30
 _STRCOMPARE::
-				BRK			0xA0C2
+//I64 StrCompare(U8 *st1, U8 *st2) -- StrA.ZC:81. -1, 0 or 1, comparing bytes
+//unsigned, with a shorter string ordering first.
+//
+//The x86 form runs LODSB from st2 against SCASB on st1 and branches on the
+//flags; the sign works out to negative when st1 sorts first. Same result here
+//from an explicit subtract, with CSEL standing in for the conditional jumps
+//since this assembler has no B.cond.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				LDR			X1, [X29, 0x18]
+@@sc_lp:
+				LDRB		W3, [X0]
+				LDRB		W2, [X1]
+				SUB			X4, X3, X2
+				CBNZ		X4, @@sc_diff
+				CBZ			X2, @@sc_eq
+				ADD			X0, X0, 1
+				ADD			X1, X1, 1
+				B			@@sc_lp
+@@sc_diff:
+				MOVZ		X5, 1
+				MOVZ		X6, 0
+				SUB			X6, X6, X5
+				CMP			X3, X2
+				CSEL		X0, X5, X6, HI
+				B			@@sc_end
+@@sc_eq:
+				MOVZ		X0, 0
+@@sc_end:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 16
+				RET			X30
 TO_UPPER::
-				BRK			0xA0C3
+				BRK			0xA0B8
 _STRICOMPARE::
-				BRK			0xA0C4
+				BRK			0xA0B9
 _STRNCOMPARE::
-				BRK			0xA0C5
+				BRK			0xA0BA
 _STRNICOMPARE::
-				BRK			0xA0C6
+				BRK			0xA0BB
 _STRMATCH::
-				BRK			0xA0C7
+				BRK			0xA0BC
 _STRIMATCH::
-				BRK			0xA0C8
+				BRK			0xA0BD
 }
 _extern _STRCOMPARE		I64 StrCompare(U8 *st1,   U8 *st2); //Compare two strings.
 _extern _STRICOMPARE	I64 StrICompare(U8 *st1,  U8 *st2); //Compare two strings,  ignoring case.

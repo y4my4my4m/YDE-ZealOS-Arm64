@@ -89,7 +89,11 @@ def main():
     prj = prj.replace('#include "KMain"',
                       '#include "KMain"\n#include "A64Impl"\n#include "KStartA64B"', 1)
     prj = prj.replace('#include "KernelA.HH"',
-                      '#define SYS_FIXED_AREA\t\t\t0x%X\n#include "KernelA.HH"'
+                      '#define SYS_FIXED_AREA\t\t\t0x%X\n'
+                      '//This compiler runs on AArch64, so the code it emits for\n'
+                      '//itself -- JIT, #exe blocks, folded constants -- is AArch64.\n'
+                      '#define TARGET_HOST_A64\n'
+                      '#include "KernelA.HH"'
                       % A64_FIXED_AREA, 1)
     prj = prj.replace('//Compile this by calling',
                       '//AArch64 kernel. Sources carrying hand-written x86 are replaced by\n'

@@ -2,17 +2,17 @@
 //each export traps with its own immediate.
 asm {
 SYS_HASH_STR::
-				BRK			0xA005
+				BRK			0xA002
 SYS_HASH_SINGLE_TABLE_FIND1::
-				BRK			0xA006
+				BRK			0xA003
 SYS_HASH_SINGLE_TABLE_FIND::
-				BRK			0xA007
+				BRK			0xA004
 SYS_HASH_FIND1::
-				BRK			0xA008
+				BRK			0xA005
 SYS_HASH_FIND::
-				BRK			0xA009
+				BRK			0xA006
 SYS_HASH_BUCKET_FIND::
-				BRK			0xA00A
+				BRK			0xA007
 _HASH_STR::
 //Trampoline: ZealC passes on the stack, so the arguments are read out of
 //this frame and pushed again for A64HashStr in A64Impl.ZC.

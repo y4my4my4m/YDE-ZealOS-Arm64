@@ -1,0 +1,6 @@
+U0 IntInit1()
+{//Nothing. This builds a 256-entry x86 IDT and loads it with LIDT. AArch64
+//vectors through VBAR_EL1, which KStartA64 points at SYS_A64_VECTORS before
+//anything else runs, and the table is 16 fixed entries rather than one
+//descriptor per vector.
+}

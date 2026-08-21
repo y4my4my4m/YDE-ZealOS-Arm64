@@ -1,0 +1,7 @@
+U0 Core0StartMP()
+{//Nothing. The x86 version wakes the application processors with INIT and
+//STARTUP IPIs through the local APIC's ICR at 0xFEE00300, and copies a
+//real-mode trampoline for them to land on. AArch64 brings secondary cores up
+//through PSCI CPU_ON with the entry point in a register, and QEMU virt is run
+//here with one core, so there is nothing to start.
+}

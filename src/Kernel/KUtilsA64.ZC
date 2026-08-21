@@ -9,6 +9,21 @@ _MEMSET::
 				LDR			X0, [X29, 0x10]
 				LDR			X1, [X29, 0x18]
 				LDR			X2, [X29, 0x20]
+//Eight bytes at a time while at least eight remain: the same reason MemCopy
+//does, a byte loop is too slow under emulation to look like progress.
+				AND			X1, X1, 255
+				MOVZ		X4, 0x0101
+				MOVK		X4, 0x0101, LSL 16
+				MOVK		X4, 0x0101, LSL 32
+				MOVK		X4, 0x0101, LSL 48
+				MUL			X3, X1, X4
+@@ms_w:
+				SUB			X5, X2, 8
+				TBNZ		X5, 63, @@ms_lp
+				STR			X3, [X0]
+				ADD			X0, X0, 8
+				SUB			X2, X2, 8
+				B			@@ms_w
 @@ms_lp:
 				CBZ			X2, @@ms_end
 				STRB		W1, [X0]
@@ -81,21 +96,35 @@ _MEMCOPY::
 //U8 *MemCopy(U8 *dst, U8 *src, I64 count) -- KernelB.HH:135. Forward only, as
 //the x86 form is. Returns dst advanced past the copy.
 //
-//Byte at a time. The x86 version runs 16 bytes per iteration through SSE; the
-//equivalent here would be an LDP/STP pair, which can wait until it matters.
+//Eight bytes per iteration while at least eight remain, then the tail a byte at
+//a time. The x86 version moves 16 through SSE. A byte loop is too slow to be
+//usable: BlkRead copies whole filesystem blocks out of the RAM distro, and
+//under TCG that reads as a hang rather than as slow progress.
+//
+//No alignment handling. SCTLR_EL1.A is clear, so an unaligned LDR or STR to
+//normal memory is allowed.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
 				LDR			X1, [X29, 0x18]
 				LDR			X2, [X29, 0x20]
-@@mc_lp:
+@@mc_w:
+				SUB			X5, X2, 8
+				TBNZ		X5, 63, @@mc_b
+				LDR			X3, [X1]
+				STR			X3, [X0]
+				ADD			X0, X0, 8
+				ADD			X1, X1, 8
+				SUB			X2, X2, 8
+				B			@@mc_w
+@@mc_b:
 				CBZ			X2, @@mc_end
 				LDRB		W3, [X1]
 				STRB		W3, [X0]
 				ADD			X0, X0, 1
 				ADD			X1, X1, 1
 				SUB			X2, X2, 1
-				B			@@mc_lp
+				B			@@mc_b
 @@mc_end:
 				MOV			SP, X29
 				LDP			X29, X30, [SP], 16
@@ -225,45 +254,45 @@ _CLAMP_U64::
 				ADD			SP, SP, 24
 				RET			X30
 _CALL::
-				BRK			0xA087
+				BRK			0xA07F
 _BIT_FIELD_OR_U32::
-				BRK			0xA088
+				BRK			0xA080
 _BIT_FIELD_EXT_U32::
-				BRK			0xA089
+				BRK			0xA081
 _XCHG_I64::
-				BRK			0xA08A
+				BRK			0xA082
 _XCHG_U32::
-				BRK			0xA08B
+				BRK			0xA083
 _XCHG_U16::
-				BRK			0xA08C
+				BRK			0xA084
 _XCHG_U8::
-				BRK			0xA08D
+				BRK			0xA085
 _LXCHG_I64::
-				BRK			0xA08E
+				BRK			0xA086
 _LXCHG_U32::
-				BRK			0xA08F
+				BRK			0xA087
 _LXCHG_U16::
-				BRK			0xA090
+				BRK			0xA088
 _LXCHG_U8::
-				BRK			0xA091
+				BRK			0xA089
 _ENDIAN_U16::
-				BRK			0xA092
+				BRK			0xA08A
 _ENDIAN_U32::
-				BRK			0xA093
+				BRK			0xA08B
 _ENDIAN_U64::
-				BRK			0xA094
+				BRK			0xA08C
 _REP_IN_U32::
-				BRK			0xA095
+				BRK			0xA08D
 _REP_IN_U16::
-				BRK			0xA096
+				BRK			0xA08E
 _REP_IN_U8::
-				BRK			0xA097
+				BRK			0xA08F
 _REP_OUT_U32::
-				BRK			0xA098
+				BRK			0xA090
 _REP_OUT_U16::
-				BRK			0xA099
+				BRK			0xA091
 _REP_OUT_U8::
-				BRK			0xA09A
+				BRK			0xA092
 _CPUID::
 //U0 CPUId(U32 rax, CRAXRBXRCXRDX *res) -- KernelB.HH:214.
 //
@@ -285,9 +314,9 @@ _CPUID::
 				ADD			SP, SP, 16
 				RET			X30
 _CALL_IND::
-				BRK			0xA09B
+				BRK			0xA093
 _CALLEXTNUM::
-				BRK			0xA09C
+				BRK			0xA094
 _CALLEXTSTR::
 //CallExtStr(str, argc, ...). SF_ARG3 onward is the varargs block; it is copied
 //onto the stack so the target sees an ordinary ZealC frame, then the symbol is
@@ -341,15 +370,15 @@ _CALLEXTSTR::
 				LDP			X29, X30, [SP], 16
 				RET			X30
 SET_GS_BASE::
-				BRK			0xA09D
+				BRK			0xA095
 SET_FS_BASE::
-				BRK			0xA09E
+				BRK			0xA096
 _RET::
-				BRK			0xA09F
+				BRK			0xA097
 _MSR_READ::
-				BRK			0xA0A0
+				BRK			0xA098
 _MSR_WRITE::
-				BRK			0xA0A1
+				BRK			0xA099
 _SYS_HLT::
-				BRK			0xA0A2
+				BRK			0xA09A
 }

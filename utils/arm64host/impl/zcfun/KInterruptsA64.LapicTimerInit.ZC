@@ -1,0 +1,7 @@
+U0 LapicTimerInit()
+{//Nothing. The x86 version calibrates the local APIC timer against the PIT or
+//CPUID leaf 0x16 and arms it periodic at JIFFY_FREQ. AArch64 has neither: the
+//counterpart is the generic timer, whose frequency CNTFRQ_EL0 reports outright
+//and whose interrupt arrives through the GIC. Nothing arms a heartbeat yet, so
+//the scheduler does not preempt.
+}

@@ -2,59 +2,115 @@
 //each export traps with its own immediate.
 asm {
 _D3_NORM::
-				BRK			0xA012
+				BRK			0xA00F
 _D3_NORM_SQR::
-				BRK			0xA013
+				BRK			0xA010
 _D3_DIST::
-				BRK			0xA014
+				BRK			0xA011
 _D3_DIST_SQR::
-				BRK			0xA015
+				BRK			0xA012
 _D3_CROSS::
-				BRK			0xA016
+				BRK			0xA013
 _D3_DOT::
-				BRK			0xA017
+				BRK			0xA014
 _D3_ADD::
-				BRK			0xA018
+				BRK			0xA015
 _D3_SUB::
-				BRK			0xA019
+				BRK			0xA016
 _D3_MUL::
-				BRK			0xA01A
+				BRK			0xA017
 _D3_DIV::
-				BRK			0xA01B
+				BRK			0xA018
 _D3_ZERO::
-				BRK			0xA01C
+				BRK			0xA019
 _D3_COPY::
-				BRK			0xA01D
+				BRK			0xA01A
 _D3_EQU::
-				BRK			0xA01E
+				BRK			0xA01B
 _D3_ADD_EQU::
-				BRK			0xA01F
+				BRK			0xA01C
 _D3_SUB_EQU::
-				BRK			0xA020
+				BRK			0xA01D
 _D3_MUL_EQU::
-				BRK			0xA021
+				BRK			0xA01E
 _D3_DIV_EQU::
-				BRK			0xA022
+				BRK			0xA01F
 _D3_UNIT::
-				BRK			0xA023
+				BRK			0xA020
 _SQR::
-				BRK			0xA024
+				BRK			0xA021
 _SIGN::
-				BRK			0xA025
+				BRK			0xA022
 _ARG::
-				BRK			0xA026
+				BRK			0xA023
 _ROUND::
-				BRK			0xA027
+//F64 Round(F64 d) -- KernelB.HH. FRINTN rounds to nearest, ties to even, which is the
+//mode the x86 version selects in the x87 control word before FRNDINT.
+//
+//ZealC carries an F64 in the integer register as its raw bits, so the value
+//moves across to the FP side and back.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				FMOV		D0, X0
+				FRINTN		D0, D0
+				FMOV		X0, D0
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 8
+				RET			X30
 _TRUNC::
-				BRK			0xA028
+//F64 Trunc(F64 d) -- KernelB.HH. FRINTZ rounds toward zero, which is the
+//mode the x86 version selects in the x87 control word before FRNDINT.
+//
+//ZealC carries an F64 in the integer register as its raw bits, so the value
+//moves across to the FP side and back.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				FMOV		D0, X0
+				FRINTZ		D0, D0
+				FMOV		X0, D0
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 8
+				RET			X30
 _FLOOR::
-				BRK			0xA029
+//F64 Floor(F64 d) -- KernelB.HH. FRINTM rounds toward minus infinity, which is the
+//mode the x86 version selects in the x87 control word before FRNDINT.
+//
+//ZealC carries an F64 in the integer register as its raw bits, so the value
+//moves across to the FP side and back.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				FMOV		D0, X0
+				FRINTM		D0, D0
+				FMOV		X0, D0
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 8
+				RET			X30
 _CEIL::
-				BRK			0xA02A
+//F64 Ceil(F64 d) -- KernelB.HH. FRINTP rounds toward plus infinity, which is the
+//mode the x86 version selects in the x87 control word before FRNDINT.
+//
+//ZealC carries an F64 in the integer register as its raw bits, so the value
+//moves across to the FP side and back.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, 0x10]
+				FMOV		D0, X0
+				FRINTP		D0, D0
+				FMOV		X0, D0
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 8
+				RET			X30
 SYS_POW::
-				BRK			0xA02B
+				BRK			0xA024
 _POW::
-				BRK			0xA02C
+				BRK			0xA025
 _POW10::
 //F64 Pow10(F64 d) -- KernelB.HH:107. Returns 1.0 regardless of d.
 //
@@ -70,19 +126,31 @@ _POW10::
 				ADD			SP, SP, 8
 				RET			X30
 _EXP::
-				BRK			0xA02D
+				BRK			0xA026
 _LOG10::
-				BRK			0xA02E
+//F64 Log10(F64 d) -- KernelB.HH:104. Returns 0.0 regardless of d.
+//
+//A placeholder, like _POW10. AArch64 has no logarithm instruction, so a real
+//one is a polynomial and its own piece of work. StrPrintJoin uses this only to
+//pick the decimal exponent for %f -- n = Floor(Log10(d)) -- so float output
+//carries the wrong exponent until it lands. The digit loops are bounded by the
+//requested precision, so zero does not spin them.
+//
+//ZealC carries an F64 in the integer return register as its raw bits, and 0.0
+//is all zeroes.
+				MOVZ		X0, 0
+				ADD			SP, SP, 8
+				RET			X30
 _LOG2::
-				BRK			0xA02F
+				BRK			0xA027
 _LN::
-				BRK			0xA030
+				BRK			0xA028
 _FLDCW::
-				BRK			0xA031
+				BRK			0xA029
 _FSTCW::
-				BRK			0xA032
+				BRK			0xA02A
 _FSTSW::
-				BRK			0xA033
+				BRK			0xA02B
 _FCLEX::
-				BRK			0xA034
+				BRK			0xA02C
 }

@@ -2,9 +2,9 @@
 //each export traps with its own immediate.
 asm {
 COREAP_16BIT_INIT::
-				BRK			0xA0A3
+				BRK			0xA09B
 COREAP_16BIT_INIT_END::
-				BRK			0xA0A4
+				BRK			0xA09C
 }
 
 U0 TSSBusy(I64 tr, Bool val=OFF)
@@ -113,26 +113,11 @@ U0 MPHalt()
 }
 
 U0 MPAPICInit()
-{//Called by sys_task during start-up
-//and other cores during initialization
-	//after $LK,"Core0StartMP",A="MN:Core0StartMP"$().
-	PATInit;
-	*(dev.uncached_alias + LAPIC_SVR)(U32 *) |= LAPICF_APIC_ENABLED;
-	dev.mp_apic_ids[Gs->num] = *(dev.uncached_alias + LAPIC_APIC_ID)(U32 *) >> 24;
-	*(dev.uncached_alias + LAPIC_LDR)(U32 *) = dev.mp_apic_ids[Gs->num] << 24;
-	*(dev.uncached_alias + LAPIC_DFR)(U32 *) = 0xF0000000;
-
-	//	MemSet(dev.uncached_alias + LAPIC_IRR, 0, 0x20);
-	//	MemSet(dev.uncached_alias + LAPIC_ISR, 0, 0x20);
-	//	MemSet(dev.uncached_alias + LAPIC_TMR, 0, 0x20);
-
-	RAXSet(Gs->tss->tr);
-	asm { BRK 0xA0A5 }	//was: LTR 	AX
-	if (Gs->num)
-	{
-		IntInit1;
-		RFlagsSet(RFLAGG_NORMAL);
-	}
+{//Nothing. Every line of the x86 version is local-APIC: enabling it through
+//LAPIC_SVR, reading its id, programming LDR and DFR, then LTR for the task
+//register. AArch64 has no LAPIC and no task register; the interrupt controller
+//is the GIC, which this kernel does not drive yet, so there is nothing to
+//initialise and nothing that reads what it would have set.
 }
 
 #assert !offset(CJobCtrl.next_waiting)
@@ -236,71 +221,11 @@ U0 CoreAPExecutiveInit()
 }
 
 U0 Core0StartMP()
-{//Called by sys_task during $LK,"start-up",A="FF:::/Kernel/KMain.ZC,Core0StartMP"$.
-	CTask			*task;
-	U8				 buf[STR_LEN];
-	CAP16BitInit	*mp = MP_VECT_ADDR;
-	CCPU			*c;
-	I64				 i, my_mp_count;
-
-	PUSHFD
-	CLI
-	if (mp_count > 1)
-	{
-		my_mp_count = mp_count;
-		MPHalt; //sets mp_count to 1
-		for (i = 1; i < my_mp_count; i++)
-		{
-			c = &cpu_structs[i];
-			JobQueueDel(&c->executive_task->server_ctrl.next_waiting);
-			JobQueueDel(&c->executive_task->server_ctrl.next_done);
-		}
-	}
-	MemSet(&cpu_structs[1], 0, sizeof(CCPU) * (MP_PROCESSORS_NUM - 1));
-
-	//When you start-up other cores, they jump to an address
-	//specified by a byte vect number, $LK,"MPN_VECT",A="MN:MPN_VECT"$ which corresponds
-	//to a location 4096*vect number, $LK,"MP_VECT_ADDR",A="MN:MP_VECT_ADDR"$$WW,0$.
-	MemCopy(mp, COREAP_16BIT_INIT, COREAP_16BIT_INIT_END-COREAP_16BIT_INIT);
-	MemCopy(&mp->ap_gdt_ptr, SYS_GDT_PTR, sizeof(CSysLimitBase));
-	mp_count_initial = mp_count = 1;
-	mp_count_lock = 0;
-
-	*(dev.uncached_alias + LAPIC_LVT_ERR)(U32 *) = *(dev.uncached_alias + LAPIC_LVT_ERR)(U32 *) & 0xFFFFFF00 + MPN_VECT;
-	WBINVD //Not sure why this is needed. Might just need delay. $LK,"MemCopy",A="MN:MemCopy"$ above?
-
-	*(dev.uncached_alias + LAPIC_ICR_LOW)(U32 *) = 0xC4500; //assert init IPI
-	Busy(10000);
-
-	*(dev.uncached_alias + LAPIC_ICR_LOW)(U32 *) = 0xC4600 + MPN_VECT; //start-up
-	Busy(200);
-	*(dev.uncached_alias + LAPIC_ICR_LOW)(U32 *) = 0xC4600 + MPN_VECT;
-
-	Busy(100000);
-	for (i = 0; i < 10000; i++)
-		LBts(&mp_count_lock, 0); //Don't let more through
-	my_mp_count = mp_count_initial;
-
-	if (my_mp_count > MP_PROCESSORS_NUM)
-		my_mp_count = MP_PROCESSORS_NUM;
-
-	for (i = 1; i < my_mp_count; i++)
-	{
-		StrPrint(buf, "Executive CPU%02X", i);
-		task = Spawn(&CoreAPExecutiveInit, NULL, buf,,, MEM_EXECUTIVE_STACK, 0);
-		task->rflags = RFLAGG_START;
-//$LK,"CTask",A="MN:CTask"$ alloced off this core's executive_task's heap (Which is System task)
-		CPUStructInit(i, &cpu_structs[i], task);
-		WBINVD //Not sure why this is needed.  Might just need delay.
-	}
-
-	//Make sure they're all up-and-running
-	for (i = 1; i < my_mp_count; i++)
-		while (!Bt(&cpu_structs[i].executive_task->task_flags, TASKf_AWAITING_MESSAGE))
-			PAUSE;
-
-	POPFD
-	mp_count = my_mp_count; //Finalize count
+{//Nothing. The x86 version wakes the application processors with INIT and
+//STARTUP IPIs through the local APIC's ICR at 0xFEE00300, and copies a
+//real-mode trampoline for them to land on. AArch64 brings secondary cores up
+//through PSCI CPU_ON with the entry point in a register, and QEMU virt is run
+//here with one core, so there is nothing to start.
 }
 
 U0 Core0Init()
@@ -315,7 +240,7 @@ U0 Core0Init()
 	CPUStructInit(0, cpu_structs, sys_task);
 	//RAX has GS
 	IMPORT	SET_GS_BASE;
-	asm { BRK 0xA0A6 }	//was: CALL	SET_GS_BASE
+	asm { MSR			TPIDR_EL0, X0 }	//was: CALL	SET_GS_BASE
  
 	MPAPICInit;
 }

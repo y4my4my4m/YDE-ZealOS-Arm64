@@ -80,7 +80,17 @@ CHash *A64HashSingleTableFind(U8 *needle_str, CHashTable *table, I64 mask,
 }
 
 CHash **A64HashBucketFind(U8 *needle_str, CHashTable *table)
-{
+{//DEBUG: a mask wider than any table this kernel builds means the CHashTable
+//itself is not what the caller thinks it is. Report it once and stop rather
+//than index off the end of memory.
+	if (table->mask > 0xFFFF)
+	{
+		A64Say('T', table);
+		A64Say('M', table->mask);
+		A64Say('B', table->body);
+		while (TRUE)
+			;
+	}
 	return &table->body[A64HashStr(needle_str) & table->mask];
 }
 

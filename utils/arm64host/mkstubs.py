@@ -23,6 +23,14 @@ IMPL = os.path.join(HERE, 'impl')   # per-symbol AArch64 replacements
 
 # x86 mnemonics that take operands. The zero-operand ones (CLI, STI, PAUSE, HLT,
 # IRET, PUSHFD, POPFD) are aliased in a64_form_table and must not match here.
+# Bare x86 statements with a direct AArch64 equivalent. ZealOS keeps the current
+# task in FS and the CPU-local struct in GS; TPIDR_EL1 and TPIDR_EL0 hold those
+# pointers outright, and both routines take the base in RAX, which is x0.
+BARE_SUBST = {
+    'CALL SET_GS_BASE': 'MSR\t\t\tTPIDR_EL0, X0',
+    'CALL SET_FS_BASE': 'MSR\t\t\tTPIDR_EL1, X0',
+}
+
 X86_STMT = (r'(MOV|LEA|PUSH|POP|CALL|JMP|ADD|SUB|XOR|AND|OR|CMP|TEST|SHL|SHR|'
             r'INC|DEC|MUL|DIV|IMUL|IDIV|NOT|NEG|MOVZX|MOVSX|XCHG|OUT|IN|INT|'
             r'RET1|LGDT|LIDT|LTR|LLDT|SGDT|SIDT|WRMSR|RDMSR|LODSB|STOSB|'
@@ -109,6 +117,7 @@ def main():
         lines = text.split('\n')
         rel = os.path.relpath(path, KERNEL)
         out, prev, protected = [], 0, set()
+        ported_here = []
         for (a, b) in blocks:
             out.extend(lines[prev:a])
             body = '\n'.join(lines[a:b])
@@ -147,6 +156,7 @@ def main():
                         out.extend(open(impl, encoding='latin1').read()
                                    .rstrip('\n').split('\n'))
                         ported.append(lab)
+                        ported_here.append(lab)
                         continue
                     idx += 1
                     out.append('%s::' % lab)
@@ -175,13 +185,20 @@ def main():
                 # original is quoted with its own trailing comment removed, so a
                 # brace in that comment cannot end the block.
                 was = re.sub(r'//.*', '', l).strip()
+                sub = BARE_SUBST.get(re.sub(r'\s+', ' ', was))
+                if sub:
+                    out[k] = '%sasm { %s }\t//was: %s' % (pad, sub, was)
+                    continue
                 mapping.append('%04X %s bare:%s' % (0xA000 + idx, rel, was[:40]))
                 out[k] = '%sasm { BRK 0x%04X }\t//was: %s' % (pad, 0xA000 + idx, was)
 
         dst = path[:-3] + 'A64.ZC'
         open(dst, 'w', encoding='latin1').write('\n'.join(out))
         n = sum(1 for m in mapping if m.split()[1] == rel)
-        if not n:
+        # A file whose every label has an impl/ override still has to be
+        # written: dropping it puts the x86 original back in the project, and
+        # its assembly does not parse for this target.
+        if not n and not ported_here:
             os.remove(dst)                 # nothing actually replaced
             continue
         made.append((rel, len(blocks), n))

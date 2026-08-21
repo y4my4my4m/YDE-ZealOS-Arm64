@@ -61,6 +61,15 @@ mkdir -p "$ISO/EFI/BOOT" "$ISO/Boot"
 cp "$LIMINE_EFI" "$ISO/EFI/BOOT/BOOTAA64.EFI"
 cp "$BOOTER"     "$ISO/Boot/ZealBooter.ELF"
 cp "$KERNEL"     "$ISO/Boot/Kernel.ZXE"
+# Second module: the self-contained RedSea image ZealBooter passes as
+# sys_ram_distro_base, which BlkDevsInitAll mounts as drive B:. Without it the
+# kernel finds no boot device -- there is no PCI here -- and reboots.
+#
+# It lives on the ISO filesystem only. Putting it on the El Torito FAT volume
+# grows that past what the firmware will boot from, and boot() resolves to the
+# ISO for the module either way.
+RAMIMG="${RAMIMG:-$(dirname "$0")/RAMDistro.BIN}"
+[ -f "$RAMIMG" ] && cp "$RAMIMG" "$ISO/Boot/RAMDistro.BIN"
 
 cat > "$ISO/limine.conf" <<EOF
 timeout: 2
@@ -70,6 +79,7 @@ serial: yes
     protocol: limine
     path: boot():/Boot/ZealBooter.ELF
     module_path: boot():/Boot/Kernel.ZXE
+$([ -f "$ISO/Boot/RAMDistro.BIN" ] && echo "    module_path: boot():/Boot/RAMDistro.BIN")
 EOF
 cp "$ISO/limine.conf" "$ISO/EFI/BOOT/limine.conf"
 

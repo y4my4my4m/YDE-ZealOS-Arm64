@@ -193,15 +193,29 @@ struct CKernel {
     uint64_t sys_framebuffer_height;
     uint64_t sys_framebuffer_pitch;
     uint8_t sys_framebuffer_bpp;
+    // The kernel side of this block is assembled from DU declarations, and the
+    // assembler aligns a DU64 to four bytes. A packed struct does not, so every
+    // field after a lone DU8 sits three bytes low and the two RAM-distro fields
+    // at the end read as neighbouring data. Padding is explicit here to match.
+    uint8_t pad_after_bpp[3];
     uint64_t sys_smbios_entry;
     uint64_t sys_disk_uuid[2];
 	uint32_t sys_boot_stack;
 	uint8_t sys_is_uefi_booted;
+    uint8_t pad_after_uefi[3];
     uint8_t sys_bootloader_id;
+    uint8_t pad_after_bootloader[3];
 	struct CVideoInfo sys_framebuffer_list[VBE_MODES_NUM];
 	uint64_t sys_ram_distro_base;
 	uint64_t sys_ram_distro_size;
 } __attribute__((packed));
+
+// KStartA64.ZC puts sys_framebuffer_addr at 0x24C0 and sys_ram_distro_base at
+// 0x2588 from SYS_KERNEL. Only the distance matters here, and it is what the
+// padding above exists to preserve.
+_Static_assert(__builtin_offsetof(struct CKernel, sys_ram_distro_base)
+             - __builtin_offsetof(struct CKernel, sys_framebuffer_addr) == 0xC8,
+               "CKernel drifted from the kernel's own layout");
 
 #define BL_ZEAL    0
 #define BL_LIMINE  1
@@ -384,6 +398,10 @@ void kmain(void) {
     kernel->boot_patch_table_base += final_address;
 
     printf("kernel->boot_patch_table_base: 0x%X\n", kernel->boot_patch_table_base);
+    printf("modules: %d  ram_distro: 0x%X size 0x%X\n",
+           (int)module_request.response->module_count,
+           (unsigned)kernel->sys_ram_distro_base,
+           (unsigned)kernel->sys_ram_distro_size);
 
     kernel->sys_run_level = RLF_VESA | RLF_16BIT | RLF_32BIT;
 

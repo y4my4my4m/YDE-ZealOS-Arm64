@@ -2,9 +2,9 @@
 //each export traps with its own immediate.
 asm {
 SYS_INIT_PAGE_TABLES::
-				BRK			0xA0CB
+				BRK			0xA0C0
 SYS_INIT_16MEG_SYS_CODE_BP::
-				BRK			0xA0CC
+				BRK			0xA0C1
 }
 
 I64 mem_pte_scratch;
@@ -22,12 +22,10 @@ I64 *MemPageTable(U8 *a)
 #define MSR_IA32_PAT	0x277
 
 U0 PATInit()
-{//PA4 = write-combining; PA0-PA3 keep their reset types.
-//IA32_PAT is per-logical-processor, so this runs from $LK,"MPAPICInit",A="MN:MPAPICInit"$ on each core.
-	I64 pat = MSRRead(MSR_IA32_PAT);
-
-	pat = (pat & ~(0xFF << 32)) | (0x01 << 32);
-	MSRWrite(MSR_IA32_PAT, pat);
+{//Nothing. IA32_PAT selects the cache type each page table entry's PAT/PCD/PWT
+//bits name; AArch64 carries the memory type in MAIR_EL1 and the descriptor's
+//AttrIndx, which Limine has already programmed. The kernel does not own those
+//tables, so there is nothing here to set.
 }
 
 U0 MemWriteCombineSet(U8 *base, I64 size)

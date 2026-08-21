@@ -30,9 +30,14 @@
 //whatever was there, since ZealC ignores initialisers on globals.
 				CMP			X2, X3
 				CSEL		X2, X3, X2, LO
-				CMP			X2, X4
-				CSEL		X2, X3, X2, HS
+//Running off the end used to wrap back to the arena base, which hands out
+//memory that is already in use: the overlap showed up as a CHashTable whose
+//mask and body were a neighbouring queue's self-pointers. Exhaustion traps.
 				ADD			X5, X2, X0
+				SUB			X6, X4, X5
+				TBZ			X6, 63, @@ma_ok
+				BRK			0xA1F0
+@@ma_ok:
 				STR			X5, [X1]
 				STR			X0, [X2, 40]
 				MOVZ		X6, 0

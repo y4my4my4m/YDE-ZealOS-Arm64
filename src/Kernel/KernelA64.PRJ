@@ -13,6 +13,9 @@
 };
 
 #define SYS_FIXED_AREA			0x40800000
+//This compiler runs on AArch64, so the code it emits for
+//itself -- JIT, #exe blocks, folded constants -- is AArch64.
+#define TARGET_HOST_A64
 #include "KernelA.HH"
 #include "KStartA64"
 #include "KMathAA64"

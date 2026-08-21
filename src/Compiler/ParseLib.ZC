@@ -289,11 +289,21 @@ U0 COCHeaderPut(CCompCtrl *cc, I64 pass, Bool put)
 I64 COCTarget(CCompCtrl *cc)
 {//Target of the code about to be emitted.
 	//Code the compiler executes itself - JIT, exe blocks, folded constant
-	//expressions - is host code whatever target the unit asked for.
+	//expressions - is host code, whatever target the unit asked for. Host is
+	//the architecture this compiler is running on, not x86: the same source
+	//builds the cross-compiler on x86 and the kernel's own compiler on
+	//AArch64, and the second one has to emit code it can execute.
+	//TARGET_HOST_A64 comes from KernelA64.PRJ (mkkernelprj.py).
+#ifdef TARGET_HOST_A64
+	I64 host = TARGET_A64;
+#else
+	I64 host = TARGET_X64;
+#endif
+
 	if (!(cc->flags & CCF_AOT_COMPILE))
-		return TARGET_X64;
+		return host;
 	if (cc->flags & (CCF_EXE_BLK | CCF_HOST_CODE))
-		return TARGET_X64;
+		return host;
 	return cc->target;
 }
 

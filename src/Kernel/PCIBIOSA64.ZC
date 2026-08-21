@@ -2,35 +2,35 @@
 //each export traps with its own immediate.
 asm {
 SYS_PCIBIOS_SERVICE_DIR::
-				BRK			0xA0A7
+				BRK			0xA09F
 SYS_PCI_SERVICES::
-				BRK			0xA0A8
+				BRK			0xA0A0
 SYS_FIND_PCIBIOS_SERVICE_DIR::
-				BRK			0xA0A9
+				BRK			0xA0A1
 SYS_FIND_PCI_SERVICES::
-				BRK			0xA0AA
+				BRK			0xA0A2
 SYS_PCIBIOS_SERVICE_CALL::
-				BRK			0xA0AB
+				BRK			0xA0A3
 C32_EAX::
-				BRK			0xA0AC
+				BRK			0xA0A4
 C32_EBX::
-				BRK			0xA0AD
+				BRK			0xA0A5
 C32_ECX::
-				BRK			0xA0AE
+				BRK			0xA0A6
 C32_EDX::
-				BRK			0xA0AF
+				BRK			0xA0A7
 C32_ESI::
-				BRK			0xA0B0
+				BRK			0xA0A8
 C32_EDI::
-				BRK			0xA0B1
+				BRK			0xA0A9
 C32_EFLAGS::
-				BRK			0xA0B2
+				BRK			0xA0AA
 C32_RSP::
-				BRK			0xA0B3
+				BRK			0xA0AB
 _FAR_CALL32::
-				BRK			0xA0B4
+				BRK			0xA0AC
 C32_ADD::
-				BRK			0xA0B5
+				BRK			0xA0AD
 }
 
 _extern C32_EAX		U32 c32_eax;
@@ -154,29 +154,15 @@ U0 PCIBIOSWriteU32(I64 bus, I64 dev, I64 fun, I64 rg, I64 val)
 }
 
 I64 PCIBIOSClassFind(I64 class_code, I64 n)
-{/*Find bus, dev, fun of Nth class_code dev.
-
-class_code is low three bytes
-n is index starting at zero
-Return: -1 not found
-else bus, dev, fun.
-*/
-	I64 res;
-
-	PUSHFD
-	CLI
-	while (LBts(&sys_semas[SEMA_FAR_CALL32], 0))
-		Yield;
-	c32_eax = 0xB103;
-	c32_esi = n;
-	c32_ecx = class_code;
-	if (FarCall32(sys_pci_services) && !c32_eax.u8[1])
-		res = c32_ebx.u8[1] << 16 + (c32_ebx & 0xF8) << 5 + c32_ebx & 7;
-	else
-		res = -1;
-	LBtr(&sys_semas[SEMA_FAR_CALL32], 0);
-	POPFD
-
-	return res;
+{//Always -1, which the callers read as "no such device".
+//
+//The x86 version reaches the PCI BIOS through FarCall32, a 32-bit far call into
+//real-mode firmware. AArch64 has no such call and QEMU virt has no PCI BIOS at
+//all: configuration space is ECAM, memory mapped at 0x4010000000. Until that is
+//read here, no PCI device is found, so AHCI, NVMe and xHCI all report nothing
+//and the boot carries on without a disk.
+	no_warn class_code;
+	no_warn n;
+	return -1;
 }
 

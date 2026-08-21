@@ -1,4 +1,4 @@
-modules 1, instructions 132660, traps 144
+modules 1, instructions 131864, traps 123
 
 unlowered opcodes, by frequency:
         1   47 IC_POWER
@@ -6,10 +6,11 @@ unlowered opcodes, by frequency:
 
 unhandled operand modes:
         5  0xE7E7
-        5  0x8049
-        3  0x804A
         1  0xE200
         1  0xE201
+        1  0xA00F
+        1  0xA010
+        1  0xA011
         1  0xA012
         1  0xA013
         1  0xA014
@@ -37,14 +38,14 @@ unhandled operand modes:
         1  0xA02A
         1  0xA02B
         1  0xA02C
-        1  0xA02D
-        1  0xA02E
-        1  0xA02F
-        1  0xA030
-        1  0xA031
-        1  0xA032
-        1  0xA033
-        1  0xA034
+        1  0xA07F
+        1  0xA080
+        1  0xA081
+        1  0xA082
+        1  0xA083
+        1  0xA084
+        1  0xA085
+        1  0xA086
         1  0xA087
         1  0xA088
         1  0xA089
@@ -65,37 +66,30 @@ unhandled operand modes:
         1  0xA098
         1  0xA099
         1  0xA09A
-        1  0xA09B
-        1  0xA09C
-        1  0xA09D
-        1  0xA09E
-        1  0xA09F
-        1  0xA0A0
-        1  0xA0A1
-        1  0xA0A2
-        1  0xA0BB
-        1  0xA0BC
-        1  0xA0BD
-        1  0xA0BE
-        1  0xA0BF
-        1  0xA0C0
-        1  0xA0C1
-        1  0xA0C2
-        1  0xA0C3
-        1  0xA0C4
-        1  0xA0C5
-        1  0xA0C6
-        1  0xA0C7
-        1  0xA0C8
+        1  0xA0B2
+        1  0xA0B3
+        1  0xA0B4
+        1  0xA0B5
         1  0xA0B6
         1  0xA0B7
         1  0xA0B8
         1  0xA0B9
         1  0xA0BA
-        1  0xA0CB
-        1  0xA0CC
-        1  0xA0C9
-        1  0xA0CA
+        1  0xA0BB
+        1  0xA0BC
+        1  0xA0BD
+        1  0xA0AE
+        1  0xA0AF
+        1  0xA0B0
+        1  0xA0B1
+        1  0xA0C0
+        1  0xA0C1
+        1  0xA1F0
+        1  0xA0BE
+        1  0xA0BF
+        1  0xA002
+        1  0xA003
+        1  0xA004
         1  0xA005
         1  0xA006
         1  0xA007
@@ -105,19 +99,20 @@ unhandled operand modes:
         1  0xA00B
         1  0xA00C
         1  0xA00D
-        1  0xA00E
-        1  0xA00F
-        1  0xA010
-        1  0xA011
         1  0xA001
-        1  0xA002
-        1  0xA003
-        1  0xA004
-        1  0xA0CD
-        1  0xA0CE
-        1  0xA0CF
-        1  0xA085
-        1  0xA086
+        1  0xA0C2
+        1  0xA0C3
+        1  0xA0C4
+        1  0xA07D
+        1  0xA07E
+        1  0xA09F
+        1  0xA0A0
+        1  0xA0A1
+        1  0xA0A2
+        1  0xA0A3
+        1  0xA0A4
+        1  0xA0A5
+        1  0xA0A6
         1  0xA0A7
         1  0xA0A8
         1  0xA0A9
@@ -125,18 +120,8 @@ unhandled operand modes:
         1  0xA0AB
         1  0xA0AC
         1  0xA0AD
-        1  0xA0AE
-        1  0xA0AF
-        1  0xA0B0
-        1  0xA0B1
-        1  0xA0B2
-        1  0xA0B3
-        1  0xA0B4
-        1  0xA0B5
-        1  0xA0A3
-        1  0xA0A4
-        1  0xA0A5
-        1  0xA0A6
+        1  0xA09B
+        1  0xA09C
 
 worst modules:
-      144  SV00.ZXE
+      123  SV00.ZXE

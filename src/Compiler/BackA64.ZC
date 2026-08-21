@@ -615,6 +615,43 @@ U0 A64PopRegs(CIntermediateCode *tmpi, I64 mask)
 	}
 }
 
+U0 A64EmitEpilogue(CCompCtrl *cc, CIntermediateCode *tmpi)
+{//Frame teardown, callee argument pop, return. x86's IC_RET is a bare RET and
+//needs none of this: it pops the return address off the stack. AArch64 returns
+//through x30, which every BL in the body has overwritten, so an early return
+//has to reload it from the frame or it jumps back to the instruction after the
+//last call it made.
+	I64 argbytes = 0;
+
+	ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_FP, 0));
+	ICA64Word(tmpi, A64LdpPost(REGA64_FP, REGA64_LR, REGA64_SP, 16));
+	if (cc->htc.fun && cc->htc.fun->arg_count)
+	{
+		if (Bt(&cc->htc.fun->flags, Ff_RET1) ||
+			Bt(&cc->htc.fun->flags, Ff_ARGPOP))
+		{
+			if (!Bt(&cc->htc.fun->flags, Ff_NOARGPOP))
+			{
+				argbytes = cc->htc.fun->arg_count << 3;
+			}
+		}
+	}
+	if (argbytes)
+	{//A64 RET cannot pop, so the callee pop x86 folds into RET1 becomes an
+	//explicit ADD. ADD takes imm12.
+		if (argbytes <= 4095)
+		{
+			ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, argbytes));
+		}
+		else
+		{
+			A64EmitImm64(tmpi, A64R_T2, argbytes);
+			ICA64Word(tmpi, A64AddReg(REGA64_SP, REGA64_SP, A64R_T2));
+		}
+	}
+	ICA64Word(tmpi, A64Ret(REGA64_LR));
+}
+
 I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_debug)
 {
 	CIntermediateCode	*tmpi, *tmpi_next;
@@ -740,38 +777,12 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 					A64PopRegs(tmpi, cc->htc.fun->used_reg_mask &
 							   (REGGA64_LOCAL_VARS | REGGA64_LOCAL_NON_PTR_VARS));
 				}
-				ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_FP, 0));
-				ICA64Word(tmpi, A64LdpPost(REGA64_FP, REGA64_LR, REGA64_SP, 16));
-				argbytes = 0;
-				if (cc->htc.fun && cc->htc.fun->arg_count)
-				{
-					if (Bt(&cc->htc.fun->flags, Ff_RET1) ||
-						Bt(&cc->htc.fun->flags, Ff_ARGPOP))
-					{
-						if (!Bt(&cc->htc.fun->flags, Ff_NOARGPOP))
-						{
-							argbytes = cc->htc.fun->arg_count << 3;
-						}
-					}
-				}
-				if (argbytes)
-				{//A64 RET cannot pop, so the callee pop x86 folds into RET1
-				//becomes an explicit ADD. ADD takes imm12.
-					if (argbytes <= 4095)
-					{
-						ICA64Word(tmpi, A64AddImm(REGA64_SP, REGA64_SP, argbytes));
-					}
-					else
-					{
-						A64EmitImm64(tmpi, A64R_T2, argbytes);
-						ICA64Word(tmpi, A64AddReg(REGA64_SP, REGA64_SP, A64R_T2));
-					}
-				}
-				ICA64Word(tmpi, A64Ret(REGA64_LR));
+				A64EmitEpilogue(cc, tmpi);
 				break;
 
 			case IC_RET:
-				ICA64Word(tmpi, A64Ret(REGA64_LR));
+				//An early return, reached without IC_LEAVE.
+				A64EmitEpilogue(cc, tmpi);
 				break;
 
 			case IC_ABS_ADDR:
@@ -1872,8 +1883,20 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_XOR_EQU:
 			case IC_ADD_EQU:
 			case IC_SUB_EQU:
-				if (!(tmpi->ic_flags & ICF_USE_INT))
-				{//ICFOpEqu drives the x87 stack; no float lowering here yet.
+				//ICFOpEqu drives the x87 stack. The four arithmetic forms go
+				//through A64EmitF64Op instead; a shift, remainder or bitwise op
+				//on a double has no meaning and keeps the trap.
+				sw_p2 = -1;
+				if (tmpi->ic_code == IC_ADD_EQU)
+					sw_p2 = IC_ADD;
+				else if (tmpi->ic_code == IC_SUB_EQU)
+					sw_p2 = IC_SUB;
+				else if (tmpi->ic_code == IC_MUL_EQU)
+					sw_p2 = IC_MUL;
+				else if (tmpi->ic_code == IC_DIV_EQU)
+					sw_p2 = IC_DIV;
+				if (!(tmpi->ic_flags & ICF_USE_INT) && sw_p2 < 0)
+				{
 					ICA64Word(tmpi, A64Brk(0x8000 | tmpi->ic_code));
 					break;
 				}
@@ -1918,7 +1941,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				{
 					cond = TRUE;
 				}
-				if (tmpi->ic_code == IC_SHL_EQU)
+				if (!(tmpi->ic_flags & ICF_USE_INT))
+				{
+					A64EmitF64Op(tmpi, sw_p2, A64R_T0, A64R_T0, b);
+				}
+				else if (tmpi->ic_code == IC_SHL_EQU)
 				{
 					ICA64Word(tmpi, A64Lslv(A64R_T0, A64R_T0, b));
 				}

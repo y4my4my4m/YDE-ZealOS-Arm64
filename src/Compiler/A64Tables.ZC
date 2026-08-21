@@ -233,7 +233,7 @@ CA64Field a64_field_table[A64V_NUM] = {
 	{22,  1},	//A64V_SH12
 };
 
-#define A64_FORMS_NUM	305
+#define A64_FORMS_NUM	311
 
 CA64Form a64_form_table[A64_FORMS_NUM] = {
 //	 mnemonic	base		flags			size argc arg1		arg2		arg3		arg4	 pad
@@ -544,6 +544,8 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0xD508001F, A64F_NONE,		0,	1, A64T_SYSOP,	0,			0,			0,			0},
 
 	{"FMOV",	0x1E604000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
+	{NULL,		0x9E670000, A64F_NONE,		0,	2, A64T_DD,		A64T_XN,	0,			0,			0},
+	{NULL,		0x9E660000, A64F_NONE,		0,	2, A64T_XD,		A64T_DN,	0,			0,			0},
 	{NULL,		0x1E204000, A64F_NONE,		0,	2, A64T_SD,		A64T_SN,	0,			0,			0},
 	{NULL,		0x9E660000, A64F_NONE,		0,	2, A64T_XD,		A64T_DN,	0,			0,			0},
 	{NULL,		0x9E670000, A64F_NONE,		0,	2, A64T_DD,		A64T_XN,	0,			0,			0},
@@ -561,6 +563,10 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x1E214000, A64F_NONE,		0,	2, A64T_SD,		A64T_SN,	0,			0,			0},
 	{"FABS",	0x1E60C000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
 	{NULL,		0x1E20C000, A64F_NONE,		0,	2, A64T_SD,		A64T_SN,	0,			0,			0},
+	{"FRINTN",	0x1E644000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
+	{"FRINTP",	0x1E64C000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
+	{"FRINTM",	0x1E654000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
+	{"FRINTZ",	0x1E65C000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
 	{"FSQRT",	0x1E61C000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
 	{NULL,		0x1E21C000, A64F_NONE,		0,	2, A64T_SD,		A64T_SN,	0,			0,			0},
 	{"SCVTF",	0x9E620000, A64F_NONE,		0,	2, A64T_DD,		A64T_XN,	0,			0,			0},
@@ -590,7 +596,7 @@ CA64Simple a64_extend_table[9] = {
 	{"SXTW", A64X_SXTW}, {"SXTX", A64X_SXTX}, {NULL, 0},
 };
 
-#define A64_SYSREGS_NUM 31
+#define A64_SYSREGS_NUM 32
 #define A64_SYSOPS_NUM	13
 
 //op0 in the encoding is o0+2; MRS/MSR carry o0 = op0 - 2.
@@ -601,6 +607,7 @@ CA64Name a64_sysreg_table[A64_SYSREGS_NUM] = {
 	{"VBAR_EL1",		1, 0, 12, 0, 0},
 	{"TTBR0_EL1",		1, 0,  2, 0, 0},
 	{"TTBR1_EL1",		1, 0,  2, 0, 1},
+	{"NZCV",			1, 3,  4, 2, 0},
 	{"CPACR_EL1",		1, 0,  1, 0, 2},
 	{"SCTLR_EL1",		1, 0,  1, 0, 0},
 	{"TCR_EL1", 		1, 0,  2, 0, 2},

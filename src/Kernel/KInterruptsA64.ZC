@@ -2,15 +2,15 @@
 //each export traps with its own immediate.
 asm {
 INT_MP_CRASH_ADDR::
-				BRK			0xA00B
+				BRK			0xA008
 INT_WAKE::
-				BRK			0xA00C
+				BRK			0xA009
 IRQ_TIMER::
-				BRK			0xA00D
+				BRK			0xA00A
 INT_FAULT::
-				BRK			0xA00E
+				BRK			0xA00B
 INT_FAULT_ERR_CODE_BITMAP::
-				BRK			0xA00F
+				BRK			0xA00C
 }
 
 U8 *IntEntryGet(I64 irq)
@@ -65,24 +65,11 @@ I64 IntEntryAlloc()
 }
 
 U0 IntPICInit()
-{//Init 8259
-	OutU8(PIC_1, PIC_INIT); //IW (Initialization Word) 1
-	OutU8(PIC_2, PIC_INIT); //IW1
-
-	OutU8(PIC_1_DATA, 0x20); //IW2 Moving IRQ base from 0 -> 32 (beyond Intel reserved faults)
-	OutU8(PIC_2_DATA, 0x28); //IW2 Moving IRQ base from 8 -> 40
-	OutU8(PIC_1_DATA, 0x04); //IW3 Telling PIC_1 PIC_2 exists.
-	OutU8(PIC_2_DATA, 0x02); //IW3 Telling PIC_2 its cascade identity.
-	OutU8(PIC_1_DATA, 0x0D); //IW4 8086 Mode, Buffered Mode (Master PIC)
-	OutU8(PIC_2_DATA, 0x09); //IW4 8086 Mode, Buffered Mode (Slave PIC)
-	OutU8(PIC_1_DATA, 0xFB); //Mask all but IRQ2 cascade; IRQ0 (PIT) masked.
-	OutU8(PIC_2_DATA, 0xFF);
-
-//Virtual-wire LVTs: LINT0=ExtINT, LINT1=NMI, TPR=0.
-	*(dev.uncached_alias + LAPIC_SVR)(U32 *) |= LAPICF_APIC_ENABLED;
-	*(dev.uncached_alias + LAPIC_LVT_LINT0)(U32 *) = 0x700;
-	*(dev.uncached_alias + LAPIC_LVT_LINT1)(U32 *) = 0x400;
-	*(dev.uncached_alias + LAPIC_TASK_PRIORITY)(U32 *) = 0;
+{//Nothing. The first half programs the pair of 8259 PICs through port I/O, which
+//AArch64 does not have, and the second writes the local APIC's LVT registers
+//through dev.uncached_alias, which on this target is not mapped to an APIC at
+//all -- the read faults at 0xFEE00000. QEMU virt routes interrupts through a
+//GIC, which this kernel does not drive.
 }
 
 U16 PitCh2Read()
@@ -92,65 +79,11 @@ U16 PitCh2Read()
 }
 
 U0 LapicTimerInit()
-{//Heartbeat runs off the LAPIC timer, not the 8254 PIT, which UEFI firmware clock-gates.
-//Boot CPU only; APs are ticked via IPI.
-	CRAXRBXRCXRDX	regs;
-	I64				lapic0, lapic1, pit0, pit1, guard;
-	I64				tsc_hz, max_leaf, lapic_freq, init_count;
-
-	lapic_freq = 0;
-	*(dev.uncached_alias + LAPIC_TIMER_DIVIDE)(U32 *)   = 0x0B;    //divide by 1
-	*(dev.uncached_alias + LAPIC_LVT_TIMER)(U32 *)      = 0x10000; //masked, one-shot
-	*(dev.uncached_alias + LAPIC_TIMER_INIT_CNT)(U32 *) = 0xFFFFFFFF;
-
-	tsc_hz = 0;
-	CPUId(0, &regs);
-	max_leaf = regs.rax.u32[0];
-	if (max_leaf >= 0x16)
-	{
-		CPUId(0x16, &regs);
-		tsc_hz = (regs.rax.u32[0] & 0xFFFF) * 1000000;
-	}
-	if (tsc_hz >= 100000000 && tsc_hz <= 10000000000)
-	{
-		pit0 = TSCGet;
-		pit1 = pit0;
-		while (pit1 - pit0 < tsc_hz / 100)
-			pit1 = TSCGet;
-		lapic1     = *(dev.uncached_alias + LAPIC_TIMER_CUR_CNT)(U32 *);
-		lapic_freq = (0xFFFFFFFF - lapic1) * 100;
-	}
-
-//PIT channel 2 counter runs with IRQ0 masked; ~10ms window.
-	if (!lapic_freq)
-	{
-		OutU8(0x61, InU8(0x61) & ~0x02 | 0x01);                  //gate on, speaker off
-		OutU8(PIT_CMD, PIT_CMDF_CHANNEL2 | PIT_CMDF_ACCESS_WORD);//mode 0, load 0xFFFF
-		OutU8(PIT_2, 0xFF);
-		OutU8(PIT_2, 0xFF);
-		pit0   = PitCh2Read;
-		lapic0 = *(dev.uncached_alias + LAPIC_TIMER_CUR_CNT)(U32 *);
-		guard  = 0;
-		do
-		{
-			pit1 = PitCh2Read;
-			guard++;
-		}
-		while (pit0 - pit1 < SYS_TIMER_FREQ / 100 && guard < 2000000);
-		if (pit0 - pit1 >= SYS_TIMER_FREQ / 100)
-		{
-			lapic1     = *(dev.uncached_alias + LAPIC_TIMER_CUR_CNT)(U32 *);
-			lapic_freq = (lapic0 - lapic1) * SYS_TIMER_FREQ / (pit0 - pit1);
-		}
-		OutU8(0x61, InU8(0x61) & ~0x03);                         //gate off
-	}
-
-	if (lapic_freq < 1000000 || lapic_freq > 10000000000)
-		lapic_freq = 100000000;
-	init_count = lapic_freq / JIFFY_FREQ;
-
-	*(dev.uncached_alias + LAPIC_LVT_TIMER)(U32 *)      = I_TIMER + 0x20000; //periodic
-	*(dev.uncached_alias + LAPIC_TIMER_INIT_CNT)(U32 *) = init_count;
+{//Nothing. The x86 version calibrates the local APIC timer against the PIT or
+//CPUID leaf 0x16 and arms it periodic at JIFFY_FREQ. AArch64 has neither: the
+//counterpart is the generic timer, whose frequency CNTFRQ_EL0 reports outright
+//and whose interrupt arrives through the GIC. Nothing arms a heartbeat yet, so
+//the scheduler does not preempt.
 }
 
 interrupt U0 IntNop()
@@ -178,7 +111,7 @@ interrupt U0 IntDivZero()
 		mp_count = 1;
 		debug.mp_crash->cpu_num = Gs->num;
 		debug.mp_crash->task = Fs;
-		asm { BRK 0xA010 }	//was: MOV RAX, U64 8[RBP]
+		asm { BRK 0xA00D }	//was: MOV RAX, U64 8[RBP]
 		debug.mp_crash->rip = RAXGet;
 		debug.mp_crash->message = "Div Zero";
 		debug.mp_crash->message_num = 0;
@@ -196,41 +129,15 @@ U8 *IntFaultHandlersNew()
 }
 
 U0 IntInit1()
-{//Interrupt descriptor table part1.
-	I64				i;
-	CSysLimitBase	tmp_ptr;
-
-	if (!Gs->num) //Gs is current $LK,"CCPU",A="MN:CCPU"$ struct
-	{
-		dev.idt = CAllocAligned(sizeof(CIDTEntry) * 256, 8);
-		for (i = 0; i < 256; i++)
-			IntEntrySet(i, &IntNop);
-	}
-	tmp_ptr.limit = 256 * sizeof(CIDTEntry) - 1;
-	tmp_ptr.base = dev.idt;
-	RAXSet(&tmp_ptr);
-	asm { BRK 0xA011 }	//was: LIDT U64 [RAX]
+{//Nothing. This builds a 256-entry x86 IDT and loads it with LIDT. AArch64
+//vectors through VBAR_EL1, which KStartA64 points at SYS_A64_VECTORS before
+//anything else runs, and the table is 16 fixed entries rather than one
+//descriptor per vector.
 }
 
 U0 IntInit2()
-{//Interrupt descriptor table part2: Core 0 Only.
-	I64 i;
-
-	PUSHFD
-	CLI
-	IntEntrySet(I_DIV_ZERO, &IntDivZero);
-	for (i = 1; i < 32; i++)
-		IntEntrySet(i, &debug.int_fault_code[7 * i]);
-/*In theory, we use the PIC mask reg to insure we don't get
-anything but keyboard, mouse and timer IRQs.	In practice, Terry had
-gotten IRQ 0x27, he thought perhaps because he didn't initialize the APIC?
-We go ahead and ACK PIC in $LK,"IntNop",A="MN:IntNop"$().
-He had no idea why he got a IRQ 0x27.
-*/
-	IntEntrySet(I_NMI,		 _SYS_HLT);
-	IntEntrySet(I_TIMER,	 IRQ_TIMER);
-	IntEntrySet(I_MP_CRASH, *INT_MP_CRASH_ADDR(U32 *));
-	IntEntrySet(I_WAKE,		 INT_WAKE);
-	IntEntrySet(I_DEBUG,	&debug.int_fault_code[7 * I_DEBUG]);
-	POPFD
+{//Nothing. Every entry it sets is an x86 IDT slot, and the fault handlers it
+//installs come from debug.int_fault_code, the 256 PUSH imm8 / JMP rel32
+//trampolines IntFaultHandlersNew no longer builds. AArch64 faults reach
+//SYS_A64_VECTORS, which reports and halts; dispatching them is not done.
 }

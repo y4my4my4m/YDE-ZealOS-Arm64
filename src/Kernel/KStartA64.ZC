@@ -230,6 +230,22 @@ SYS_A64_FAULT::
 		BL			@@fr_puts
 		MOV			X0, X24
 		BL			@@fr_hex
+		ADR			X21, @@fr_bt
+		BL			@@fr_puts
+//Walk the frame chain: each frame holds the caller's x29 at +0 and its return
+//address at +8, so four hops name the call path into the fault.
+		MOV			X25, X29
+		MOV			X26, 4
+@@fr_bt_loop:
+		CBZ			X25, @@fr_bt_end
+		LDR			X0, [X25, 8]
+		BL			@@fr_hex
+		MOV			W1, 32
+		STR			W1, [X20]
+		LDR			X25, [X25]
+		SUB			X26, X26, 1
+		CBNZ		X26, @@fr_bt_loop
+@@fr_bt_end:
 		ADR			X21, @@fr_eol
 		BL			@@fr_puts
 @@fr_halt:
@@ -268,6 +284,7 @@ SYS_A64_FAULT::
 @@fr_spsr:	DU8			" SPSR=", 0;
 @@fr_lr:	DU8			" LR=", 0;
 @@fr_eol:	DU8			13, 10, 0;
+@@fr_bt:	DU8			13, 10, "bt: ", 0;
 @@fr_busy:	DU32		0;
 
 //Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned;
