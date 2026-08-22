@@ -884,7 +884,11 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_ADDR:
 			case IC_MOV:
 				//res <- arg1. arg2 is unused (OptPass789A.ZC:527-531).
-				a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, tmpi->res.type);
+				//A memory source is read at its own width and extended, not at
+				//the destination's: ICMov sign or zero extends by the source's
+				//raw_type. Reading a U8 field as eight bytes takes the seven
+				//that follow it with it.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				A64RegToArgRt(cc, tmpi, &tmpi->res, a, tmpi->res.type);
 				break;
 
@@ -2407,13 +2411,13 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 
 			case IC_ADD_CONST:
 				//res = arg1 + ic_data (ICAddSubEctImm, OptPass789A.ZC:796-799).
-				a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, tmpi->res.type);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				A64EmitAddConst(tmpi, A64R_T0, a, tmpi->ic_data);
 				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type);
 				break;
 
 			case IC_SUB_CONST:
-				a = A64ArgToRegRt(cc, tmpi, &tmpi->arg1, A64R_T0, tmpi->res.type);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				A64EmitAddConst(tmpi, A64R_T0, a, -tmpi->ic_data);
 				A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type);
 				break;
