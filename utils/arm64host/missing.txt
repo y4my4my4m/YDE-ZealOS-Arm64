@@ -1,4 +1,4 @@
-modules 2, instructions 282666, traps 269
+modules 2, instructions 282234, traps 269
 
 unlowered opcodes, by frequency:
        29   82 IC_SUB_CALL

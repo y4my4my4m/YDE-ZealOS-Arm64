@@ -1858,14 +1858,8 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 					A64EmitLoadRt(tmpi, A64R_T0, base, 0, rt);
 					A64RegToArgRt(cc, tmpi, &tmpi->res, A64R_T0, tmpi->res.type.raw_type);
 					A64EmitAddConst(tmpi, A64R_T0, A64R_T0, step);
-					if (base >= 0)
-				{
-					A64EmitStoreRt(tmpi, A64R_T0, base, disp, rt);
-				}
-				else
-				{
-					A64RegToArgRt(cc, tmpi, &tmpi->arg1, A64R_T0, rt);
-				}
+					//Offset 0, as the load above uses: arg1 is the address.
+					A64EmitStoreRt(tmpi, A64R_T0, base, 0, rt);
 				}
 				break;
 			//Post increment: the result is the value read before the update, so it

@@ -1,0 +1,67 @@
+//Probe for branches that land inside an inline literal (litcheck.py).
+//
+//Every real site is in LexCharGet (Lex.ZC:121), so this mirrors its shape: two
+//bracket switches, one nested in a case body of the other, each with a case 0xFF
+//sentinel that forces the full 256-entry jump table, and gotos crossing between
+//the two levels and back to a label before the outer switch.
+#exe {
+	Cd(__DIR__);;
+}
+#include "/Kernel/KernelA.HH"
+
+I64 A64ProbeLexShape(U8 **_p, U8 *_q)
+{
+	U8	*src;
+	I64	 res = 0;
+
+p6_start1:
+	if (!(src = *_p))
+	{
+		*_p = NULL;
+		goto p6_here;
+	}
+	switch [*src++]
+	{
+		case 0:
+p6_here:
+			switch [*_q++]
+			{
+				case 0:
+					res = 1;
+					goto p6_start2;
+
+				case 1:
+					res = 2;
+					goto p6_done;
+
+				case 2:
+					res = 3;
+					goto p6_done;
+
+				case 3:
+p6_start2:
+					res = 4;
+					goto p6_start1;
+
+				case 0xFF: //nobound switch
+					res = 5;
+					break;
+			}
+			goto p6_start1;
+
+		case 1:
+			res = 6;
+			goto p6_start1;
+
+		case 2:
+			res = 7;
+			break;
+
+		case 0xFF: //nobound switch
+			res = 8;
+			break;
+	}
+p6_done:
+
+	return res;
+}
