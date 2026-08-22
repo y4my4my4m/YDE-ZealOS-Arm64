@@ -4,7 +4,8 @@ The kernel renders its own console and runs its whole init sequence: banner,
 TimerInit through BlkDevsInitAll, the RAM distro mounting as drive B:, the
 device probes reporting no AHCI/NVMe/xHCI, the drive table, Home Dir "B:/Home",
 Core0StartMP, KbdMouseInit, MouseInit, KbdInit, MouseHardDriverInstall, and the
-MouseRawWatcher and USB spawns. It loads the AArch64 compiler and stops in ExeCmdLine.
+MouseRawWatcher and USB spawns. It loads the AArch64 compiler, runs its init, and gets through ExeCmdLine into
+Lex before the stack runs away.
 
 ## Getting there
 
@@ -45,50 +46,34 @@ ended it was reading the machine rather than the source.
   function in the x86 Kernel.ZXE showed `fildll` on one side and a bit-copying
   `fmov` on the other, which named the missing flags outright.
 
-## The next defect: IC_SUB_CALL has no AArch64 lowering
+## The next defect: the stack runs away inside Lex
 
-    A64 FAULT ESR=0xF2000052  (BRK 0x52)
-    bt: ExeCmdLine +0x4F4
+    data abort, ESR=0x96000050 (write, external abort)
+    ELR = Lex +0x1B44   on `str x20, [sp, #-8]!`
+    FAR = 0x3FFFFFF8
 
-The boot now loads the AArch64 compiler module, runs its init, and gets as far
-as ExeCmdLine before hitting BRK 0x52, the unlowered IC_SUB_CALL. That opcode
-calls a block inside the current function: a switch `start:` block
-(ParseStatement.ZC:745,771,846) or a catch block (ParseStatement.ZC:1022).
+SP walks from the task stack down to 0x40000000 and faults on the first push
+past the base of RAM. The faulting instruction is one of A64PushRegs' spills, so
+it is only where SP finally ran out, not where it went wrong.
 
-### Why it is not a one-liner
+Not a sub-call leak. IC_SUB_CALL pushes a tagged return address and IC_RET
+checks the tag, and the trap never fires: the module's 29 call sites reach its 8
+blocks' returns and the pops match the pushes. IC_CALL_START/IC_CALL_END spill
+and restore the same mask, as x86 does.
 
-x86 gets both a function return and a block return out of one instruction. Its
-IC_LEAVE is frame teardown only -- pop the register variables, LEAVE or POP RBP
-(OptPass789A.ZC:~700) -- and its IC_RET is a bare 0xC3. Either way the stack top
-holds the address to go to, so IC_SUB_CALL is just CALL rel32.
+That leaves runaway recursion, or a loop in the lexer that never advances its
+input -- the same family as the narrow-load bug already fixed in LexCharGet,
+where an eight-byte read of a U8 field made a loop bound enormous.
 
-AArch64 has no such instruction. A64's IC_LEAVE already emits the whole return
-including `ret x30`, and IC_RET repeats the epilogue, so there is no form left
-that means "return to my caller's block".
+Worth doing first: make the vector table report. Entry +0x000 is
+`mov x0,#0; b <handler>` and the handler never reaches serial for this fault, so
+the guest just sits at +0x200 with PSTATE already bad and the run looks like a
+hang rather than a fault. Every failure in this area would name itself if the
+handler printed ESR/ELR/FAR before halting.
 
-### What was tried and reverted
-
-IC_SUB_CALL pushing a return address (A64EmitAbsAddr, STR pre-index, B) with
-IC_RET as LDR post-index + BR, and _CALL pushing one too so a module's top-level
-block matched. The emitted sequences are right -- each literal equals the
-address 24 on from the start of the instruction, and the branches reach their
-labels -- but the boot ran the stack down through 124MB and faulted with
-FAR=0x3FFFFFF8, just under the base of RAM. Something reaches IC_RET with
-nothing pushed, so the assumption that IC_LEAVE always precedes a live function
-return is wrong somewhere.
-
-The link register cannot carry it either: a switch block is ordinary code and
-any call inside it overwrites x30.
-
-### What to establish first
-
-Which producers of IC_RET are live function returns and which are block returns.
-ParseVar.ZC:85,253 and CMain.ZC:18 end a module's top-level block, ParseExp.ZC
-:1293 ends a JIT'd expression, ParseStatement.ZC:743 ends a switch block and
-:1022 a catch block. Every Call() in the tree passes COCCompile output, so
-those all end in IC_RET rather than IC_LEAVE. Settle that list before choosing a
-convention; the two attempts above both failed on a case that was assumed rather
-than checked.
+Both facts above came from breaking on the vector entry under gdb and reading
+ELR_EL1/ESR_EL1/FAR_EL1; probe.sh's gdbstub setup does the same for a module
+address once the loader has copied it.
 
 ## Known limits
 
