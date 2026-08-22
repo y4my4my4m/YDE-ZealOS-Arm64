@@ -13,6 +13,9 @@
 //Emitter scratch. Deliberately outside the A64Reg image so allocated values are
 //never clobbered. x16/x17 are the architectural IP0/IP1 and x18 is platform
 //reserved, so this uses x10-x12.
+//Rides with a pushed return address so an unmatched block return traps.
+#define A64_SUB_CALL_TAG	0x5CA1
+
 #define A64_BR_UNKNOWN	0x7FFFFFFFFFFFFFFF	//label not yet placed
 
 I64  a64_cur_rip2 = 0;	//module-relative address of the IC being emitted
@@ -866,9 +869,44 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				A64EmitEpilogue(cc, tmpi);
 				break;
 
+			case IC_SUB_CALL:
+				//CALL rel32 to a block inside this function: a switch start:
+				//block (ParseStatement.ZC:745,771,846) or a catch block
+				//(ParseStatement.ZC:1022). The return address goes on the stack
+				//rather than in x30, as x86's CALL puts it there: the block is
+				//ordinary code and any call inside it clobbers the link
+				//register.
+				//
+				//A tag rides with the address so a block reached without a
+				//matching call traps at its return instead of running the stack
+				//down: every push here is 16 bytes and nothing else on this
+				//path pushes.
+				//
+				//A64EmitAbsAddr is 16 bytes and the tag, push and branch are 4
+				//each, so the address to come back to is 28 on from the start of
+				//this instruction.
+				lb = OptLabelFwd(tmpi->ic_data);
+				A64EmitAbsAddr(cc, tmpi, A64R_T2, rip2 + 28, rip2, buf);
+				ICA64Word(tmpi, A64Movz(A64R_T1, A64_SUB_CALL_TAG));
+				ICA64Word(tmpi, A64StpPre(A64R_T1, A64R_T2, REGA64_SP, -16));
+				ICA64Word(tmpi, A64B(A64BrDisp(tmpi, lb, rip + tmpi->ic_count)));
+				break;
+
 			case IC_RET:
-				//An early return, reached without IC_LEAVE.
-				A64EmitEpilogue(cc, tmpi);
+				//Return to the IC_SUB_CALL that pushed this address. x86's
+				//IC_RET is a bare RET and serves both this and the function
+				//return, since either way the stack top is where to go. Here
+				//every producer is a block: ParseStatement.ZC:743 a switch
+				//block and :1022 a catch block, and CMain.ZC:18,
+				//ParseExp.ZC:1293 and ParseVar.ZC:85,253 each end a block
+				//COCCompile hands to Call(). A function's own return is
+				//IC_LEAVE.
+				ICA64Word(tmpi, A64LdpPost(A64R_T1, A64R_T2, REGA64_SP, 16));
+				ICA64Word(tmpi, A64Movz(A64R_T0, A64_SUB_CALL_TAG));
+				ICA64Word(tmpi, A64CmpReg(A64R_T1, A64R_T0));
+				ICA64Word(tmpi, A64BCond(A64C_EQ, 8));
+				ICA64Word(tmpi, A64Brk(0xE5C1));
+				ICA64Word(tmpi, A64Br(A64R_T2));
 				break;
 
 			case IC_ABS_ADDR:

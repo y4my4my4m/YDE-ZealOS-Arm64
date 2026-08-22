@@ -1,10 +1,11 @@
-modules 1, instructions 132170, traps 122
+modules 1, instructions 132282, traps 175
 
 unlowered opcodes, by frequency:
         1   47 IC_POWER
         1  180 IC_SQRT
 
 unhandled operand modes:
+       53  0xE5C1
         5  0xE7E7
         1  0xE200
         1  0xE201
@@ -123,4 +124,4 @@ unhandled operand modes:
         1  0xA09B
 
 worst modules:
-      122  SV00.ZXE
+      175  SV00.ZXE
