@@ -14,7 +14,11 @@ export MTOOLS_SKIP_CHECK=1
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-BLKS=${BLKS:-0x40000}
+# MakeRAMDistro allocates the image and BlkDevInit rounds max_blk up from
+# MSize(), so the file comes out at twice the request: this is the 96MB that
+# DoDistroRAM.ZC itself defaults to, and it writes 128MB. Asking for 128MB
+# writes 256MB, and that FileWrite through the guest's vdisk is most of the run.
+BLKS=${BLKS:-0x30000}
 WORK="$(mktemp -d)"
 
 BUILD="$REPO/build/.mkdistro-build-iso.sh"
@@ -25,7 +29,7 @@ s = open(src).read()
 s = s.replace('\trm -rf "$TMPDIR"',
               '\tcp "$TMPDISK" %s/ZealOS.raw 2>/dev/null || true\n\trm -rf "$TMPDIR"' % work, 1)
 s = s.replace('"$QEMU_BIN_PATH/qemu-system-x86_64"',
-              'setsid timeout ${GUEST_TIMEOUT:-2400} "$QEMU_BIN_PATH/qemu-system-x86_64"')
+              'setsid timeout ${GUEST_TIMEOUT:-4200} "$QEMU_BIN_PATH/qemu-system-x86_64"')
 s = s.replace('-device isa-debug-exit',
               '-device isa-debug-exit -monitor unix:%s/mon,server,nowait' % work, 1)
 open(dst, 'w').write(s)
@@ -34,7 +38,7 @@ chmod +x "$BUILD"
 
 (
 	for _ in $(seq 1 900); do [ -S "$WORK/mon" ] && break; sleep 1; done
-	sleep $(( ${GUEST_TIMEOUT:-2400} - 240 ))
+	sleep $(( ${GUEST_TIMEOUT:-4200} - 240 ))
 	[ -S "$WORK/mon" ] || exit 0
 	printf 'screendump %s/guest-console.ppm\n' "$WORK" \
 		| timeout 20 socat - "UNIX-CONNECT:$WORK/mon" >/dev/null 2>&1
