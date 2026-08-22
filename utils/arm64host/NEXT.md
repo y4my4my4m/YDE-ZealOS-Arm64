@@ -4,25 +4,21 @@ The kernel renders its own console and runs its whole init sequence: banner,
 TimerInit through BlkDevsInitAll, the RAM distro mounting as drive B:, the
 device probes reporting no AHCI/NVMe/xHCI, the drive table, Home Dir "B:/Home",
 Core0StartMP, KbdMouseInit, MouseInit, KbdInit, MouseHardDriverInstall, and the
-MouseRawWatcher and USB spawns. It stops in `Load("Compiler")`.
+MouseRawWatcher and USB spawns. It loads the AArch64 compiler and stops in ExeCmdLine.
 
-## The stop
+## Getting there
 
-    A64 FAULT ESR=0x8A000000 ELR=0x4152917F  (PC alignment fault)
-    bt: LoadPass2 +0xC0   Load +0x434   KMain +0xAC8
+`_CALL` runs a loaded module's top-level code, and the stock distro's
+`/Compiler/Compiler.ZXE` is x86 machine code, so that used to be a PC alignment
+fault on an address that was not even 4-aligned.
 
-`_CALL` runs the loaded module's top-level code. The module is the stock
-distro's `/Compiler/Compiler.ZXE`, which is x86 machine code, so the address is
-not even 4-aligned. This is the last binary blocker: everything KMain reaches
-after `Load("Compiler")` -- StartOS and the whole desktop -- is source, compiled
-on the target.
-
-`utils/arm64host/mkdistro.sh` addresses it. It compiles
+`utils/arm64host/mkdistro.sh` builds an AArch64 one. It compiles
 `src/Compiler/CompilerA64.PRJ` (Compiler.PRJ plus `#define TARGET_HOST_A64`, and
 TemplatesA64/CMiscA64 in place of the two compiler sources carrying x86 assembly)
 with TARGET_A64 inside the x86 guest, installs the result over
-`/Compiler/Compiler.ZXE`, and snapshots the tree with DoDistroRAM.ZC. That
-project compiles with Errs:0.
+`/Compiler/Compiler.ZXE`, and snapshots the tree with DoDistroRAM.ZC. Everything
+KMain reaches after `Load("Compiler")` -- StartOS and the whole desktop -- is
+source compiled on the target, so this was the last binary blocker.
 
 ## Reproducing
 
@@ -49,36 +45,50 @@ ended it was reading the machine rather than the source.
   function in the x86 Kernel.ZXE showed `fildll` on one side and a bit-copying
   `fmov` on the other, which named the missing flags outright.
 
-## The next defect: branches into inline literals
+## The next defect: IC_SUB_CALL has no AArch64 lowering
 
-`litcheck.py` reports 11 in CompilerA64.ZXE and 8 in KernelA64.ZXE. A64EmitLit64
-emits `LDR <lit>,#8 / B #12 / 8 bytes`; those 8 bytes are data, and a branch that
-lands on them faults with EC 0. This is what stops the boot now: LexCharGet's
-`goto lgc_here` is `b #60` at module +0x8484 and reaches +0x84C0, the second word
-of a jump table's base literal.
+    A64 FAULT ESR=0xF2000052  (BRK 0x52)
+    bt: ExeCmdLine +0x4F4
 
-Four of the eleven branches share one target, so the label is wrong rather than
-the branches. The targets split evenly between the first and second word of a
-literal, so there is no single off-by-N.
+The boot now loads the AArch64 compiler module, runs its init, and gets as far
+as ExeCmdLine before hitting BRK 0x52, the unlowered IC_SUB_CALL. That opcode
+calls a block inside the current function: a switch `start:` block
+(ParseStatement.ZC:745,771,846) or a catch block (ParseStatement.ZC:1022).
 
-Ruled out: pass-to-pass layout drift. COCCompileA64's fixed point stops when the
-total size stops changing, and equal size does not mean equal layout, so
-iterating until a position-weighted sum of every label address also stops
-changing looked like the cause. It is not: with that loop the count went from 11
-to 11 (the two additions were large backward "branches" in data, which litcheck
-cannot tell from code). The change was reverted.
+### Why it is not a one-liner
 
-Also ruled out: the missing CMT_ASM_LABEL rebase. A64's IC_LABEL records
-`lb->addr = rip` and, unlike OptPass789A.ZC:318-328, never adds `lb->rip` for an
-assembly label. Adding it took the kernel from 8 sites to 12, so it is wrong
-here: IC_ASM copies bytes ParseA64Blk already assembled, and those labels are
-already placed. Reverted.
+x86 gets both a function return and a block return out of one instruction. Its
+IC_LEAVE is frame teardown only -- pop the register variables, LEAVE or POP RBP
+(OptPass789A.ZC:~700) -- and its IC_RET is a bare 0xC3. Either way the stack top
+holds the address to go to, so IC_SUB_CALL is just CALL rel32.
 
-Naming the label is the next step, and that needs the compiler's own view rather
-than the emitted bytes: ICF_PASS_TRACE and ICPut dump the IC stream with its
-labels, and PassTrace selects which passes report. Run it in the guest over
-Lex.ZC alone and compare the label address the trace gives for lgc_here against
-the branch litcheck reports.
+AArch64 has no such instruction. A64's IC_LEAVE already emits the whole return
+including `ret x30`, and IC_RET repeats the epilogue, so there is no form left
+that means "return to my caller's block".
+
+### What was tried and reverted
+
+IC_SUB_CALL pushing a return address (A64EmitAbsAddr, STR pre-index, B) with
+IC_RET as LDR post-index + BR, and _CALL pushing one too so a module's top-level
+block matched. The emitted sequences are right -- each literal equals the
+address 24 on from the start of the instruction, and the branches reach their
+labels -- but the boot ran the stack down through 124MB and faulted with
+FAR=0x3FFFFFF8, just under the base of RAM. Something reaches IC_RET with
+nothing pushed, so the assumption that IC_LEAVE always precedes a live function
+return is wrong somewhere.
+
+The link register cannot carry it either: a switch block is ordinary code and
+any call inside it overwrites x30.
+
+### What to establish first
+
+Which producers of IC_RET are live function returns and which are block returns.
+ParseVar.ZC:85,253 and CMain.ZC:18 end a module's top-level block, ParseExp.ZC
+:1293 ends a JIT'd expression, ParseStatement.ZC:743 ends a switch block and
+:1022 a catch block. Every Call() in the tree passes COCCompile output, so
+those all end in IC_RET rather than IC_LEAVE. Settle that list before choosing a
+convention; the two attempts above both failed on a case that was assumed rather
+than checked.
 
 ## Known limits
 
