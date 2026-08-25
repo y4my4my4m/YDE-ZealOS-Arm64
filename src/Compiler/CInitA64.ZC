@@ -172,3 +172,8 @@ I64 CompRegPin(U8 *name)
 	}
 	return -1;
 }
+
+//Module init. ZealC runs a file's top-level statements when it is included, and
+//nothing else called this: reg_model stayed null and pass 3 dereferenced it the
+//moment a function had a register-variable candidate.
+CompA64Init;

@@ -1,4 +1,4 @@
-modules 1, instructions 188690, traps 142
+modules 1, instructions 188610, traps 142
 
 unlowered opcodes, by frequency:
         1   47 IC_POWER

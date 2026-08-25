@@ -390,6 +390,13 @@ U8 *COCCompileX64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_typ
 
 U8 *COCCompile(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
 {//Passes 0-2 are target neutral: OptPass012 leaves every IC with MDF_NULL operands.
+//
+//Pass 3 allocates register variables out of reg_model, so the model has to name
+//the target's registers before it runs and go back afterwards: an #exe block
+//inside an A64 unit compiles for the host.
+	CRegModel	*old_model;
+	U8			*res;
+
 	if (_debug)
 		*_debug = NULL;
 	cc->pass = 0;
@@ -397,7 +404,12 @@ U8 *COCCompile(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
 	OptPass012(cc);
 	COCHeaderPut(cc, 2, TRUE);
 	OptPass012(cc);
-	if (COCTarget(cc) == TARGET_A64)
-		return COCCompileA64(cc, _code_size, _debug, _type);
-	return COCCompileX64(cc, _code_size, _debug, _type);
+	cmp_target_a64 = ToBool(COCTarget(cc) == TARGET_A64);
+	old_model = CompRegModelSet(cc);
+	if (cmp_target_a64)
+		res = COCCompileA64(cc, _code_size, _debug, _type);
+	else
+		res = COCCompileX64(cc, _code_size, _debug, _type);
+	reg_model = old_model;
+	return res;
 }

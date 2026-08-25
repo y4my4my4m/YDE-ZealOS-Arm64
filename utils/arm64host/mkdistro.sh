@@ -86,6 +86,10 @@ assert anchor in s, 'no shutdown anchor in AutoFullDistro5.ZC'
 open(p, 'w', encoding='latin1').write(s.replace(anchor, body + anchor, 1))
 EOF
 
+# The guest's own /Compiler/Compiler.ZXE is replaced with the AArch64 build
+# below, so this run's vdisk boots ARM64 code as x86. Mark it: fastcomp.sh
+# refuses a cache carrying this file.
+touch "$WORK/ZealOS.raw.a64-compiler"
 echo "== building guest image =="
 "$BUILD" >"$WORK/build.log" 2>&1 || { echo "build failed"; tail -20 "$WORK/build.log"; exit 1; }
 [ -f "$WORK/ZealOS.raw" ] || { echo "no vdisk produced"; exit 1; }

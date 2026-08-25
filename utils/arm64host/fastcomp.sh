@@ -35,6 +35,20 @@ GUEST_TIMEOUT=${GUEST_TIMEOUT:-3600}
 
 [ -f "$CACHE" ] || { echo "no cache at $CACHE -- bootcycle.sh builds one"; exit 1; }
 
+# A distro run replaces the guest's own C:/Compiler/Compiler.ZXE with the
+# AArch64 build before snapshotting, so its vdisk boots ARM64 code as x86 and
+# page-faults forever with nothing on the serial port. Never cache that one: a
+# cache has to come from a kernel-mode guest, whose compiler is untouched.
+if [ -f "$CACHE.a64-compiler" ]
+then
+	echo "== $CACHE was taken after a distro run, so its /Compiler/Compiler.ZXE"
+	echo "   is an AArch64 binary and the guest cannot boot. Rebuild the cache"
+	echo "   from a kernel-mode guest:"
+	echo "     KEEP=1 PROJECTS=/Kernel/KernelA64 ./utils/arm64host/survey.sh"
+	echo "   then copy that run's ZealOS.raw over $CACHE."
+	exit 1
+fi
+
 # The cache carries an installed compiler, and that compiler is what compiles
 # whatever this script stages. Editing src/Compiler therefore changes nothing
 # here: the emitted code came out byte-identical after a real back-end fix,
@@ -173,6 +187,7 @@ fi
 mcopy -Q -n -o -i "$IMG" "$WORK/Once.ZC" ::/Home/Once.ZC < /dev/null || exit 1
 mcopy -Q -n -o -i "$IMG" "$WORK/Once.ZC" ::/Once.ZC < /dev/null || exit 1
 
+[ "$MODE" = distro ] && touch "$WORK/ZealOS.raw.a64-compiler"
 echo "== running guest =="
 # ZealOS reports compile errors on its VGA console, not the serial port, so a
 # guest that hangs instead of reaching the debug-exit port leaves nothing in the
