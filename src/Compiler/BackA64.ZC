@@ -13,9 +13,6 @@
 //Emitter scratch. Deliberately outside the A64Reg image so allocated values are
 //never clobbered. x16/x17 are the architectural IP0/IP1 and x18 is platform
 //reserved, so this uses x10-x12.
-//Rides with a pushed return address so an unmatched block return traps.
-#define A64_SUB_CALL_TAG	0x5CA1
-
 #define A64_BR_UNKNOWN	0x7FFFFFFFFFFFFFFF	//label not yet placed
 
 I64  a64_cur_rip2 = 0;	//module-relative address of the IC being emitted
@@ -881,18 +878,12 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				//ordinary code and any call inside it clobbers the link
 				//register.
 				//
-				//A tag rides with the address so a block reached without a
-				//matching call traps at its return instead of running the stack
-				//down: every push here is 16 bytes and nothing else on this
-				//path pushes.
-				//
-				//A64EmitAbsAddr is 16 bytes and the tag, push and branch are 4
-				//each, so the address to come back to is 28 on from the start of
-				//this instruction.
+				//A64EmitAbsAddr is 16 bytes and the push and branch are 4 each,
+				//so the address to come back to is 24 on from the start of this
+				//instruction.
 				lb = OptLabelFwd(tmpi->ic_data);
-				A64EmitAbsAddr(cc, tmpi, A64R_T2, rip2 + 28, rip2, buf);
-				ICA64Word(tmpi, A64Movz(A64R_T1, A64_SUB_CALL_TAG));
-				ICA64Word(tmpi, A64StpPre(A64R_T1, A64R_T2, REGA64_SP, -16));
+				A64EmitAbsAddr(cc, tmpi, A64R_T2, rip2 + 24, rip2, buf);
+				ICA64Word(tmpi, A64StrPre(A64R_T2, REGA64_SP, -16));
 				ICA64Word(tmpi, A64B(A64BrDisp(tmpi, lb, rip + tmpi->ic_count)));
 				break;
 
@@ -905,18 +896,7 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				//ParseExp.ZC:1293 and ParseVar.ZC:85,253 each end a block
 				//COCCompile hands to Call(). A function's own return is
 				//IC_LEAVE.
-				//
-				//The tag is compared in T3 rather than T0: this arm runs before
-				//the res store, which appends a convert that would clobber a T0
-				//tag. The mismatch branch reports through the fault reporter
-				//instead of jumping blind: a leaked push would otherwise walk
-				//the stack down silently, which is exactly what this design
-				//guards against.
-				ICA64Word(tmpi, A64Movz(A64R_T3, A64_SUB_CALL_TAG));
-				ICA64Word(tmpi, A64LdpPost(A64R_T1, A64R_T2, REGA64_SP, 16));
-				ICA64Word(tmpi, A64CmpReg(A64R_T1, A64R_T3));
-				ICA64Word(tmpi, A64BCond(A64C_EQ, 8));
-				ICA64Word(tmpi, A64Brk(0xE5C1));
+				ICA64Word(tmpi, A64LdrPost(A64R_T2, REGA64_SP, 16));
 				ICA64Word(tmpi, A64Br(A64R_T2));
 				break;
 
