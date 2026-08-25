@@ -4,8 +4,8 @@ The kernel renders its own console and runs its whole init sequence: banner,
 TimerInit through BlkDevsInitAll, the RAM distro mounting as drive B:, the
 device probes reporting no AHCI/NVMe/xHCI, the drive table, Home Dir "B:/Home",
 Core0StartMP, KbdMouseInit, MouseInit, KbdInit, MouseHardDriverInstall, and the
-MouseRawWatcher and USB spawns. It loads the AArch64 compiler, runs its init, and gets through ExeCmdLine into
-Lex before the stack runs away.
+MouseRawWatcher and USB spawns. It loads the AArch64 compiler, which parses and compiles ZealC natively and
+executes the code it generates.
 
 ## Getting there
 
@@ -46,42 +46,53 @@ ended it was reading the machine rather than the source.
   function in the x86 Kernel.ZXE showed `fildll` on one side and a bit-copying
   `fmov` on the other, which named the missing flags outright.
 
-## The next defect: the stack runs away inside Lex
+## Where it is now
 
-    data abort, ESR=0x96000050 (write, external abort)
-    ELR = Lex +0x1B44   on `str x20, [sp, #-8]!`
-    FAR = 0x3FFFFFF8
+The AArch64 compiler loads, parses, runs passes 0-9, emits AArch64 code into the
+code heap and jumps into it. It stops inside that generated code.
 
-SP walks from the task stack down to 0x40000000 and faults on the first push
-past the base of RAM. The faulting instruction is one of A64PushRegs' spills, so
-it is only where SP finally ran out, not where it went wrong.
+    A64 FAULT ESR=0x02000000 (undefined instruction) ELR=0x4204b1b4
+    bt: ... ExeCmdLine ... ParseFun ... COCCompile
 
-Not a sub-call leak. IC_SUB_CALL pushes a tagged return address and IC_RET
-checks the tag, and the trap never fires: the module's 29 call sites reach its 8
-blocks' returns and the pops match the pushes. IC_CALL_START/IC_CALL_END spill
-and restore the same mask, as x86 does.
+The block's own code ends at 0x4204b198 with `mov sp,x29 / ldp x29,x30 / ret`,
+and 0x4204b19c onward is its string pool -- the bytes at the fault read
+"::/Home/Config/YDE.CFG". A `b` at 0x4204b030 targets 0x4204b1b4, which is 36
+bytes past that epilogue, inside the strings. It is the block's return.
 
-That leaves runaway recursion, or a loop in the lexer that never advances its
-input -- the same family as the narrow-load bug already fixed in LexCharGet,
-where an eight-byte read of a U8 field made a loop bound enormous.
+So either the label is stale by 36 bytes, or pass 10 emitted 36 bytes less than
+the sizing pass that fixed it and the pool then started 36 bytes early. The
+emitted prologue shows string constants reached through relocated 8-byte
+literals (`ldr x10,#8 / b #12 / <addr>`), which is the fixed-size form, so the
+usual size-instability suspects are not obviously it.
 
-Worth doing first: make the vector table report. Entry +0x000 is
-`mov x0,#0; b <handler>` and the handler never reaches serial for this fault, so
-the guest just sits at +0x200 with PSTATE already bad and the run looks like a
-hang rather than a fault. Every failure in this area would name itself if the
-handler printed ESR/ELR/FAR before halting.
+This is JIT-only. The same compiler cross-compiled by the x86 host is clean: a
+scan for branches whose target lands in printable ASCII reports 0 in
+CompilerA64.ZXE, and the kernel's 7 are all inside data blobs (SysDefinesLoad,
+the KStartA64 blob). litcheck.py likewise reports only false positives now.
 
-Both facts above came from breaking on the vector entry under gdb and reading
-ELR_EL1/ESR_EL1/FAR_EL1; probe.sh's gdbstub setup does the same for a module
-address once the loader has copied it.
+What differs under JIT is that CCF_AOT_COMPILE is clear, so rip2 is rip+buf
+rather than rip+aotc->rip and A64EmitAbsAddr registers no relocation. Both are
+value differences, not size differences, which is why the obvious explanation
+does not hold up yet. Instrumenting this needs the compiler to report from
+inside the guest, since the failing emitter is the AArch64 one running on the
+target rather than the cross-compiler on the host.
 
 ## Known limits
 
-- Nothing dispatches interrupts. IntInit1 allocates dev.idt and IntEntrySet
-  fills it, but the AArch64 vector table reports to serial and halts,
-  LapicTimerInit is a no-op and there is no GIC. counts.jiffies never advances,
-  so the scheduler does not preempt and Yield returns at once. SysTimerRead
-  reads CNTVCT_EL0 instead, at an assumed 62.5MHz rather than a CNTFRQ_EL0 read.
+- Interrupts are armed but never unmasked. LapicTimerInit programs GICv2 and
+  CNTV_TVAL_EL0, and a vector entry acks through GICC_IAR and writes GICC_EOIR,
+  but RFlagsSet lowers to MSR NZCV rather than DAIF, so KMain's
+  RFlagsSet(RFLAGG_NORMAL) -- the only global enable on the boot path -- does
+  not unmask anything and the timer cannot fire. SysTimerRead reads CNTVCT_EL0
+  at an assumed 62.5MHz rather than reading CNTFRQ_EL0.
+- SP_EL1 is never initialised, and an exception entry to EL1 always selects it.
+  The IRQ body pushes 256 bytes onto it. Dormant only while IRQs stay masked;
+  fix it before unmasking them. Setting it needs an MSR SPSel,#imm form the
+  assembler does not have.
+- Never save a vdisk from a distro run as fastcomp's cache: that run replaces
+  the guest's own /Compiler/Compiler.ZXE with the AArch64 build, so the vdisk
+  boots ARM64 code as x86 and spins in the debugger. Both scripts now mark such
+  a vdisk and fastcomp refuses it.
 - CExcept has eight callee-saved slots against AArch64's ten register variables,
   so x27 and x28 are not preserved across a throw.
 - PCI is ECAM at 0x4010000000 and nothing maps it, so AHCI, NVMe and xHCI find
