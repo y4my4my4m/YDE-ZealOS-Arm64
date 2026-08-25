@@ -221,7 +221,7 @@ for m in SVMARK RC00; do
 	mcopy -i "$IMG" "::/Tmp/$m" "$WORK/$m" 2>/dev/null && echo "  $m: $(cat "$WORK/$m")"
 done
 mcopy -i "$IMG" ::/Tmp/ERR00.DD "$WORK/ERR00.DD" 2>/dev/null && \
-	tr -d '\0' < "$WORK/ERR00.DD" | strings | grep -aE 'ERROR:|Errs:' | head -25
+	tr -d '\0' < "$WORK/ERR00.DD" | strings | grep -aE 'ERROR:|Errs:|A64WIDE' | head -60
 grep -q "errs=0" "$WORK/RC00" 2>/dev/null || { echo "COMPILE FAILED"; exit 1; }
 
 for p in $PULL

@@ -101,7 +101,7 @@ for m in DMARK DRC DSTEP DSTEP2; do
 done
 mcopy -i "$IMG" "::/Tmp/DERR.DD" "$WORK/DERR.DD" 2>/dev/null && {
 	echo "== compile =="; tr -d '\0' < "$WORK/DERR.DD" | strings \
-		| grep -E 'ERROR:|Errs:' | head -20; }
+		| grep -aE 'ERROR:|Errs:|A64WIDE' | head -20; }
 
 mcopy -i "$IMG" "::/Tmp/CompilerA64.ZXE" "$REPO/build/CompilerA64.ZXE" 2>/dev/null \
 	&& echo "== CompilerA64.ZXE $(stat -c%s "$REPO/build/CompilerA64.ZXE") bytes =="

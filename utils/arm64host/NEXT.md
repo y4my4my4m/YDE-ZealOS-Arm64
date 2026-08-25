@@ -48,34 +48,12 @@ ended it was reading the machine rather than the source.
 
 ## Where it is now
 
-The AArch64 compiler loads, parses, runs passes 0-9, emits AArch64 code into the
-code heap and jumps into it. It stops inside that generated code.
+The desktop boots. StartOS compiles the DE on the target and the compositor
+draws its background, version banner and tagline. One trap on the whole boot,
+`BRK #0xA003` (KDebug's bare `INT I_DEBUG`); no fault.
 
-    A64 FAULT ESR=0x02000000 (undefined instruction) ELR=0x4204b1b4
-    bt: ... ExeCmdLine ... ParseFun ... COCCompile
-
-The block's own code ends at 0x4204b198 with `mov sp,x29 / ldp x29,x30 / ret`,
-and 0x4204b19c onward is its string pool -- the bytes at the fault read
-"::/Home/Config/YDE.CFG". A `b` at 0x4204b030 targets 0x4204b1b4, which is 36
-bytes past that epilogue, inside the strings. It is the block's return.
-
-So either the label is stale by 36 bytes, or pass 10 emitted 36 bytes less than
-the sizing pass that fixed it and the pool then started 36 bytes early. The
-emitted prologue shows string constants reached through relocated 8-byte
-literals (`ldr x10,#8 / b #12 / <addr>`), which is the fixed-size form, so the
-usual size-instability suspects are not obviously it.
-
-This is JIT-only. The same compiler cross-compiled by the x86 host is clean: a
-scan for branches whose target lands in printable ASCII reports 0 in
-CompilerA64.ZXE, and the kernel's 7 are all inside data blobs (SysDefinesLoad,
-the KStartA64 blob). litcheck.py likewise reports only false positives now.
-
-What differs under JIT is that CCF_AOT_COMPILE is clear, so rip2 is rip+buf
-rather than rip+aotc->rip and A64EmitAbsAddr registers no relocation. Both are
-value differences, not size differences, which is why the obvious explanation
-does not hold up yet. Instrumenting this needs the compiler to report from
-inside the guest, since the failing emitter is the AArch64 one running on the
-target rather than the cross-compiler on the host.
+Input does not work yet: IRQs are still masked, so the timer never fires and
+neither the keyboard nor the mouse is serviced. See the first two known limits.
 
 ## Known limits
 
@@ -89,6 +67,10 @@ target rather than the cross-compiler on the host.
   The IRQ body pushes 256 bytes onto it. Dormant only while IRQs stay masked;
   fix it before unmasking them. Setting it needs an MSR SPSel,#imm form the
   assembler does not have.
+- fastcomp.sh compiles with the *cache's* installed compiler, so an edit to
+  src/Compiler changes the output's size but not the code it emits. A back-end
+  fix only takes effect after bootcycle.sh or mkdistro.sh rebuilds the guest's
+  own compiler. FORCE=1 skips the fingerprint guard that says so.
 - Never save a vdisk from a distro run as fastcomp's cache: that run replaces
   the guest's own /Compiler/Compiler.ZXE with the AArch64 build, so the vdisk
   boots ARM64 code as x86 and spins in the debugger. Both scripts now mark such

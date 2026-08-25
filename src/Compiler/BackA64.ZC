@@ -13,6 +13,7 @@
 //Emitter scratch. Deliberately outside the A64Reg image so allocated values are
 //never clobbered. x16/x17 are the architectural IP0/IP1 and x18 is platform
 //reserved, so this uses x10-x12.
+
 #define A64_BR_UNKNOWN	0x7FFFFFFFFFFFFFFF	//label not yet placed
 
 I64  a64_cur_rip2 = 0;	//module-relative address of the IC being emitted
@@ -927,8 +928,13 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				//MDf_REG arg1 a register destination, so the store became a
 				//register move that both dropped the assignment and overwrote
 				//the pointer every later field write was based on.
+				//The source is read at its OWN width and extended; rt is the
+				//destination's and belongs only to the store. Loading the
+				//source at rt reads past a narrow field: `cc->token =
+				//i.u16[1]` took an eight-byte load from &i+2 and carried six
+				//bytes of neighbouring stack into an I64 token.
 				rt = tmpi->arg1_type_pointed_to;
-				a = A64ArgToRegRt(cc, tmpi, &tmpi->arg2, A64R_T0, rt);
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg2, A64R_T0);
 				if (tmpi->ic_flags & ICF_BY_VAL)
 				{
 					A64RegToArgRt(cc, tmpi, &tmpi->arg1, a, rt);
