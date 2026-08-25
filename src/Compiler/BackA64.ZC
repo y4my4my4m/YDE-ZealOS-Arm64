@@ -1628,14 +1628,20 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_JMP:
 				//B reaches +/-128MB, so the only shrink left is dropping a branch
 				//to the next instruction.
+				//rip is the start of the IC, not where the branch lands: the
+				//per-IC prologue converts a float operand ahead of the switch
+				//and that code counts. Every other branch emitter here uses
+				//rip + ic_count, and this one did not, so a jump preceded by
+				//two operand conversions aimed 48 bytes past its label.
 				lb = OptLabelFwd(tmpi->ic_data);
-				if (!buf && (lb->addr == (rip + 4)))
+				if (!buf && (lb->addr == (rip + tmpi->ic_count + 4)))
 				{
 					tmpi->ic_code = IC_NOP1;
 				}
 				else
 				{
-					ICA64Word(tmpi, A64B(A64BrDisp(tmpi, lb, rip)));
+					ICA64Word(tmpi,
+							  A64B(A64BrDisp(tmpi, lb, rip + tmpi->ic_count)));
 				}
 				break;
 			case IC_BR_ZERO:
@@ -2908,16 +2914,34 @@ a64_skip_copy:
 	return rip;
 }
 
+I64 A64LabelSum(CCompCtrl *cc)
+{//Position-weighted sum of every placed label address.
+//
+//Equal code size does not mean equal layout: one branch shrinking while another
+//grows leaves the total alone and still moves every label between them. A pass
+//reads each forward label from the pass before it, so emitting against a layout
+//that moved aims the branch at where the label used to be.
+	CCodeMisc	*lb = cc->coc.coc_next_misc;
+	I64			 res = 0, i = 1;
+
+	while (lb != &cc->coc.coc_next_misc)
+	{
+		if (lb->addr != INVALID_PTR)
+			res += lb->addr * i;
+		i++;
+		lb = lb->next;
+	}
+
+	return res;
+}
+
 U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_type)
 {//Mirrors COCCompileX64 (ParseLib.ZC) but emits through OptPass789A64. Passes
 //3-6 are the shared x86 ones: they allocate register numbers and select operand
 //modes, and A64Reg realises that allocation on the AArch64 file.
 	U8					*res;
-	CCodeMisc			*lb, *dbg_lb, *dbg_m;
-	CIntermediateCode	*dbg_i;
-	I64					 i, code_size, last_code_size;
-	I64					 dbg_rip, dbg_end, dbg_n;
-	Bool				 dbg_inlist;
+	CCodeMisc			*lb;
+	I64					 i, code_size, last_code_size, label_sum, last_label_sum;
 
 	COptReg reg_offsets[REG_MAX_REGS_NUM];
 	COCHeaderPut(cc, 3, TRUE);
@@ -2954,18 +2978,21 @@ U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_typ
 	//so the size cannot oscillate and the loop terminates. The bound only stops
 	//a non-convergent emitter from spinning forever.
 	i = 0;
+	label_sum = A64LabelSum(cc);
 	do
 	{
 		last_code_size = code_size;
+		last_label_sum = label_sum;
 		COCHeaderPut(cc, 9, FALSE);
 		code_size = OptPass789A64(cc, reg_offsets, NULL, NULL);
-		if (++i > 16)
+		label_sum = A64LabelSum(cc);
+		if (++i > 32)
 		{
 			"Pass:9 Code Size\n";
 			LexExcept(cc, "Compiler Optimization Error at ");
 		}
 	}
-	while (code_size != last_code_size);
+	while (code_size != last_code_size || label_sum != last_label_sum);
 	//One more sizing pass before the emit. A branch that shrinks on the last
 	//iteration moves every label after it, and the loop above stops as soon as
 	//the size stops changing, so the addresses it leaves behind describe the
@@ -2982,48 +3009,36 @@ U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_typ
 		if (cc->htc.fun)
 			Fs->last_fun = cc->htc.fun;
 	}
-	COCHeaderPut(cc, 10, FALSE);
-	code_size = OptPass789A64(cc, reg_offsets, res, _debug);
-	{//TEMPORARY: a jump whose label sits at or past the end of the code lands in
-	//the constant pools that follow it. Report the IC and whether the label
-	//belongs to this compile's misc list at all.
-		dbg_rip = 0;
-		dbg_i = cc->coc.coc_head.next;
-		while (dbg_i->ic_code)
+	//The emit pass is the first to run with a buffer, and it settles ranges the
+	//sizing passes could not: a conditional branch whose displacement only now
+	//fits drops from two instructions to one. That shrinks the code under the
+	//labels this same pass already emitted against, so a forward branch aims at
+	//where its label used to be -- 48 bytes past it, in the constant pool.
+	//
+	//Emit again until the layout stops moving. The buffer was sized before the
+	//shrink so it stays large enough, and each pass rewrites it whole.
+	i = 0;
+	label_sum = A64LabelSum(cc);
+	do
+	{
+		last_label_sum = label_sum;
+		last_code_size = code_size;
+		COCHeaderPut(cc, 10, FALSE);
+		code_size = OptPass789A64(cc, reg_offsets, res, _debug);
+		label_sum = A64LabelSum(cc);
+		if (++i > 8)
 		{
-			dbg_rip += dbg_i->ic_count;
-			dbg_i = dbg_i->next;
+			"Pass:10 Code Size\n";
+			LexExcept(cc, "Compiler Optimization Error at ");
 		}
-		dbg_end = dbg_rip;
-		dbg_rip = 0;
-		dbg_n = 0;
-		dbg_i = cc->coc.coc_head.next;
-		while (dbg_i->ic_code)
-		{
-			if (dbg_i->ic_code == IC_JMP && dbg_i->ic_data)
-			{
-				dbg_lb = OptLabelFwd(dbg_i->ic_data);
-				if (dbg_lb && dbg_lb->addr != INVALID_PTR &&
-					dbg_lb->addr >= dbg_end)
-				{
-					dbg_inlist = FALSE;
-					dbg_m = cc->coc.coc_next_misc;
-					while (dbg_m != &cc->coc.coc_next_misc)
-					{
-						if (dbg_m == dbg_lb)
-							dbg_inlist = TRUE;
-						dbg_m = dbg_m->next;
-					}
-					"A64JMPBAD n=%d rip=%X tgt=%X end=%X type=%d inlist=%d use=%d\n",
-						dbg_n, dbg_rip, dbg_lb->addr, dbg_end, dbg_lb->type,
-						dbg_inlist, dbg_lb->use_count;
-				}
-			}
-			dbg_rip += dbg_i->ic_count;
-			dbg_i = dbg_i->next;
-			dbg_n++;
-		}
+		//AOT only ever runs this once. A64EmitAbsAddr appends to aotc->abss and
+		//IC_CALL_IMPORT to the function's ie_list every pass, so a second emit
+		//records each relocation twice and the loader adds the module base
+		//twice. The JIT registers nothing, which is why it can be repeated.
+		if (cc->flags & CCF_AOT_COMPILE)
+			break;
 	}
+	while (code_size != last_code_size || label_sum != last_label_sum);
 
 	COCDel(cc, &cc->coc);
 	if (_code_size)

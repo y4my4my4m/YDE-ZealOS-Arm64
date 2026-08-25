@@ -29,6 +29,22 @@ U0 YDEBootMark(U8 *msg)
 	Silent(old);
 }
 
+U0 YDEConfigDirMake()
+{//::/Home/Config holds the DE's saved settings and need not exist yet.
+//
+//The readers below guard with FileFind and fall back to their defaults, but
+//FileFind throws "File not found" naming the missing directory component
+//rather than returning FALSE, so without the directory the guard takes the
+//exception instead of the default. A read-only drive is not fatal here: the
+//readers still fall back.
+	try
+		DirMake("::/Home/Config");
+	catch
+		PutExcept(OFF);
+}
+
+YDEConfigDirMake;
+
 I64 YDEFontHeightCfg()
 {//"font <height>" in the DE config; KFONT_HEIGHT when absent. Settled before the defines below.
 	I64	 size, h = KFONT_HEIGHT;

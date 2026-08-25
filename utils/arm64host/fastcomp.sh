@@ -115,6 +115,12 @@ then
 	( cd "$REPO" && git ls-files -co --exclude-standard -z -- 'src/*.ZC' 'src/*.DD' | \
 		tar --null -T - --ignore-failed-read -cf - ) | tar -xf - -C "$WORK/root"
 	mcopy -Q -n -o -i "$IMG" "$WORK/root/src"/* ::/Tmp/A64Src/ < /dev/null || exit 1
+	# DoDistroRAM snapshots C:, and its `Copy("::/*", "A:/")` is what puts the
+	# root files in the image, so they have to land on C: as well. Staging them
+	# under /Tmp/A64Src alone leaves the cache's StartOS.ZC in the distro and an
+	# edit to it silently does nothing. Once.ZC goes down here too and is
+	# overwritten by this script's own further down, which is the one that runs.
+	mcopy -Q -n -o -i "$IMG" "$WORK/root/src"/* ::/ < /dev/null || exit 1
 fi
 
 if [ "$MODE" = distro ]
