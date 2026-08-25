@@ -1,12 +1,23 @@
-//U0 Yield() -- Sched.ZC:289. Returns at once.
+//U0 Yield() -- Sched.ZC:163. Give the core to the next runnable task.
 //
-//The x86 version drops into the scheduler, picks the next task and switches to
-//it. Nothing here does: there is one task, no timer arms a heartbeat (see
-//impl/zcfun/KInterruptsA64.LapicTimerInit.ZC) and no context switch is written,
-//so yielding has nowhere to go.
+//x86 keeps the whole scheduler in the tail of this routine. Here the walk over
+//the task queue is A64SchedNext in ZealC (impl/zealc/A64Sched.ZC) and the
+//assembly is only the two halves a compiled language cannot write: saving the
+//outgoing context and entering the incoming one.
 //
-//That makes Sleep and SleepUntil return immediately rather than wait -- they
-//set wake_jiffy and Yield once, so nothing spins -- and turns the
-//"while (LBts(&sema, 0)) Yield;" spin locks into a busy loop that only
-//terminates because a single task never contends for them.
-				RET			X30
+//The resume point is Yield's own caller, not the instruction after the call to
+//TASK_CONTEXT_SAVE, so the return address is taken before that call and written
+//over what the save recorded. x17 survives it: TASK_CONTEXT_SAVE is a leaf and
+//touches only x9-x11.
+//
+//A64SchedNext runs on the outgoing task's stack with interrupts masked and may
+//return that same task, in which case this is a save followed by its own
+//restore.
+				MOV			X17, X30
+				BL			TASK_CONTEXT_SAVE
+				MRS			X9, TPIDR_EL1
+				STR			X17, [X9, CTask.rip]
+				STR			X17, [X9, CTask.a64_x30]
+				BL			A64SchedNext
+				MSR			TPIDR_EL1, X0
+				B			_TASK_CONTEXT_RESTORE

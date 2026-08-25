@@ -18,7 +18,9 @@ fi
 [ "$1" = "--headless" ] && QEMU_HEADLESS='-display none'
 
 KVM=''
-(lsmod | grep -q kvm) && KVM=' -accel kvm'
+# lsmod alone lies: the module can be Live while the /dev/kvm node is briefly
+# absent (udev churn), and QEMU then aborts the whole install. Probe the node.
+[ -w /dev/kvm ] && KVM=' -accel kvm'
 
 # Set this true if you want to test ISOs in QEMU after building.
 TESTING=false

@@ -2,19 +2,28 @@
 //each export traps with its own immediate.
 asm {
 COREAP_16BIT_INIT::
-				BRK			0xA09A
+				BRK			0xA087
 COREAP_16BIT_INIT_END::
-				BRK			0xA09B
+				BRK			0xA088
 }
 
 U0 TSSBusy(I64 tr, Bool val=OFF)
 {//See $LK,"::/Demo/Lectures/Ring3.ZC"$.
-	LBEqual((&sys_gdt)(U8 *) + tr + 4, 9, val);
+//No TSS on AArch64: nothing marks a task busy, so this is a no-op kept for
+//the x86 callers.
+}
+
+U0 TSSBusy(I64 tr, Bool val=OFF)
+{//See $LK,"::/Demo/Lectures/Ring3.ZC"$.
+//No TSS on AArch64: nothing marks a task busy, so this is a no-op kept for
+//the x86 callers.
 }
 
 CTSS *TSSNew(I64 cpu_num)
-{
-	U32  *d, *d1;
+{//AArch64 has no GDT, no task register and no privilege-stack switch on
+//exception entry -- the vector stubs run on the interrupted task's SP and
+//switch stacks in software. The CTSS survives only as a home for the three
+//interrupt stacks the x86 layout expects; every GDT descriptor write is gone.
 	CTSS *tss = CAlloc(sizeof(CTSS));
 
 	tss->io_map_offset = offset(CTSS.io_map);
@@ -26,29 +35,6 @@ CTSS *TSSNew(I64 cpu_num)
 	tss->rsp1	= tss->st1(U8 *) + MSize(tss->st1);
 	tss->st2	= MAlloc(MEM_INTERRUPT_STACK);
 	tss->rsp2	= tss->st2(U8 *) + MSize(tss->st2);
-
-	tss->tr 	 = offset(CGDT.tr) + cpu_num * 16;
-	tss->tr_ring3= offset(CGDT.tr_ring3) + cpu_num * 16;
-
-	d = (&sys_gdt)(U8 *) + tss->tr;
-	d1 = d(U8 *) + 4;
-	*d = 0x0000FFFF;
-	*d1 = 0x008F8900;
-	d(U8 *)	+= 2;
-	*d |= tss & 0x00FFFFFF;
-	*d1++ |= tss & 0xFF000000;
-	*d1++ = tss >> 32;
-	*d1 = 0;
-
-	d = (&sys_gdt)(U8 *) + tss->tr_ring3;
-	d1 = d(U8 *) + 4;
-	*d = 0x0000FFFF;
-	*d1 = 0x008FE900;
-	d(U8 *) += 2;
-	*d |= tss & 0x00FFFFFF;
-	*d1++ |= tss & 0xFF000000;
-	*d1++ = tss >> 32;
-	*d1 = 0;
 
 	return tss;
 }

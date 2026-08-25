@@ -101,7 +101,10 @@ print("[survey] projects: %s" % " ".join(projects), file=sys.stderr)
 EOF
 
 echo "== building survey image =="
-"$BUILD" >"$WORK/build.log" 2>&1 || { echo "build failed"; tail -20 "$WORK/build.log"; exit 1; }
+# --headless: -display none keeps QEMU off GTK, which cannot open X from a
+# non-desktop shell. The VGA device is still emulated, so the monitor
+# screendump above keeps working.
+"$BUILD" --headless >"$WORK/build.log" 2>&1 || { echo "build failed"; tail -20 "$WORK/build.log"; exit 1; }
 [ -f "$WORK/ZealOS.raw" ] || { echo "no vdisk produced"; exit 1; }
 
 OFF=$(od -An -tu4 -j454 -N4 "$WORK/ZealOS.raw" | tr -d ' ')

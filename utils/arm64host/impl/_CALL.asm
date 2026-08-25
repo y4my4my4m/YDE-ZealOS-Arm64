@@ -11,9 +11,9 @@
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
 				CBZ			X0, @@05
+				MOVZ		X3, 0x5CA1
 				ADR			X16, @@05
-				MOVZ		X17, 0x5CA1
-				STP			X17, X16, [SP, -16]!
+				STP			X3, X16, [SP, -16]!
 				BR			X0
 @@05:
 				MOV			SP, X29

@@ -293,7 +293,13 @@ U0 ParseArrayDims(CCompCtrl *cc, I64 mode, CArrayDim *dim)
 			}
 			tmpad = MAlloc(sizeof(CArrayDim));
 			tmpad->next = NULL;
-			tmpad1 = &dim;
+			//dim, not &dim: the walk starts at the head itself. &dim is the
+			//parameter's own slot read as a node, whose next field is dim and
+			//whose total_count is the word 16 bytes past the slot, in the
+			//caller's frame. The first pass then multiplied that word by the
+			//dimension. Both forms append to the same place, since dim is
+			//never null here -- the three stores above dereference it.
+			tmpad1 = dim;
 			do
 			{
 				tmpad1->total_count *= j;

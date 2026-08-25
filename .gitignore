@@ -80,3 +80,8 @@ build/KernelA64.ZXE
 build/RAMDistro.BIN
 build/CompilerA64.ZXE
 utils/arm64host/__pycache__/
+
+build/.cache-ZealOS.raw
+build/.cache-ZealOS.raw.compiler-fp
+build/.mkdistro-build-iso.sh
+build/.survey-build-iso.sh

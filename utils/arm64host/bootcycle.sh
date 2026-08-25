@@ -32,7 +32,13 @@ if [ -z "${SKIP_COMPILE:-}" ]; then
 	python3 "$HERE/bracecheck.py" "$REPO"/src/Compiler/BackA64*.ZC \
 		|| { echo "BRACE CHECK FAILED"; exit 1; }
 	echo "== compiling KernelA64 =="
-	W=$(KEEP=1 PROJECTS=${PROJECTS:-/Kernel/KernelA64} timeout 1700 "$HERE/survey.sh" 9<&- 2>&1 \
+	# Inner guest gets GUEST_TIMEOUT (default 7200; the measured full
+	# auto-install plus KernelA64 compile overran 4200 under pure TCG). The
+	# outer wrapper must exceed it or the compile leg is killed after the
+	# guest already finished.
+	W=$(KEEP=1 PROJECTS=${PROJECTS:-/Kernel/KernelA64} \
+		GUEST_TIMEOUT=${GUEST_TIMEOUT:-7200} \
+		timeout $(( ${GUEST_TIMEOUT:-7200} + 400 )) "$HERE/survey.sh" 9<&- 2>&1 \
 		| tee /tmp/bc_compile.log | grep -aoE "work=\S+" | cut -d= -f2)
 	grep -aE "Errs:|^modules" /tmp/bc_compile.log
 	if ! grep -qa "Errs:0" /tmp/bc_compile.log; then

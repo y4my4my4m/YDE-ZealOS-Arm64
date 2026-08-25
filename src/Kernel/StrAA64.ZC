@@ -27,17 +27,17 @@ U0 PutHex(I64 num, I64 width)
 //each export traps with its own immediate.
 asm {
 PUT_HEX_U64::
-				BRK			0xA0B1
+				BRK			0xA09A
 PUT_HEX_U32::
-				BRK			0xA0B2
+				BRK			0xA09B
 PUT_HEX_U16::
-				BRK			0xA0B3
+				BRK			0xA09C
 PUT_HEX_U8::
-				BRK			0xA0B4
+				BRK			0xA09D
 PUT_CHARS::
-				BRK			0xA0B5
+				BRK			0xA09E
 PUT_STR::
-				BRK			0xA0B6
+				BRK			0xA09F
 _STRCOPY::
 //U0 StrCopy(U8 *dst, U8 *src) -- StrA.ZC:320. Copies the NUL as well.
 //A null dst does nothing; a null src stores just the terminator, matching the
@@ -99,17 +99,38 @@ _STRCOMPARE::
 				ADD			SP, SP, 16
 				RET			X30
 TO_UPPER::
-				BRK			0xA0B7
+//StrA.ZC:101. Takes the character in AL and returns it there, so on this target
+//it is the low byte of x0. Called only from assembly.
+				AND			X1, X0, 0xFF
+				SUB			X2, X1, 'a'
+				CMP			X2, 'z' - 'a'
+				SUB			X3, X0, 'a' - 'A'
+				CSEL		X0, X3, X0, LS
+				RET			X30
 _STRICOMPARE::
-				BRK			0xA0B8
+//I64 StrICompare(U8 *st1, U8 *st2) -- StrA.ZC:315.
+//
+//A tail branch, not a call: ZealC passes on the stack and the callee pops, so
+//A64StrICompare's prologue finds this frame's arguments exactly where its own
+//caller would have left them, and its return goes to x30, which is still the
+//original caller. Same shape for the four below.
+				B			A64StrICompare
 _STRNCOMPARE::
-				BRK			0xA0B9
+//I64 StrNCompare(U8 *st1, U8 *st2, I64 n) -- StrA.ZC:316. Tail branch; see
+//_STRICOMPARE.asm.
+				B			A64StrNCompare
 _STRNICOMPARE::
-				BRK			0xA0BA
+//I64 StrNICompare(U8 *st1, U8 *st2, I64 n) -- StrA.ZC:317. Tail branch; see
+//_STRICOMPARE.asm.
+				B			A64StrNICompare
 _STRMATCH::
-				BRK			0xA0BB
+//U8 *StrMatch(U8 *needle, U8 *haystack_str) -- StrA.ZC:318. Tail branch; see
+//_STRICOMPARE.asm.
+				B			A64StrMatch
 _STRIMATCH::
-				BRK			0xA0BC
+//U8 *StrIMatch(U8 *needle, U8 *haystack_str) -- StrA.ZC:319. Tail branch; see
+//_STRICOMPARE.asm.
+				B			A64StrIMatch
 }
 _extern _STRCOMPARE		I64 StrCompare(U8 *st1,   U8 *st2); //Compare two strings.
 _extern _STRICOMPARE	I64 StrICompare(U8 *st1,  U8 *st2); //Compare two strings,  ignoring case.

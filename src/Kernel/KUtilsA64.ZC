@@ -281,9 +281,9 @@ _CALL::
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
 				CBZ			X0, @@05
+				MOVZ		X3, 0x5CA1
 				ADR			X16, @@05
-				MOVZ		X17, 0x5CA1
-				STP			X17, X16, [SP, -16]!
+				STP			X3, X16, [SP, -16]!
 				BR			X0
 @@05:
 				MOV			SP, X29
@@ -291,43 +291,162 @@ _CALL::
 				ADD			SP, SP, 8
 				RET			X30
 _BIT_FIELD_OR_U32::
-				BRK			0xA07F
+//U0 BFieldOrU32(U8 *bit_field, I64 bit, U32 pattern) -- KernelB.HH:22.
+//
+//A leaf: ZealC leaves the arguments at SP on entry, so no frame is built and
+//the three of them are popped before the return, which is what the callee-pop
+//convention (A64EmitEpilogue) expects. Same shape for every routine below.
+//
+//The x86 form reads and writes eight bytes at a byte address, which the pattern
+//can straddle; AArch64 allows the unaligned access with SCTLR_EL1.A clear.
+				LDR			X1, [SP]			//bit_field
+				LDR			X2, [SP, 8]			//bit
+				LDR			X3, [SP, 16]		//pattern
+				LSR			X4, X2, 3
+				ADD			X1, X1, X4
+				AND			X2, X2, 7
+				LSL			X3, X3, X2
+				LDR			X5, [X1]
+				ORR			X5, X5, X3
+				STR			X5, [X1]
+				ADD			SP, SP, 24
+				RET			X30
 _BIT_FIELD_EXT_U32::
-				BRK			0xA080
+//U32 BFieldExtU32(U8 *bit_field, I64 bit, I64 size) -- KernelB.HH:21. The low
+//size bits starting at bit. Leaf; see _BIT_FIELD_OR_U32.asm.
+				LDR			X1, [SP]			//bit_field
+				LDR			X2, [SP, 8]			//bit
+				LDR			X3, [SP, 16]		//size
+				LSR			X4, X2, 3
+				ADD			X1, X1, X4
+				LDR			X5, [X1]
+				AND			X2, X2, 7
+				LSR			X5, X5, X2
+				MOVZ		X6, 1
+				LSL			X6, X6, X3
+				SUB			X6, X6, 1
+				AND			X0, X5, X6
+				ADD			SP, SP, 24
+				RET			X30
 _XCHG_I64::
-				BRK			0xA081
+//I64 XchgI64(I64 *dst, I64 d) -- KernelB.HH:225. Leaf; see
+//_BIT_FIELD_OR_U32.asm.
+				LDR			X1, [SP]			//dst
+				LDR			X2, [SP, 8]			//d
+				LDR			X0, [X1]
+				STR			X2, [X1]
+				ADD			SP, SP, 16
+				RET			X30
 _XCHG_U32::
-				BRK			0xA082
+//U32 XchgU32(U32 *dst, U32 d) -- KernelB.HH:227. Leaf; see
+//_BIT_FIELD_OR_U32.asm.
+				LDR			X1, [SP]			//dst
+				LDR			W2, [SP, 8]			//d, low word of the slot
+				LDR			W0, [X1]
+				STR			W2, [X1]
+				ADD			SP, SP, 16
+				RET			X30
 _XCHG_U16::
-				BRK			0xA083
+//U16 XchgU16(U16 *dst, U16 d) -- KernelB.HH:226. Leaf; see
+//_BIT_FIELD_OR_U32.asm.
+				LDR			X1, [SP]			//dst
+				LDRH		W2, [SP, 8]			//d, low halfword of the slot
+				LDRH		W0, [X1]
+				STRH		W2, [X1]
+				ADD			SP, SP, 16
+				RET			X30
 _XCHG_U8::
-				BRK			0xA084
+//U8 XchgU8(U8 *dst, U8 d) -- KernelB.HH:228. Leaf; see _BIT_FIELD_OR_U32.asm.
+				LDR			X1, [SP]			//dst
+				LDRB		W2, [SP, 8]			//d, low byte of the slot
+				LDRB		W0, [X1]
+				STRB		W2, [X1]
+				ADD			SP, SP, 16
+				RET			X30
 _LXCHG_I64::
-				BRK			0xA085
+//I64 LXchgI64(I64 *dst, I64 d) -- KernelB.HH:218. Leaf; see
+//_BIT_FIELD_OR_U32.asm.
+//
+//x86 makes this one bus-locked XCHG. There is no single-instruction swap
+//without FEAT_LSE, which cortex-a72 does not have, and the exclusive monitor
+//pair would need a retry loop. This port runs one core and its only interrupt
+//handler advances jiffies, so masking interrupts across the load and the store
+//is enough to make the pair indivisible. It stops being enough the day a second
+//core runs, and then LDXR/STXR is the answer. Same for the three below.
+				MRS			X3, DAIF
+				DAIFSET		2
+				LDR			X1, [SP]			//dst
+				LDR			X2, [SP, 8]			//d
+				LDR			X0, [X1]
+				STR			X2, [X1]
+				MSR			DAIF, X3
+				ADD			SP, SP, 16
+				RET			X30
 _LXCHG_U32::
-				BRK			0xA086
+//U32 LXchgU32(U32 *dst, U32 d) -- KernelB.HH:220. See _LXCHG_I64.asm.
+				MRS			X3, DAIF
+				DAIFSET		2
+				LDR			X1, [SP]			//dst
+				LDR			W2, [SP, 8]			//d, low word of the slot
+				LDR			W0, [X1]
+				STR			W2, [X1]
+				MSR			DAIF, X3
+				ADD			SP, SP, 16
+				RET			X30
 _LXCHG_U16::
-				BRK			0xA087
+//U16 LXchgU16(U16 *dst, U16 d) -- KernelB.HH:219. See _LXCHG_I64.asm.
+				MRS			X3, DAIF
+				DAIFSET		2
+				LDR			X1, [SP]			//dst
+				LDRH		W2, [SP, 8]			//d, low halfword of the slot
+				LDRH		W0, [X1]
+				STRH		W2, [X1]
+				MSR			DAIF, X3
+				ADD			SP, SP, 16
+				RET			X30
 _LXCHG_U8::
-				BRK			0xA088
+//U8 LXchgU8(U8 *dst, U8 d) -- KernelB.HH:221. See _LXCHG_I64.asm.
+				MRS			X3, DAIF
+				DAIFSET		2
+				LDR			X1, [SP]			//dst
+				LDRB		W2, [SP, 8]			//d, low byte of the slot
+				LDRB		W0, [X1]
+				STRB		W2, [X1]
+				MSR			DAIF, X3
+				ADD			SP, SP, 16
+				RET			X30
 _ENDIAN_U16::
-				BRK			0xA089
+//U16 EndianU16(U16 val) -- KernelB.HH:215. REV16 swaps the bytes inside each
+//halfword; the argument occupies only the low one. Leaf; see
+//_BIT_FIELD_OR_U32.asm.
+				LDRH		W0, [SP]
+				REV16		W0, W0
+				ADD			SP, SP, 8
+				RET			X30
 _ENDIAN_U32::
-				BRK			0xA08A
+//U32 EndianU32(U32 val) -- KernelB.HH:216. Leaf; see _BIT_FIELD_OR_U32.asm.
+				LDR			W0, [SP]
+				REV			W0, W0
+				ADD			SP, SP, 8
+				RET			X30
 _ENDIAN_U64::
-				BRK			0xA08B
+//U64 EndianU64(U64 val) -- KernelB.HH:217. Leaf; see _BIT_FIELD_OR_U32.asm.
+				LDR			X0, [SP]
+				REV			X0, X0
+				ADD			SP, SP, 8
+				RET			X30
 _REP_IN_U32::
-				BRK			0xA08C
+				BRK			0xA081
 _REP_IN_U16::
-				BRK			0xA08D
+				BRK			0xA082
 _REP_IN_U8::
-				BRK			0xA08E
+				BRK			0xA083
 _REP_OUT_U32::
-				BRK			0xA08F
+				BRK			0xA084
 _REP_OUT_U16::
-				BRK			0xA090
+				BRK			0xA085
 _REP_OUT_U8::
-				BRK			0xA091
+				BRK			0xA086
 _CPUID::
 //U0 CPUId(U32 rax, CRAXRBXRCXRDX *res) -- KernelB.HH:214.
 //
@@ -349,9 +468,92 @@ _CPUID::
 				ADD			SP, SP, 16
 				RET			X30
 _CALL_IND::
-				BRK			0xA092
+//I64 CallInd(fp_addr, ...) -- KernelB.HH:35. SF_ARG1 is the fp ([X29,0x10]),
+//SF_ARG2 argc ([X29,0x18]), SF_ARG3 onward the varargs ([X29,0x20]). Copy argc
+//quadwords onto the stack as a ZealC frame, call, and unwind.
+//
+//Register budget: X19 fp, X20 argc, X21 argv cursor, X22 copy cursor -- all four
+//saved. The x86 original leaves RSI/RDI clobbered too; ZealC treats everything
+//but the saved set as caller-saved, so restoring them is courtesy, not ABI.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				STP			X19, X20, [SP, -16]!
+				STP			X21, X22, [SP, -16]!
+				LDR			X19, [X29, 0x10]		//fp
+				LDR			X20, [X29, 0x18]		//argc
+				ADD			X21, X29, 0x20			//argv
+				CBZ			X19, @@09
+				LSL			X0, X20, 3
+				MOV			X1, SP
+				SUB			X1, X1, X0
+				MOV			SP, X1
+				MOV			X22, X1					//copy cursor
+				CBZ			X20, @@08
+@@05:			LDR			X3, [X21]
+				STR			X3, [X22]
+				ADD			X21, X21, 8
+				ADD			X22, X22, 8
+				SUB			X20, X20, 1
+				CBNZ		X20, @@05
+@@08:			BLR			X19
+				B			@@10
+@@09:			MOVZ		X0, 0
+@@10:			SUB			X1, X29, 32
+				MOV			SP, X1
+				LDP			X21, X22, [SP], 16
+				LDP			X19, X20, [SP], 16
+				LDP			X29, X30, [SP], 16
+				RET			X30
 _CALLEXTNUM::
-				BRK			0xA093
+//I64 CallExtNum(I64 num, ...) -- KernelB.HH:39. SF_ARG1 is the ext number
+//([X29,0x10]), SF_ARG2 argc ([X29,0x18]), SF_ARG3 onward the varargs
+//([X29,0x20]). Copy argc quadwords onto the stack as a ZealC frame, then call
+//SYS_EXTERN_TABLE[num]; a null slot returns zero.
+//
+//The table's address goes through a private literal rather than ADR: ADR spans
+//+/-1MB and nothing pins this routine's distance from the KStartA64 data page.
+//There is no LDR-literal pseudo-op either, so the pool is hand-built: ADR the
+//DU64 after RET and load from it. That yields &SYS_EXTERN_TABLE, so the table
+//pointer itself takes a second load, as x86's MOV RAX, U64 [SYS_EXTERN_TABLE]
+//does before it indexes (KUtils.ZC:468-469). ALIGN keeps the pool 8-aligned
+//rather than relying on the instruction count.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				STP			X19, X20, [SP, -16]!
+				STP			X21, X22, [SP, -16]!
+				LDR			X19, [X29, 0x10]		//ext num
+				LDR			X20, [X29, 0x18]		//argc
+				ADD			X21, X29, 0x20			//argv
+				ADR			X22, @@pool
+				LDR			X1, [X22]				//&SYS_EXTERN_TABLE
+				LDR			X1, [X1]				//the table it points at
+				CBZ			X1, @@09
+				TBNZ		X19, 63, @@09			//negative num: absent
+				LDR			X0, [X1, X19, LSL 3]
+				CBZ			X0, @@09
+				LSL			X2, X20, 3
+				MOV			X3, SP
+				SUB			X3, X3, X2
+				MOV			SP, X3
+				MOV			X4, X3					//copy cursor
+				CBZ			X20, @@08
+@@05:			LDR			X5, [X21]
+				STR			X5, [X4]
+				ADD			X21, X21, 8
+				ADD			X4, X4, 8
+				SUB			X20, X20, 1
+				CBNZ		X20, @@05
+@@08:			BLR			X0
+				B			@@10
+@@09:			MOVZ		X0, 0
+@@10:			SUB			X1, X29, 32
+				MOV			SP, X1
+				LDP			X21, X22, [SP], 16
+				LDP			X19, X20, [SP], 16
+				LDP			X29, X30, [SP], 16
+				RET			X30
+				ALIGN		8, OC_NOP
+@@pool:			DU64		SYS_EXTERN_TABLE;
 _CALLEXTSTR::
 //CallExtStr(str, argc, ...). SF_ARG3 onward is the varargs block; it is copied
 //onto the stack so the target sees an ordinary ZealC frame, then the symbol is
@@ -405,15 +607,42 @@ _CALLEXTSTR::
 				LDP			X29, X30, [SP], 16
 				RET			X30
 SET_GS_BASE::
-				BRK			0xA094
+//SET_GS_BASE / SET_FS_BASE -- Core0Init's asm calls them with the base in X0.
+//ZealOS keeps the current task in FS and the CPU struct in GS; on AArch64
+//TPIDR_EL1 holds the task (Fs) and TPIDR_EL0 the CPU struct (Gs).
+			MSR			TPIDR_EL0, X0
+			RET			X30
 SET_FS_BASE::
-				BRK			0xA095
+//SET_FS_BASE -- see SET_GS_BASE. TPIDR_EL1 carries the task pointer.
+			MSR			TPIDR_EL1, X0
+			RET			X30
 _RET::
-				BRK			0xA096
+//x86's _RET is a bare RET used as a marker address (KDebug compares a task's
+//rip against it to spot a task sitting at a bare return). AArch64 keeps the
+//marker: return through the link register.
+			RET			X30
 _MSR_READ::
-				BRK			0xA097
+//I64 MSRRead(I64 model_specific_reg) -- KernelB.HH:222. x86 RDMSR. There is no
+//MSR address space on AArch64; system registers are named, not indexed, and
+//nothing in the port reads one this way. Return zero like the absent-hardware
+//reads elsewhere.
+//
+//The x86 original ends RET1 8, so the one argument is the callee's to pop.
+			MOVZ		X0, 0
+			ADD			SP, SP, 8
+			RET			X30
 _MSR_WRITE::
-				BRK			0xA098
+//U0 MSRWrite(I64 model_specific_reg, I64 val) -- KernelB.HH:223. x86 WRMSR.
+//No indexed MSR space on AArch64; discard like the port-I/O stores do.
+//
+//The x86 original ends RET1 16, so the two arguments are the callee's to pop.
+			ADD			SP, SP, 16
+			RET			X30
 _SYS_HLT::
-				BRK			0xA099
+//U0 SysHlt() -- KUtils.ZC. The x86 body is CLI then HLT in a loop. AArch64:
+//mask everything and WFI forever. A pending-but-masked interrupt is a legal
+//wake event, so this stays a loop rather than a single WFI.
+			DAIFSET		15
+@@05: 		WFI
+			B			@@05
 }

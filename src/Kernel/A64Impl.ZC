@@ -229,3 +229,215 @@ Bool A64HashRemDel(CHash *tmph, CHashTable *table, I64 instance)
 	return FALSE;
 }
 
+//The scheduler's decision half, called from _YIELD in SchedA64.ZC.
+//
+//x86 keeps all of this in assembly at the tail of _YIELD (Sched.ZC:163-267)
+//because it shares that code with the timer interrupt's context switch. The
+//AArch64 switch is cooperative -- the IRQ vector only advances jiffies -- so
+//nothing here runs at interrupt time and it can be ordinary ZealC.
+//
+//Not ported from that tail: the CTRL-ALT-DEL/N/X/C handling, which needs the
+//keyboard, and the CPUf_RAN_A_TASK accounting, which exists to leave the other
+//cores' interrupts a chance and this single-core port has no use for.
+
+U0 A64FsSet(CTask *task)
+{//Fs is TPIDR_EL1 on this target, and ZealC has no syntax for assigning it.
+//SF_ARG1 is at [x29,0x10] once the prologue has built the frame.
+	asm {	LDR			X9, [X29, 0x10]
+			MSR			TPIDR_EL1, X9 }
+}
+
+Bool A64TaskRunnable(CTask *task)
+{//The three tests the x86 walk makes at RESTORE_RSI_TASK2, plus the idle task.
+//Spawn(0) creates that one with a null entry address and only x86's HLT path
+//ever gives it a resume point, so picking it here would branch to zero.
+	if (Bt(&task->task_flags, TASKf_IDLE))
+		return FALSE;
+	if (Bt(&task->task_flags, TASKf_SUSPENDED))
+		return FALSE;
+	if (Bt(&task->task_flags, TASKf_AWAITING_MESSAGE))
+		return FALSE;
+	if (task->wake_jiffy > counts.jiffies)
+		return FALSE;
+	return TRUE;
+}
+
+CTask *A64SchedNext()
+{//Pick the task Yield switches to. Runs on the outgoing task's stack with
+//interrupts masked and returns with them still masked.
+//
+//The lap starts at the task after the current one, so the caller is considered
+//last and an equal-priority queue goes round.
+	CTask *start = Fs->next_task, *task;
+	Bool   killed;
+
+	//SEMA_SINGLE_USER holds the queue still while one task owns the machine;
+	//x86 tests it at the top of Yield and returns without switching.
+	if (Bt(&sys_semas[SEMA_SINGLE_USER], 0))
+		return Fs;
+
+	while (TRUE)
+	{
+		task	= start;
+		killed	= FALSE;
+		do
+		{
+			if (Bt(&task->task_flags, TASKf_KILL_TASK))
+			{//TaskEnd tears Fs down and names its successor, so Fs moves to
+			//the dying task across the call. The queue has changed, so the lap
+			//restarts at that successor rather than carrying on through links
+			//that no longer exist.
+				A64FsSet(task);
+				task = TaskEnd();
+				A64FsSet(task);
+				start	= task;
+				killed	= TRUE;
+				break;
+			}
+			if (A64TaskRunnable(task))
+				return task;
+			task = task->next_task;
+		}
+		while (task != start);
+		if (!killed)
+		{//A whole lap and nothing ready: every task is asleep or waiting on a
+		//message, and only the timer or a device can change that. Unmask, wait,
+		//mask again. A busy loop would work too, and would keep the core at
+		//full tilt for the whole of every Sleep.
+			asm {	STI
+					WFI
+					CLI }
+		}
+	}
+}
+
+//The string comparisons StrA.ZC writes in x86 assembly.
+//
+//The originals are assembly for LODSB/SCASB and the flag-carrying compares, not
+//for anything the algorithms need, so these are ZealC and the exported labels
+//in StrAA64.ZC branch straight here. All four return the sign of st1 - st2:
+//positive when st1 sorts after st2, as _STRCOMPARE already does.
+
+I64 A64ToUpper(I64 ch)
+{
+	if ('a' <= ch <= 'z')
+		return ch + 'A' - 'a';
+	return ch;
+}
+
+I64 A64StrICompare(U8 *st1, U8 *st2)
+{
+	I64 c1, c2;
+
+	while (TRUE)
+	{
+		c1 = A64ToUpper(*st1);
+		c2 = A64ToUpper(*st2);
+		if (c1 != c2)
+		{
+			if (c1 > c2)
+				return 1;
+			return -1;
+		}
+		if (!c1)
+			return 0;
+		st1++;
+		st2++;
+	}
+}
+
+I64 A64StrNCompare(U8 *st1, U8 *st2, I64 n)
+{//Equal for the first n bytes is equal, however the strings continue.
+	I64 c1, c2;
+
+	while (n--)
+	{
+		c1 = *st1;
+		c2 = *st2;
+		if (c1 != c2)
+		{
+			if (c1 > c2)
+				return 1;
+			return -1;
+		}
+		if (!c1)
+			return 0;
+		st1++;
+		st2++;
+	}
+	return 0;
+}
+
+I64 A64StrNICompare(U8 *st1, U8 *st2, I64 n)
+{
+	I64 c1, c2;
+
+	while (n--)
+	{
+		c1 = A64ToUpper(*st1);
+		c2 = A64ToUpper(*st2);
+		if (c1 != c2)
+		{
+			if (c1 > c2)
+				return 1;
+			return -1;
+		}
+		if (!c1)
+			return 0;
+		st1++;
+		st2++;
+	}
+	return 0;
+}
+
+U8 *A64StrMatch(U8 *needle, U8 *haystack_str)
+{//First place needle starts in haystack_str, or NULL. An empty needle matches
+//at the start, which is what a zero-length compare gives.
+	U8 *h = haystack_str;
+	U8 *n;
+	U8 *p;
+
+	if (!needle || !haystack_str)
+		return NULL;
+	while (TRUE)
+	{
+		n = needle;
+		p = h;
+		while (*n && *n == *p)
+		{
+			n++;
+			p++;
+		}
+		if (!*n)
+			return h;
+		if (!*h)
+			return NULL;
+		h++;
+	}
+}
+
+U8 *A64StrIMatch(U8 *needle, U8 *haystack_str)
+{
+	U8 *h = haystack_str;
+	U8 *n;
+	U8 *p;
+
+	if (!needle || !haystack_str)
+		return NULL;
+	while (TRUE)
+	{
+		n = needle;
+		p = h;
+		while (*n && A64ToUpper(*n) == A64ToUpper(*p))
+		{
+			n++;
+			p++;
+		}
+		if (!*n)
+			return h;
+		if (!*h)
+			return NULL;
+		h++;
+	}
+}
+

@@ -2,15 +2,15 @@
 //each export traps with its own immediate.
 asm {
 INT_MP_CRASH_ADDR::
-				BRK			0xA008
-INT_WAKE::
-				BRK			0xA009
-IRQ_TIMER::
 				BRK			0xA00A
-INT_FAULT::
+INT_WAKE::
 				BRK			0xA00B
-INT_FAULT_ERR_CODE_BITMAP::
+IRQ_TIMER::
 				BRK			0xA00C
+INT_FAULT::
+				BRK			0xA00D
+INT_FAULT_ERR_CODE_BITMAP::
+				BRK			0xA00E
 }
 
 U8 *IntEntryGet(I64 irq)
@@ -79,18 +79,51 @@ U16 PitCh2Read()
 }
 
 U0 LapicTimerInit()
-{//Nothing. The x86 version calibrates the local APIC timer against the PIT or
-//CPUID leaf 0x16 and arms it periodic at JIFFY_FREQ. AArch64 has neither: the
-//counterpart is the generic timer, whose frequency CNTFRQ_EL0 reports outright
-//and whose interrupt arrives through the GIC. Nothing arms a heartbeat yet, so
-//the scheduler does not preempt.
+{//Arm the generic timer and hand its interrupt to the GICv2 that QEMU virt
+//provides with gic-version=2.
+//
+//The x86 version calibrates the local APIC timer against the PIT; here the
+//counter frequency CNTFRQ_EL0 reports outright (62.5MHz under TCG), so no
+//calibration exists. The virtual counter CNTV counts up from zero; setting
+//CNTV_TVAL_EL0 makes the hardware fire IRQ 27 when it hits zero, then wrap
+//and keep counting -- one shot per write, so the tick handler re-arms it.
+//
+//GICv2 register map on QEMU virt: distributor 0x08000000, CPU interface
+//0x08010000. Enable the distributor, route Group-0 to this CPU through the
+//CPU interface, unmask priority, enable the interface, then mark IRQ 27 as
+//Group 0 (all of GICD_IGROUPR resets to Group 1 on this board, which the
+//interface would never signal).
+	U32 *gicd = 0x08000000;
+	U32 *gicc = 0x08010000;
+
+	gicd[0x000/4] = 1;				//GICD_CTLR: enable Group 0
+	gicc[0x004/4] = 0xFF;			//GICC_PMR: mask off nothing
+	gicc[0x000/4] = 1;				//GICC_CTLR: enable Group 0 signaling
+	//GICD_IGROUPR0: every bit set is Group 1. Clear bit 27 only.
+	gicd[0x080/4] &= ~(1 << (27 % 32));
+	//GICD_ISENABLER: bit 27 enables the virtual timer interrupt (PPI).
+	gicd[0x100/4 + 27/32] = 1 << (27 % 32);
+
+	//One jiffy from now, forever re-armed by the tick handler.
+	asm {	ISB
+			MRS			X9, CNTFRQ_EL0
+			MOVZ		X10, JIFFY_FREQ
+			UDIV		X9, X9, X10
+			MSR			CNTV_TVAL_EL0, X9
+			MOVZ		X9, 1
+			MSR			CNTV_CTL_EL0, X9	//ENABLE, IMASK=0
+			ISB }
 }
 
-interrupt U0 IntNop()
+U0 IntNop()
 {//Make unplanned IRQs stop by all means!
-	OutU8(PIC_2, PIC_EOI);
-	OutU8(PIC_1, PIC_EOI);
-	*(dev.uncached_alias + LAPIC_EOI)(U32 *) = 0;
+//
+//The vector-5 stub in KStartA64 already acknowledged through GICC_IAR and
+//retires exactly what it read by writing GICC_EOIR, so an unplanned interrupt
+//is dropped right there. Nothing to do: the x86 PIC EOIs are gone and the
+//local-APIC EOI store would abort -- dev.uncached_alias maps nothing on this
+//target. Keep it a plain return so the IntEntrySet bookkeeping table can point
+//here safely.
 }
 
 I64 IntEntryFree(I64 irq)
@@ -111,7 +144,7 @@ interrupt U0 IntDivZero()
 		mp_count = 1;
 		debug.mp_crash->cpu_num = Gs->num;
 		debug.mp_crash->task = Fs;
-		asm { BRK 0xA00D }	//was: MOV RAX, U64 8[RBP]
+		asm { BRK 0xA00F }	//was: MOV RAX, U64 8[RBP]
 		debug.mp_crash->rip = RAXGet;
 		debug.mp_crash->message = "Div Zero";
 		debug.mp_crash->message_num = 0;

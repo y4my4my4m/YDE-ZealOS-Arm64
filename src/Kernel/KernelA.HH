@@ -4221,6 +4221,16 @@ public class CTask //The Fs segment register points to current CTask.
 					*debug_task;
 	CWinScroll		 horz_scroll, vert_scroll;
 
+	//AArch64 task context. That target keeps the resume address in .rip, the
+	//stack in .rsp and the DAIF interrupt mask in .rflags, as x86 keeps RIP,
+	//RSP and RFLAGS, and the ten register variables plus the frame pointer and
+	//the link register here. Its switch is cooperative, so only the registers
+	//a call is allowed to keep are saved and the .rax-.r15 block above is
+	//unused. Present on both targets: sizing it out would need a preprocessor
+	//symbol naming the target, and the x86 cost is 96 bytes a task.
+	I64				 a64_x19, a64_x20, a64_x21, a64_x22, a64_x23, a64_x24,
+					 a64_x25, a64_x26, a64_x27, a64_x28, a64_x29, a64_x30;
+
 	I64				 user_data;
 #assert !($$ & 7)
 };

@@ -1,7 +1,36 @@
 U0 LapicTimerInit()
-{//Nothing. The x86 version calibrates the local APIC timer against the PIT or
-//CPUID leaf 0x16 and arms it periodic at JIFFY_FREQ. AArch64 has neither: the
-//counterpart is the generic timer, whose frequency CNTFRQ_EL0 reports outright
-//and whose interrupt arrives through the GIC. Nothing arms a heartbeat yet, so
-//the scheduler does not preempt.
+{//Arm the generic timer and hand its interrupt to the GICv2 that QEMU virt
+//provides with gic-version=2.
+//
+//The x86 version calibrates the local APIC timer against the PIT; here the
+//counter frequency CNTFRQ_EL0 reports outright (62.5MHz under TCG), so no
+//calibration exists. The virtual counter CNTV counts up from zero; setting
+//CNTV_TVAL_EL0 makes the hardware fire IRQ 27 when it hits zero, then wrap
+//and keep counting -- one shot per write, so the tick handler re-arms it.
+//
+//GICv2 register map on QEMU virt: distributor 0x08000000, CPU interface
+//0x08010000. Enable the distributor, route Group-0 to this CPU through the
+//CPU interface, unmask priority, enable the interface, then mark IRQ 27 as
+//Group 0 (all of GICD_IGROUPR resets to Group 1 on this board, which the
+//interface would never signal).
+	U32 *gicd = 0x08000000;
+	U32 *gicc = 0x08010000;
+
+	gicd[0x000/4] = 1;				//GICD_CTLR: enable Group 0
+	gicc[0x004/4] = 0xFF;			//GICC_PMR: mask off nothing
+	gicc[0x000/4] = 1;				//GICC_CTLR: enable Group 0 signaling
+	//GICD_IGROUPR0: every bit set is Group 1. Clear bit 27 only.
+	gicd[0x080/4] &= ~(1 << (27 % 32));
+	//GICD_ISENABLER: bit 27 enables the virtual timer interrupt (PPI).
+	gicd[0x100/4 + 27/32] = 1 << (27 % 32);
+
+	//One jiffy from now, forever re-armed by the tick handler.
+	asm {	ISB
+			MRS			X9, CNTFRQ_EL0
+			MOVZ		X10, JIFFY_FREQ
+			UDIV		X9, X9, X10
+			MSR			CNTV_TVAL_EL0, X9
+			MOVZ		X9, 1
+			MSR			CNTV_CTL_EL0, X9	//ENABLE, IMASK=0
+			ISB }
 }

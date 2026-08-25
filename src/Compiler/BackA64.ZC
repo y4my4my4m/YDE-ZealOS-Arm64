@@ -798,6 +798,10 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_END_EXP:
 			case IC_TYPE:
 			case IC_SIZEOF:
+				//No code. ic_data on these is a type, a size or a count, not a
+				//register mask (OptPass789A.ZC:1189-1213).
+				break;
+
 			case IC_CALL_START:
 				//Spill the caller-saved registers the call destroys, as
 				//ICPushRegs does (OptPass789A.ZC:1194-1197). Without it a value
@@ -901,9 +905,16 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				//ParseExp.ZC:1293 and ParseVar.ZC:85,253 each end a block
 				//COCCompile hands to Call(). A function's own return is
 				//IC_LEAVE.
+				//
+				//The tag is compared in T3 rather than T0: this arm runs before
+				//the res store, which appends a convert that would clobber a T0
+				//tag. The mismatch branch reports through the fault reporter
+				//instead of jumping blind: a leaked push would otherwise walk
+				//the stack down silently, which is exactly what this design
+				//guards against.
+				ICA64Word(tmpi, A64Movz(A64R_T3, A64_SUB_CALL_TAG));
 				ICA64Word(tmpi, A64LdpPost(A64R_T1, A64R_T2, REGA64_SP, 16));
-				ICA64Word(tmpi, A64Movz(A64R_T0, A64_SUB_CALL_TAG));
-				ICA64Word(tmpi, A64CmpReg(A64R_T1, A64R_T0));
+				ICA64Word(tmpi, A64CmpReg(A64R_T1, A64R_T3));
 				ICA64Word(tmpi, A64BCond(A64C_EQ, 8));
 				ICA64Word(tmpi, A64Brk(0xE5C1));
 				ICA64Word(tmpi, A64Br(A64R_T2));
@@ -1028,6 +1039,32 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 			case IC_COM:
 				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				ICA64Word(tmpi, A64Mvn(A64R_T0, a));
+				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
+				break;
+
+			case IC_SQR:
+			case IC_ABS:
+			case IC_SQRT:
+				//The F64 unary group. x86 runs these through an x87 template
+				//(CMP_TEMPLATE_SQR and friends); AArch64 has all three outright,
+				//so the raw bits cross to the FP side and back the way
+				//A64EmitF64Op moves the arithmetic operands. OptPass012 has
+				//already forced arg1 and the result to F64.
+				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
+				ICA64Word(tmpi, A64FmovFromGpr(0, a));
+				if (tmpi->ic_code == IC_SQR)
+				{
+					ICA64Word(tmpi, A64Fmul(0, 0, 0));
+				}
+				else if (tmpi->ic_code == IC_ABS)
+				{
+					ICA64Word(tmpi, A64Fabs(0, 0));
+				}
+				else
+				{
+					ICA64Word(tmpi, A64Fsqrt(0, 0));
+				}
+				ICA64Word(tmpi, A64FmovToGpr(A64R_T0, 0));
 				A64RegToArg(cc, tmpi, &tmpi->res, A64R_T0);
 				break;
 

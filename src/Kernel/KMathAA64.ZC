@@ -2,47 +2,47 @@
 //each export traps with its own immediate.
 asm {
 _D3_NORM::
-				BRK			0xA00F
-_D3_NORM_SQR::
-				BRK			0xA010
-_D3_DIST::
 				BRK			0xA011
-_D3_DIST_SQR::
+_D3_NORM_SQR::
 				BRK			0xA012
-_D3_CROSS::
+_D3_DIST::
 				BRK			0xA013
-_D3_DOT::
+_D3_DIST_SQR::
 				BRK			0xA014
-_D3_ADD::
+_D3_CROSS::
 				BRK			0xA015
-_D3_SUB::
+_D3_DOT::
 				BRK			0xA016
-_D3_MUL::
+_D3_ADD::
 				BRK			0xA017
-_D3_DIV::
+_D3_SUB::
 				BRK			0xA018
-_D3_ZERO::
+_D3_MUL::
 				BRK			0xA019
-_D3_COPY::
+_D3_DIV::
 				BRK			0xA01A
-_D3_EQU::
+_D3_ZERO::
 				BRK			0xA01B
-_D3_ADD_EQU::
+_D3_COPY::
 				BRK			0xA01C
-_D3_SUB_EQU::
+_D3_EQU::
 				BRK			0xA01D
-_D3_MUL_EQU::
+_D3_ADD_EQU::
 				BRK			0xA01E
-_D3_DIV_EQU::
+_D3_SUB_EQU::
 				BRK			0xA01F
-_D3_UNIT::
+_D3_MUL_EQU::
 				BRK			0xA020
-_SQR::
+_D3_DIV_EQU::
 				BRK			0xA021
-_SIGN::
+_D3_UNIT::
 				BRK			0xA022
-_ARG::
+_SQR::
 				BRK			0xA023
+_SIGN::
+				BRK			0xA024
+_ARG::
+				BRK			0xA025
 _ROUND::
 //F64 Round(F64 d) -- KernelB.HH. FRINTN rounds to nearest, ties to even, which is the
 //mode the x86 version selects in the x87 control word before FRNDINT.
@@ -108,9 +108,9 @@ _CEIL::
 				ADD			SP, SP, 8
 				RET			X30
 SYS_POW::
-				BRK			0xA024
+				BRK			0xA026
 _POW::
-				BRK			0xA025
+				BRK			0xA027
 _POW10::
 //F64 Pow10(F64 d) -- KernelB.HH:107. Returns 1.0 regardless of d.
 //
@@ -126,7 +126,7 @@ _POW10::
 				ADD			SP, SP, 8
 				RET			X30
 _EXP::
-				BRK			0xA026
+				BRK			0xA028
 _LOG10::
 //F64 Log10(F64 d) -- KernelB.HH:104. Returns 0.0 regardless of d.
 //
@@ -142,15 +142,15 @@ _LOG10::
 				ADD			SP, SP, 8
 				RET			X30
 _LOG2::
-				BRK			0xA027
-_LN::
-				BRK			0xA028
-_FLDCW::
 				BRK			0xA029
-_FSTCW::
+_LN::
 				BRK			0xA02A
-_FSTSW::
+_FLDCW::
 				BRK			0xA02B
-_FCLEX::
+_FSTCW::
 				BRK			0xA02C
+_FSTSW::
+				BRK			0xA02D
+_FCLEX::
+				BRK			0xA02E
 }

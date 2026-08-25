@@ -1007,6 +1007,11 @@ I64 A64Fsqrt(I64 rd, I64 rn, I64 ftype=1)
 	return (0x1E21C000 | (ftype << 22) | (rn << 5) | rd) & 0xFFFFFFFF;
 }
 
+I64 A64Fabs(I64 rd, I64 rn, I64 ftype=1)
+{
+	return (0x1E20C000 | (ftype << 22) | (rn << 5) | rd) & 0xFFFFFFFF;
+}
+
 I64 A64FmovReg(I64 rd, I64 rn, I64 ftype=1)
 {
 	return (0x1E204000 | (ftype << 22) | (rn << 5) | rd) & 0xFFFFFFFF;

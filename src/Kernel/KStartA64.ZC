@@ -140,61 +140,149 @@ SYS_SEMAS::				DU8 	SEMA_SEMAS_NUM * DEFAULT_CACHE_LINE_WIDTH DUP(0);
 //AArch64 exception vectors. VBAR_EL1 needs 2048-byte alignment and the table is
 //16 entries of 128 bytes: 4 kinds (synchronous, IRQ, FIQ, SError) for each of 4
 //sources (EL1t, EL1h, EL0 64-bit, EL0 32-bit). Every entry traps, carrying
-//0xE100 + its index, so a fault names which one it took.
+//0xE100 + its index, so a fault names which one it took -- except vector 5,
+//the IRQ taken at EL1h: that is the generic timer's heartbeat. The stub stacks
+//the caller-saved registers and LR, calls IntCore0TimerHandler in KMiscA64 to
+//advance counts.jiffies, retires the interrupt through the GICv2 CPU interface
+//EOI at 0x08010010 and ERETs.
 		ALIGN		2048, OC_NOP
 SYS_A64_VECTORS::
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 0
 		B			SYS_A64_FAULT
+//IRQ. Firmware leaves SPSel=0, so the tick arrives at the EL1t
+//slot (vector 1), not EL1h (vector 5). Both branch to the one body.
 		ALIGN		128, OC_NOP
-		MOV			X0, 1
-		B			SYS_A64_FAULT
+		B			SYS_A64_IRQ
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 2
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 3
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 4
 		B			SYS_A64_FAULT
+//IRQ. Firmware leaves SPSel=0, so the tick arrives at the EL1t
+//slot (vector 1), not EL1h (vector 5). Both branch to the one body.
 		ALIGN		128, OC_NOP
-		MOV			X0, 5
-		B			SYS_A64_FAULT
+		B			SYS_A64_IRQ
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 6
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 7
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 8
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 9
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 10
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 11
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 12
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 13
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 14
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
+		ADR			X16, SYS_A64_FAULT_REGS
+		STP			X0, X1, [X16]
+		STR			X29, [X16, 16]
 		MOV			X0, 15
 		B			SYS_A64_FAULT
+//IRQ body, out of line: it does not fit in a 128-byte vector slot.
+		ALIGN		16, OC_NOP
+SYS_A64_IRQ::
+		SUB			SP, SP, 256
+		STP			X0, X1, [SP, 16 * 0]
+		STP			X2, X3, [SP, 16 * 1]
+		STP			X4, X5, [SP, 16 * 2]
+		STP			X6, X7, [SP, 16 * 3]
+		STP			X8, X9, [SP, 16 * 4]
+		STP			X10, X11, [SP, 16 * 5]
+		STP			X12, X13, [SP, 16 * 6]
+		STP			X14, X15, [SP, 16 * 7]
+		STP			X16, X17, [SP, 16 * 8]
+		STP			X18, X30, [SP, 16 * 9]
+		MOVZ		X1, 0x0801, LSL 16		//X1 = GICC at 0x08010000
+		LDR			W2, [X1, 0xC]			//GICC_IAR: acknowledge
+		STR			W2, [SP, 160]
+		SUB			SP, SP, 16
+		MOV			X0, XZR
+		STR			X0, [SP]				//IntCore0TimerHandler's argument
+		BL			IntCore0TimerHandler
+		ADD			SP, SP, 8				//the callee popped the other eight
+		MOVZ		X1, 0x0801, LSL 16
+		LDR			W2, [SP, 160]
+		STR			W2, [X1, 0x10]			//GICC_EOIR: retire what IAR gave
+		LDP			X0, X1, [SP, 16 * 0]
+		LDP			X2, X3, [SP, 16 * 1]
+		LDP			X4, X5, [SP, 16 * 2]
+		LDP			X6, X7, [SP, 16 * 3]
+		LDP			X8, X9, [SP, 16 * 4]
+		LDP			X10, X11, [SP, 16 * 5]
+		LDP			X12, X13, [SP, 16 * 6]
+		LDP			X14, X15, [SP, 16 * 7]
+		LDP			X16, X17, [SP, 16 * 8]
+		LDP			X18, X30, [SP, 16 * 9]
+		ADD			SP, SP, 256
+		ERET
 
-//Common fault reporter. Every vector entry arrives with its index in X0. Writes
-//one line to the PL011 data register at 0x09000000 and halts. Nothing is stacked
-//and SP is never read, so a fault taken on a bad SP still reports.
+//Common fault reporter. Vector stubs stash the interrupted X0/X1/X29 here
+//before putting the vector index in X0. SP is never read, so a fault taken on
+//a bad SP still reports.
+		ALIGN		16, OC_NOP
+SYS_A64_FAULT_REGS::
+		DU64		0, 0, 0;
 		ALIGN		128, OC_NOP
 SYS_A64_FAULT::
 		DAIFSET		15
@@ -229,6 +317,21 @@ SYS_A64_FAULT::
 		ADR			X21, @@fr_lr
 		BL			@@fr_puts
 		MOV			X0, X24
+		BL			@@fr_hex
+		ADR			X21, @@fr_x0
+		BL			@@fr_puts
+		ADR			X0, SYS_A64_FAULT_REGS
+		LDR			X0, [X0]
+		BL			@@fr_hex
+		ADR			X21, @@fr_x1
+		BL			@@fr_puts
+		ADR			X0, SYS_A64_FAULT_REGS
+		LDR			X0, [X0, 8]
+		BL			@@fr_hex
+		ADR			X21, @@fr_fp
+		BL			@@fr_puts
+		ADR			X0, SYS_A64_FAULT_REGS
+		LDR			X0, [X0, 16]
 		BL			@@fr_hex
 		ADR			X21, @@fr_bt
 		BL			@@fr_puts
@@ -283,15 +386,27 @@ SYS_A64_FAULT::
 @@fr_far:	DU8			" FAR=", 0;
 @@fr_spsr:	DU8			" SPSR=", 0;
 @@fr_lr:	DU8			" LR=", 0;
+@@fr_x0:	DU8			" X0=", 0;
+@@fr_x1:	DU8			" X1=", 0;
+@@fr_fp:	DU8			" FP=", 0;
 @@fr_eol:	DU8			13, 10, 0;
 @@fr_bt:	DU8			13, 10, "bt: ", 0;
 @@fr_busy:	DU32		0;
 
-//Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned;
-//task stacks of MEM_SYSTEM_STACK come from TaskInit.
+//Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned.
+//
+//KMain never leaves this stack: it loads and runs the compiler here rather than
+//on a task stack of MEM_SYSTEM_STACK. AsmHashLoad parsing OpCodes.DD was 34KB
+//deep, and the stack grows down into the kernel image it sits in, so 16KB of it
+//overran SYS_A64_VECTORS at 0x40004000 -- every later fault then vectored
+//through overwritten entries and the guest sat spinning instead of reporting.
+//
+//ADR reaches +/-1MB and the code after this block addresses SYS_A64_VECTORS
+//before it, so the stack cannot grow past that. Needing more than this means
+//moving it out of the image rather than enlarging it here.
 		ALIGN		16, OC_NOP
 SYS_A64_STACK_BOTTOM::
-		DU8			0x4000 DUP (0);
+		DU8			0x40000 DUP (0);
 SYS_A64_STACK::
 
 //MOV takes a 16-bit immediate and these are above it, so they are loaded from

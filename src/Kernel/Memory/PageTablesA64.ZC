@@ -2,9 +2,9 @@
 //each export traps with its own immediate.
 asm {
 SYS_INIT_PAGE_TABLES::
-				BRK			0xA0BF
+				BRK			0xA0A2
 SYS_INIT_16MEG_SYS_CODE_BP::
-				BRK			0xA0C0
+				BRK			0xA0A3
 }
 
 I64 mem_pte_scratch;

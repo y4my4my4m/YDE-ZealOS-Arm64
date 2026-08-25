@@ -1,0 +1,53 @@
+CTask *Spawn(U0 (*fp_start_addr)(U8 *data), U8 *data=NULL, U8 *task_name=NULL,
+				I64 target_cpu=-1,	// -1 for current CPU. See $LK,"multi-core",A="FI:::/Demo/MultiCore/LoadTest.ZC"$.
+				CTask *parent=NULL,	// NULL means sys_task
+				I64 stack_size=0,	// 0=default
+				I64 flags=1 << JOBf_ADD_TO_QUE)
+{//Create task on core running at address.
+//Alloc $LK,"CTask",A="MN:CTask"$ structure from code heap so address will be short.
+	//Could be alloced off of data heap.
+	CTask *task;
+
+	if (target_cpu >= 0)
+		return SpawnQueue(fp_start_addr, data, task_name, target_cpu, parent, stack_size, flags);
+
+	task = CAlloc(sizeof(CTask), sys_task->code_heap);
+	task->task_signature = TASK_SIGNATURE_VAL;
+	if (!task_name)
+		task_name = "Unnamed Task";
+	if (!parent)
+		parent = Gs->executive_task;
+	task->parent_task = parent;
+	task->gs = parent->gs;
+	if (sys_code_bp)
+		task->code_heap = HeapCtrlInit(, task, sys_code_bp);
+	if (sys_data_bp)
+		task->data_heap = HeapCtrlInit(, task, sys_data_bp);
+	else
+		task->data_heap = task->code_heap;
+	TaskInit(task, stack_size);
+	task->rip = fp_start_addr;
+	task->rsp(U8 *) -= 8;
+	*task->rsp = data;
+	//The one place this differs from KTask.ZC's Spawn: x86 pushes the address
+	//to return to and AArch64 takes it in the link register, so &Exit goes in
+	//the saved x30 that _TASK_CONTEXT_RESTORE reloads rather than on the stack.
+	//The entry function's prologue then finds its argument at [x29,0x10], as it
+	//would after any ordinary call.
+	task->a64_x30 = &Exit;
+	task->hash_table->next = parent->hash_table;
+	MemCopy(task->task_name, task_name, TASK_NAME_LEN);
+	StrCopy(task->task_title, task->task_name);
+	task->title_src = TTS_TASK_NAME;
+
+	PUSHFD
+	CLI
+	if (Bt(&flags, JOBf_ADD_TO_QUE))
+	{
+		TaskQueueInsChild(task);
+		TaskQueueIns(task);
+	}
+	POPFD
+
+	return task;
+}

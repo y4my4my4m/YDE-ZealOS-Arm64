@@ -2,35 +2,35 @@
 //each export traps with its own immediate.
 asm {
 SYS_PCIBIOS_SERVICE_DIR::
-				BRK			0xA09E
+				BRK			0xA08B
 SYS_PCI_SERVICES::
-				BRK			0xA09F
+				BRK			0xA08C
 SYS_FIND_PCIBIOS_SERVICE_DIR::
-				BRK			0xA0A0
+				BRK			0xA08D
 SYS_FIND_PCI_SERVICES::
-				BRK			0xA0A1
+				BRK			0xA08E
 SYS_PCIBIOS_SERVICE_CALL::
-				BRK			0xA0A2
+				BRK			0xA08F
 C32_EAX::
-				BRK			0xA0A3
+				BRK			0xA090
 C32_EBX::
-				BRK			0xA0A4
+				BRK			0xA091
 C32_ECX::
-				BRK			0xA0A5
+				BRK			0xA092
 C32_EDX::
-				BRK			0xA0A6
+				BRK			0xA093
 C32_ESI::
-				BRK			0xA0A7
+				BRK			0xA094
 C32_EDI::
-				BRK			0xA0A8
+				BRK			0xA095
 C32_EFLAGS::
-				BRK			0xA0A9
+				BRK			0xA096
 C32_RSP::
-				BRK			0xA0AA
+				BRK			0xA097
 _FAR_CALL32::
-				BRK			0xA0AB
+				BRK			0xA098
 C32_ADD::
-				BRK			0xA0AC
+				BRK			0xA099
 }
 
 _extern C32_EAX		U32 c32_eax;

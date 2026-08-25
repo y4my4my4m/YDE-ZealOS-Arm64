@@ -125,13 +125,20 @@ TAIL = """
 //AArch64 exception vectors. VBAR_EL1 needs 2048-byte alignment and the table is
 //16 entries of 128 bytes: 4 kinds (synchronous, IRQ, FIQ, SError) for each of 4
 //sources (EL1t, EL1h, EL0 64-bit, EL0 32-bit). Every entry traps, carrying
-//0xE100 + its index, so a fault names which one it took.
+//0xE100 + its index, so a fault names which one it took -- except vector 5,
+//the IRQ taken at EL1h: that is the generic timer's heartbeat. The stub stacks
+//the caller-saved registers and LR, calls IntCore0TimerHandler in KMiscA64 to
+//advance counts.jiffies, retires the interrupt through the GICv2 CPU interface
+//EOI at 0x08010010 and ERETs.
 \t\tALIGN\t\t2048, OC_NOP
 SYS_A64_VECTORS::
 %(vectors)s
-//Common fault reporter. Every vector entry arrives with its index in X0. Writes
-//one line to the PL011 data register at 0x09000000 and halts. Nothing is stacked
-//and SP is never read, so a fault taken on a bad SP still reports.
+//Common fault reporter. Vector stubs stash the interrupted X0/X1/X29 here
+//before putting the vector index in X0. SP is never read, so a fault taken on
+//a bad SP still reports.
+		ALIGN		16, OC_NOP
+SYS_A64_FAULT_REGS::
+		DU64		0, 0, 0;
 		ALIGN		128, OC_NOP
 SYS_A64_FAULT::
 		DAIFSET		15
@@ -166,6 +173,21 @@ SYS_A64_FAULT::
 		ADR			X21, @@fr_lr
 		BL			@@fr_puts
 		MOV			X0, X24
+		BL			@@fr_hex
+		ADR			X21, @@fr_x0
+		BL			@@fr_puts
+		ADR			X0, SYS_A64_FAULT_REGS
+		LDR			X0, [X0]
+		BL			@@fr_hex
+		ADR			X21, @@fr_x1
+		BL			@@fr_puts
+		ADR			X0, SYS_A64_FAULT_REGS
+		LDR			X0, [X0, 8]
+		BL			@@fr_hex
+		ADR			X21, @@fr_fp
+		BL			@@fr_puts
+		ADR			X0, SYS_A64_FAULT_REGS
+		LDR			X0, [X0, 16]
 		BL			@@fr_hex
 		ADR			X21, @@fr_bt
 		BL			@@fr_puts
@@ -220,15 +242,27 @@ SYS_A64_FAULT::
 @@fr_far:	DU8			" FAR=", 0;
 @@fr_spsr:	DU8			" SPSR=", 0;
 @@fr_lr:	DU8			" LR=", 0;
+@@fr_x0:	DU8			" X0=", 0;
+@@fr_x1:	DU8			" X1=", 0;
+@@fr_fp:	DU8			" FP=", 0;
 @@fr_eol:	DU8			13, 10, 0;
 @@fr_bt:	DU8			13, 10, "bt: ", 0;
 @@fr_busy:	DU32		0;
 
-//Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned;
-//task stacks of MEM_SYSTEM_STACK come from TaskInit.
+//Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned.
+//
+//KMain never leaves this stack: it loads and runs the compiler here rather than
+//on a task stack of MEM_SYSTEM_STACK. AsmHashLoad parsing OpCodes.DD was 34KB
+//deep, and the stack grows down into the kernel image it sits in, so 16KB of it
+//overran SYS_A64_VECTORS at 0x40004000 -- every later fault then vectored
+//through overwritten entries and the guest sat spinning instead of reporting.
+//
+//ADR reaches +/-1MB and the code after this block addresses SYS_A64_VECTORS
+//before it, so the stack cannot grow past that. Needing more than this means
+//moving it out of the image rather than enlarging it here.
 \t\tALIGN\t\t16, OC_NOP
 SYS_A64_STACK_BOTTOM::
-\t\tDU8\t\t\t0x4000 DUP (0);
+\t\tDU8\t\t\t0x40000 DUP (0);
 SYS_A64_STACK::
 
 //MOV takes a 16-bit immediate and these are above it, so they are loaded from
@@ -384,10 +418,81 @@ def main():
         body.extend(lines)
         body.append('')
         codes += code
-    vec = ''.join('\t\tALIGN\t\t128, OC_NOP\n\t\tMOV\t\t\tX0, %d\n'
-                  '\t\tB\t\t\tSYS_A64_FAULT\n' % i
-                  for i in range(16))
-    out = HEAD + '\n'.join(body) + (TAIL % {'vectors': vec})
+    # Vector 5 is the EL1h IRQ entry: the generic timer heartbeat arrives here.
+    # It must preserve everything the interrupted kernel code had live, so it
+    # stacks the caller-saved registers plus LR and calls the ZealC tick
+    # handler; x19-x29 are callee-saved and the handler's own prologue spills
+    # whichever of those it uses. The GICv2 CPU interface EOI at 0x08010010
+    # retires the interrupt before the ERET.
+    #
+    # ZealC passes arguments on the stack and the callee pops them
+    # (A64EmitEpilogue), so the one argument is pushed here and the eight bytes
+    # of padding that keeps the push a whole 16 are dropped on return.
+    #
+    # The interrupt id from GICC_IAR waits out the call in the frame's spare
+    # tail rather than in a register: every register the call leaves alone is
+    # one of x19-x28, which hold the interrupted code's variables.
+    # A vector slot is exactly 128 bytes. The stub is 34 instructions, so it ran
+    # 8 bytes into the next slot and the ALIGN that follows then rounded forward
+    # a whole entry, shifting every vector from index 2 on. The slot holds a
+    # branch and the body sits after the table, which takes the size limit away.
+    irq_stub = '''//IRQ. Firmware leaves SPSel=0, so the tick arrives at the EL1t
+//slot (vector 1), not EL1h (vector 5). Both branch to the one body.
+		ALIGN		128, OC_NOP
+		B			SYS_A64_IRQ
+'''
+
+    irq_body = '''//IRQ body, out of line: it does not fit in a 128-byte vector slot.
+		ALIGN		16, OC_NOP
+SYS_A64_IRQ::
+		SUB			SP, SP, 256
+		STP			X0, X1, [SP, 16 * 0]
+		STP			X2, X3, [SP, 16 * 1]
+		STP			X4, X5, [SP, 16 * 2]
+		STP			X6, X7, [SP, 16 * 3]
+		STP			X8, X9, [SP, 16 * 4]
+		STP			X10, X11, [SP, 16 * 5]
+		STP			X12, X13, [SP, 16 * 6]
+		STP			X14, X15, [SP, 16 * 7]
+		STP			X16, X17, [SP, 16 * 8]
+		STP			X18, X30, [SP, 16 * 9]
+		MOVZ		X1, 0x0801, LSL 16		//X1 = GICC at 0x08010000
+		LDR			W2, [X1, 0xC]			//GICC_IAR: acknowledge
+		STR			W2, [SP, 160]
+		SUB			SP, SP, 16
+		MOV			X0, XZR
+		STR			X0, [SP]				//IntCore0TimerHandler's argument
+		BL			IntCore0TimerHandler
+		ADD			SP, SP, 8				//the callee popped the other eight
+		MOVZ		X1, 0x0801, LSL 16
+		LDR			W2, [SP, 160]
+		STR			W2, [X1, 0x10]			//GICC_EOIR: retire what IAR gave
+		LDP			X0, X1, [SP, 16 * 0]
+		LDP			X2, X3, [SP, 16 * 1]
+		LDP			X4, X5, [SP, 16 * 2]
+		LDP			X6, X7, [SP, 16 * 3]
+		LDP			X8, X9, [SP, 16 * 4]
+		LDP			X10, X11, [SP, 16 * 5]
+		LDP			X12, X13, [SP, 16 * 6]
+		LDP			X14, X15, [SP, 16 * 7]
+		LDP			X16, X17, [SP, 16 * 8]
+		LDP			X18, X30, [SP, 16 * 9]
+		ADD			SP, SP, 256
+		ERET
+'''
+    fault = ('\t\tALIGN\t\t128, OC_NOP\n'
+             '\t\tADR\t\t\tX16, SYS_A64_FAULT_REGS\n'
+             '\t\tSTP\t\t\tX0, X1, [X16]\n'
+             '\t\tSTR\t\t\tX29, [X16, 16]\n'
+             '\t\tMOV\t\t\tX0, %d\n'
+             '\t\tB\t\t\tSYS_A64_FAULT\n')
+    vec = ''
+    for i in range(16):
+        if i in (1, 5):
+            vec += irq_stub
+        else:
+            vec += fault % i
+    out = HEAD + '\n'.join(body) + (TAIL % {'vectors': vec + irq_body})
     open(os.path.join(KERNEL, 'KStartA64.ZC'), 'w', encoding='latin1').write(out)
 
     # KStartA64.ZC is included where KStart16 was, second in the project, before

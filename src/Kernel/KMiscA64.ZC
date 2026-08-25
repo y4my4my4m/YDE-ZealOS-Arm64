@@ -5,18 +5,22 @@ U0 PortNop()
 }
 
 U0 IntCore0TimerHandler(CTask *)
-{//Called from $LK,"IntCore0TimerHandler",A="FF:::/Kernel/KInterrupts.ZC,IntCore0TimerHandler"$
-	I64 i;
-
-	if (mp_count > 1)
-		while (LBts(&sys_semas[SEMA_SYS_TIMER], 0))
-			PAUSE
+{//Called from the IRQ vector stub in KStartA64 on every generic-timer tick.
+//
+//The x86 version also advances counts.timer for the 8254 emulation of
+//SysTimerRead and IPIs other cores; KMiscA64.SysTimerRead scales CNTVCT
+//outright and this port is single-core, so both halves are gone. The EOI is
+//the GICv2 interface register, written before returning from the stub.
+//
+//CNTV is one-shot: TVAL counts down to zero and then the condition
+//"CVAL <= counter" stays true forever, so the level-triggered PPI would
+//re-signal the instant the stub EOIs and jiffies would spin at IRQ speed,
+//starving every task. Re-arm first, then count the tick.
+	asm {	MRS			X9, CNTFRQ_EL0
+			MOVZ		X10, JIFFY_FREQ
+			UDIV		X9, X9, X10
+			MSR			CNTV_TVAL_EL0, X9 }
 	lock counts.jiffies++;
-	counts.timer += SYS_TIMER0_PERIOD + 1;
-	LBtr(&sys_semas[SEMA_SYS_TIMER], 0);
-	for (i = 1; i < mp_count; i++)
-		MPInt(I_TIMER, i);
-	*(dev.uncached_alias + LAPIC_EOI)(U32 *) = 0;
 }
 
 I64 SysTimerRead()

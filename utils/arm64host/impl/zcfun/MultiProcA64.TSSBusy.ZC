@@ -1,0 +1,5 @@
+U0 TSSBusy(I64 tr, Bool val=OFF)
+{//See $LK,"::/Demo/Lectures/Ring3.ZC"$.
+//No TSS on AArch64: nothing marks a task busy, so this is a no-op kept for
+//the x86 callers.
+}

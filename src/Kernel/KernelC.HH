@@ -696,6 +696,9 @@ public extern					Bool	Kill(       CTask *task, Bool wait=TRUE, Bool just_break=
 public extern					Bool	Suspend(    CTask *task=NULL, Bool state=TRUE);
 _extern _TASK_CONTEXT_RESTORE	U0		TaskContextRestore();
 _extern _TASK_END_NOW			U0		TaskEndNow();
+#ifdef TARGET_HOST_A64
+_extern _A64_TASK_ENTRY			U0		A64TaskEntry(); //Spawn entry thunk, SchedA64.
+#endif
 extern							U0		TaskKillDying();
 public extern					U0		TaskQueueIns(   CTask *task, CTask *pred=NULL);
 public extern					U0		TaskQueueRemove(CTask *task);
@@ -709,7 +712,7 @@ public extern					I64		sys_num_spawned_tasks;
 extern							CTask	*sys_winmgr_task, *sys_task_being_screen_updated;
 
 #help_index "Task/Delay;Time/CPU Cycles"
-public extern	U0	Busy(I64 ÊS); //Loosely timed
+public extern	U0	Busy(I64 ùS); //Loosely timed
 public extern	U0	PortNop(); //On the order of 1uS
 extern			I64	TimeCal();
 

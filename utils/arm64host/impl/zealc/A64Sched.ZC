@@ -1,0 +1,81 @@
+//The scheduler's decision half, called from _YIELD in SchedA64.ZC.
+//
+//x86 keeps all of this in assembly at the tail of _YIELD (Sched.ZC:163-267)
+//because it shares that code with the timer interrupt's context switch. The
+//AArch64 switch is cooperative -- the IRQ vector only advances jiffies -- so
+//nothing here runs at interrupt time and it can be ordinary ZealC.
+//
+//Not ported from that tail: the CTRL-ALT-DEL/N/X/C handling, which needs the
+//keyboard, and the CPUf_RAN_A_TASK accounting, which exists to leave the other
+//cores' interrupts a chance and this single-core port has no use for.
+
+U0 A64FsSet(CTask *task)
+{//Fs is TPIDR_EL1 on this target, and ZealC has no syntax for assigning it.
+//SF_ARG1 is at [x29,0x10] once the prologue has built the frame.
+	asm {	LDR			X9, [X29, 0x10]
+			MSR			TPIDR_EL1, X9 }
+}
+
+Bool A64TaskRunnable(CTask *task)
+{//The three tests the x86 walk makes at RESTORE_RSI_TASK2, plus the idle task.
+//Spawn(0) creates that one with a null entry address and only x86's HLT path
+//ever gives it a resume point, so picking it here would branch to zero.
+	if (Bt(&task->task_flags, TASKf_IDLE))
+		return FALSE;
+	if (Bt(&task->task_flags, TASKf_SUSPENDED))
+		return FALSE;
+	if (Bt(&task->task_flags, TASKf_AWAITING_MESSAGE))
+		return FALSE;
+	if (task->wake_jiffy > counts.jiffies)
+		return FALSE;
+	return TRUE;
+}
+
+CTask *A64SchedNext()
+{//Pick the task Yield switches to. Runs on the outgoing task's stack with
+//interrupts masked and returns with them still masked.
+//
+//The lap starts at the task after the current one, so the caller is considered
+//last and an equal-priority queue goes round.
+	CTask *start = Fs->next_task, *task;
+	Bool   killed;
+
+	//SEMA_SINGLE_USER holds the queue still while one task owns the machine;
+	//x86 tests it at the top of Yield and returns without switching.
+	if (Bt(&sys_semas[SEMA_SINGLE_USER], 0))
+		return Fs;
+
+	while (TRUE)
+	{
+		task	= start;
+		killed	= FALSE;
+		do
+		{
+			if (Bt(&task->task_flags, TASKf_KILL_TASK))
+			{//TaskEnd tears Fs down and names its successor, so Fs moves to
+			//the dying task across the call. The queue has changed, so the lap
+			//restarts at that successor rather than carrying on through links
+			//that no longer exist.
+				A64FsSet(task);
+				task = TaskEnd();
+				A64FsSet(task);
+				start	= task;
+				killed	= TRUE;
+				break;
+			}
+			if (A64TaskRunnable(task))
+				return task;
+			task = task->next_task;
+		}
+		while (task != start);
+		if (!killed)
+		{//A whole lap and nothing ready: every task is asleep or waiting on a
+		//message, and only the timer or a device can change that. Unmask, wait,
+		//mask again. A busy loop would work too, and would keep the core at
+		//full tilt for the whole of every Sleep.
+			asm {	STI
+					WFI
+					CLI }
+		}
+	}
+}
