@@ -2912,9 +2912,12 @@ U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_typ
 {//Mirrors COCCompileX64 (ParseLib.ZC) but emits through OptPass789A64. Passes
 //3-6 are the shared x86 ones: they allocate register numbers and select operand
 //modes, and A64Reg realises that allocation on the AArch64 file.
-	U8			*res;
-	CCodeMisc	*lb;
-	I64			 i, code_size, last_code_size;
+	U8					*res;
+	CCodeMisc			*lb, *dbg_lb, *dbg_m;
+	CIntermediateCode	*dbg_i;
+	I64					 i, code_size, last_code_size;
+	I64					 dbg_rip, dbg_end, dbg_n;
+	Bool				 dbg_inlist;
 
 	COptReg reg_offsets[REG_MAX_REGS_NUM];
 	COCHeaderPut(cc, 3, TRUE);
@@ -2981,6 +2984,46 @@ U8 *COCCompileA64(CCompCtrl *cc, I64 *_code_size, CDebugInfo **_debug, I64 *_typ
 	}
 	COCHeaderPut(cc, 10, FALSE);
 	code_size = OptPass789A64(cc, reg_offsets, res, _debug);
+	{//TEMPORARY: a jump whose label sits at or past the end of the code lands in
+	//the constant pools that follow it. Report the IC and whether the label
+	//belongs to this compile's misc list at all.
+		dbg_rip = 0;
+		dbg_i = cc->coc.coc_head.next;
+		while (dbg_i->ic_code)
+		{
+			dbg_rip += dbg_i->ic_count;
+			dbg_i = dbg_i->next;
+		}
+		dbg_end = dbg_rip;
+		dbg_rip = 0;
+		dbg_n = 0;
+		dbg_i = cc->coc.coc_head.next;
+		while (dbg_i->ic_code)
+		{
+			if (dbg_i->ic_code == IC_JMP && dbg_i->ic_data)
+			{
+				dbg_lb = OptLabelFwd(dbg_i->ic_data);
+				if (dbg_lb && dbg_lb->addr != INVALID_PTR &&
+					dbg_lb->addr >= dbg_end)
+				{
+					dbg_inlist = FALSE;
+					dbg_m = cc->coc.coc_next_misc;
+					while (dbg_m != &cc->coc.coc_next_misc)
+					{
+						if (dbg_m == dbg_lb)
+							dbg_inlist = TRUE;
+						dbg_m = dbg_m->next;
+					}
+					"A64JMPBAD n=%d rip=%X tgt=%X end=%X type=%d inlist=%d use=%d\n",
+						dbg_n, dbg_rip, dbg_lb->addr, dbg_end, dbg_lb->type,
+						dbg_inlist, dbg_lb->use_count;
+				}
+			}
+			dbg_rip += dbg_i->ic_count;
+			dbg_i = dbg_i->next;
+			dbg_n++;
+		}
+	}
 
 	COCDel(cc, &cc->coc);
 	if (_code_size)
