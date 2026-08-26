@@ -74,6 +74,19 @@ else
 	fi
 fi
 
+# NET=0 drops the NIC. Nothing maps PCI ECAM at 0x4010000000 yet, so the guest
+# finds no hardware either way.
+# QEMU virt has no PS/2, so USB HID is the only input path. USB=0 drops it.
+USB_ARGS=""
+if [ "${USB:-1}" = "1" ]; then
+	USB_ARGS="-device qemu-xhci -device usb-kbd -device usb-tablet"
+fi
+
+NET_ARGS=""
+if [ "${NET:-1}" = "1" ]; then
+	NET_ARGS="-device virtio-net-pci,netdev=n0 -netdev user,id=n0"
+fi
+
 ACCEL=""
 if [ "${KVM:-0}" = "1" ]; then
 	# Only meaningful when the host is itself aarch64; on x86 this is TCG.
@@ -90,7 +103,7 @@ exec qemu-system-aarch64 \
 	-drive if=pflash,format=raw,unit=1,file="$VARS" \
 	$BOOT_ARGS \
 	-device ramfb \
-	-device virtio-net-pci,netdev=n0 \
-	-netdev user,id=n0 \
+	$NET_ARGS \
+	$USB_ARGS \
 	-display "$DISPLAY_" \
 	-serial "$SERIAL"

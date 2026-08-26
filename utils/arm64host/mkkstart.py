@@ -278,6 +278,10 @@ SYS_A64_BOOT_CPU::\tDU64\tSYS_FIXED_AREA + CSysFixedArea.boot_cpu;
 \t\tDU64\t\tZEALBOOTER_LIMINE_SIGNATURE_1;
 \t\tDU64\t\tZEALBOOTER_LIMINE_SIGNATURE_2;
 CORE0_A64_INIT::
+//Firmware hands off with SPSel=0, but exception entry to EL1 always selects
+//SP_EL1. Run on it so the IRQ body stacks below the interrupted frame
+//instead of on an SP nothing ever set. MSR SPSel,#1 has no assembler form.
+\t\tDU32\t\t0xD50041BF;
 \t\tADR\t\t\tX0, SYS_A64_STACK
 \t\tMOV\t\t\tSP, X0
 //Enable FP and SIMD. CPACR_EL1.FPEN is 0 out of reset, so the first FMOV traps
@@ -347,12 +351,15 @@ INIT = """U0 KStartA64()
 //KStart32.ZC and went with the rest of the mode ladder. BlkPoolInit wants the
 //chunk itself, so the pool gets its own region past the bring-up allocator's
 //arena rather than the CBlkPool slot in SYS_FIXED_AREA.
-\tBlkPoolInit(0x45000000, 0x4000);
+\tBlkPoolInit(0x60000000, 0x4000);
 //sys_code_bp is what BlkPoolsInit hands to BlkPoolAdd for every usable region
 //the memory map reports. x86 sets it in SYS_INIT_16MEG_SYS_CODE_BP, which lived
 //in KStart32.ZC and went with the mode ladder, so nothing set it here and every
 //pool came out null.
-\tsys_code_bp = 0x45000000;
+\tsys_code_bp = 0x60000000;
+//x86 fills SYS_PCI_BUSES in from the BIOS in KStart16.ZC; nothing does here,
+//so PCIClassFind scanned zero buses and found no device. virt has one bus.
+\tsys_pci_buses = 1;
 \tCPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu,
 \t\t\t\t  SYS_FIXED_AREA + CSysFixedArea.system);
 //Set through the global rather than Bts(&sys_run_level, ...): the address of an

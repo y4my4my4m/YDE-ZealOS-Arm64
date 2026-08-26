@@ -177,3 +177,10 @@ I64 CompRegPin(U8 *name)
 //nothing else called this: reg_model stayed null and pass 3 dereferenced it the
 //moment a function had a register-variable candidate.
 CompA64Init;
+
+#ifdef TARGET_HOST_A64
+//A #define does not survive the AOT compile into the ZXE. The target compiles
+//StartOS and the /System tree after this module loads, and they select their
+//A64 sources on this.
+DefineLoad("TARGET_HOST_A64", "");
+#endif

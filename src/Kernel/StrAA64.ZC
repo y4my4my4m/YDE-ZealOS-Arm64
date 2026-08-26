@@ -27,17 +27,17 @@ U0 PutHex(I64 num, I64 width)
 //each export traps with its own immediate.
 asm {
 PUT_HEX_U64::
-				BRK			0xA09A
+				BRK			0xA099
 PUT_HEX_U32::
-				BRK			0xA09B
+				BRK			0xA09A
 PUT_HEX_U16::
-				BRK			0xA09C
+				BRK			0xA09B
 PUT_HEX_U8::
-				BRK			0xA09D
+				BRK			0xA09C
 PUT_CHARS::
-				BRK			0xA09E
+				BRK			0xA09D
 PUT_STR::
-				BRK			0xA09F
+				BRK			0xA09E
 _STRCOPY::
 //U0 StrCopy(U8 *dst, U8 *src) -- StrA.ZC:320. Copies the NUL as well.
 //A null dst does nothing; a null src stores just the terminator, matching the

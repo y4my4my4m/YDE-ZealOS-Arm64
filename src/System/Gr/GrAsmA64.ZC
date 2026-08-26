@@ -1,0 +1,7 @@
+#help_index "Graphics/Misc"
+
+public Bool IsPixCovered0(CTask *task, I64 x, I64 y)
+{//No clipping
+	return task->win_z_num < gr.win_z_buf[(y >> FONT_HEIGHT_SHIFT) * TEXT_COLS +
+		(x >> FONT_WIDTH_SHIFT)];
+}

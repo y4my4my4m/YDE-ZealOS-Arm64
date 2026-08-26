@@ -422,6 +422,10 @@ SYS_A64_BOOT_CPU::	DU64	SYS_FIXED_AREA + CSysFixedArea.boot_cpu;
 		DU64		ZEALBOOTER_LIMINE_SIGNATURE_1;
 		DU64		ZEALBOOTER_LIMINE_SIGNATURE_2;
 CORE0_A64_INIT::
+//Firmware hands off with SPSel=0, but exception entry to EL1 always selects
+//SP_EL1. Run on it so the IRQ body stacks below the interrupted frame
+//instead of on an SP nothing ever set. MSR SPSel,#1 has no assembler form.
+		DU32		0xD50041BF;
 		ADR			X0, SYS_A64_STACK
 		MOV			SP, X0
 //Enable FP and SIMD. CPACR_EL1.FPEN is 0 out of reset, so the first FMOV traps

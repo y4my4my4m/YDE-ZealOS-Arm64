@@ -2813,15 +2813,25 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_RFLAGS_GET:
-				//NZCV only. x86 PUSHFD carries DF, IF and the arithmetic flags
-				//in one word; the AArch64 counterparts live in DAIF and SPSR and
-				//are not folded in here.
+				//NZCV and IF. x86 PUSHFD also carries DF, which has no counterpart
+				//and is not folded in. DAIF reads back with I at bit 7 and set
+				//means masked, the inverse of RFLAGS bit 9.
 				ICA64Word(tmpi, A64Mrs(A64Reg(REG_RAX), A64SR_NZCV));
+				ICA64Word(tmpi, A64Mrs(A64R_T0, A64SR_DAIF));
+				ICA64Word(tmpi, A64Tbnz(A64R_T0, 7, 12));
+				ICA64Word(tmpi, A64Movz(A64R_T1, 1 << RFLAGf_INT));
+				ICA64Word(tmpi, A64OrrReg(A64Reg(REG_RAX), A64Reg(REG_RAX),
+										  A64R_T1));
 				break;
 
 			case IC_RFLAGS_SET:
+				//DAIFSet/DAIFClr immediates are D=8, A=4, I=2, F=1.
 				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_T0);
 				ICA64Word(tmpi, A64Msr(A64SR_NZCV, a));
+				ICA64Word(tmpi, A64Tbz(a, RFLAGf_INT, 12));
+				ICA64Word(tmpi, A64MsrDaifClr(2));
+				ICA64Word(tmpi, A64B(8));
+				ICA64Word(tmpi, A64MsrDaifSet(2));
 				break;
 
 			case IC_RIP:

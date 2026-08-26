@@ -63,6 +63,7 @@ cp "$FWVARS" "$VARS"
 	-drive if=pflash,format=raw,unit=0,file="$FW",readonly=on \
 	-drive if=pflash,format=raw,unit=1,file="$VARS" \
 	-cdrom "$ISO" -device ramfb -display none -serial stdio \
+	-device qemu-xhci -device usb-kbd -device usb-tablet \
 	-monitor unix:/tmp/bc_mon,server,nowait \
 	-d int -D /tmp/bc_int.log >/tmp/bc_ser.log 2>&1 &
 QPID=$!

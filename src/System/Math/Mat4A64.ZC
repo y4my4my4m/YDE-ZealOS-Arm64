@@ -1,0 +1,254 @@
+
+/**
+	@ingroup Math
+	@brief Print 4x4 matrix.
+	
+	@param[in] m	4x4 matrix.
+*/
+U0 Matrix4DPrint(CMatrix4D *m)
+{
+	I64 i;
+
+	for (i = 0; i < 4; i++)
+		Print("%n\t%n\t%n\t%n\n\n",
+			  F32ToF64((m->e[i])(U32)),
+			  F32ToF64((m->e[i + 4])(U32)),
+			  F32ToF64((m->e[i + 8])(U32)),
+			  F32ToF64((m->e[i + 12])(U32)));
+}
+
+/**
+	@ingroup Math
+	@brief Check if two 4x4 matrices are equal.
+
+	@param[in] a	Matrix 1
+	@param[in] b	Matrix 2
+*/
+Bool Matrix4DIsEqual(CMatrix4D *a, CMatrix4D *b)
+{
+	I64 i, j,
+		total = 0;
+
+	for (i = 0; i < 4; i++)
+	{
+		total += Vector4DIsEqual(&a->vec[i], &b->vec[i]);
+	}
+	
+	if (total == 4)
+		return TRUE;
+	else
+		return FALSE;
+}
+
+/**
+	@ingroup Math
+	@brief Multiply 4x4 matrix by 4D vector.
+
+	@param[in] m		4x4 matrix.
+	@param[in] v		4D vector.
+	@param[in,out] dest	Destination 4D vector.
+*/
+U0 Matrix4DMulVector4D(CMatrix4D *m, CVector4D *v, CVector4D *dest)
+{
+	I64 i;
+	F64 x, y, z, w;
+	I32 r[4];
+
+	x = F32ToF64((v->x)(U32));
+	y = F32ToF64((v->y)(U32));
+	z = F32ToF64((v->z)(U32));
+	w = F32ToF64((v->w)(U32));
+
+	// Every read completes before the first store; dest may alias m or v.
+	// SSE rounds each MULPS and ADDPS to single; here the four products
+	// accumulate in F64 and round once on store.
+	for (i = 0; i < 4; i++)
+		r[i] = F64ToF32(F32ToF64((m->e[i])(U32))      * x +
+						F32ToF64((m->e[i +  4])(U32)) * y +
+						F32ToF64((m->e[i +  8])(U32)) * z +
+						F32ToF64((m->e[i + 12])(U32)) * w);
+
+	dest->x = r[0];
+	dest->y = r[1];
+	dest->z = r[2];
+	dest->w = r[3];
+}
+
+/**
+	@ingroup Math
+	@brief Multiply 4x4 matrix by 4x4 matrix.
+
+	@param[in]     a	4x4 matrix.
+	@param[in]     b	4x4 matrix.
+	@param[in,out] dest	Destination 4x4 matrix.
+*/
+U0 Matrix4DMul(CMatrix4D *a, CMatrix4D *b, CMatrix4D *dest)
+{
+	I64 i, j;
+	F64 av[16], bv[16];
+
+	// Both operands are read out before the first store; dest may alias a or b.
+	for (i = 0; i < 16; i++)
+	{
+		av[i] = F32ToF64((a->e[i])(U32));
+		bv[i] = F32ToF64((b->e[i])(U32));
+	}
+
+	// Column-major: column j occupies e[j*4 .. j*4+3].
+	// SSE rounds each MULPS and ADDPS to single; here the four products
+	// accumulate in F64 and round once on store.
+	for (j = 0; j < 4; j++)
+		for (i = 0; i < 4; i++)
+			dest->e[j * 4 + i] = F64ToF32(av[i]      * bv[j * 4]     +
+										  av[i +  4] * bv[j * 4 + 1] +
+										  av[i +  8] * bv[j * 4 + 2] +
+										  av[i + 12] * bv[j * 4 + 3]);
+}
+
+/**
+	@ingroup Math
+	@brief Transpose 4x4 matrix.
+
+	@param[in]     m	4x4 matrix.
+	@param[in,out] dest	Destination 4x4 matrix.
+*/
+U0 Matrix4DTranspose(CMatrix4D *m, CMatrix4D *dest)
+{
+	I64 i, j;
+	I32 t[16];
+
+	// Source is read out before the first store; dest may alias m.
+	for (i = 0; i < 16; i++)
+		t[i] = m->e[i];
+
+	for (j = 0; j < 4; j++)
+		for (i = 0; i < 4; i++)
+			dest->e[j * 4 + i] = t[i * 4 + j];
+}
+
+/**
+	@ingroup Math
+	@brief Clear 4x4 matrix and set it to translation transformation.
+
+	@param[in]     x	X translation.
+	@param[in]     y	Y translation.
+	@param[in]     z	Z translation.
+	@param[in,out] dest	Destination 4x4 matrix. 
+*/
+U0 Matrix4DTranslationSet(F32 x, F32 y, F32 z, CMatrix4D *dest)
+{
+	dest->e[MAT4_00] = F32_ONE;
+	dest->e[MAT4_10] = F32_ZERO;
+	dest->e[MAT4_20] = F32_ZERO;
+	dest->e[MAT4_30] = F32_ZERO;
+
+	dest->e[MAT4_01] = F32_ZERO;
+	dest->e[MAT4_11] = F32_ONE;
+	dest->e[MAT4_21] = F32_ZERO;
+	dest->e[MAT4_31] = F32_ZERO;
+
+	dest->e[MAT4_02] = F32_ZERO;
+	dest->e[MAT4_12] = F32_ZERO;
+	dest->e[MAT4_22] = F32_ONE;
+	dest->e[MAT4_32] = F32_ZERO;
+
+	dest->e[MAT4_03] = x;
+	dest->e[MAT4_13] = y;
+	dest->e[MAT4_23] = z;
+	dest->e[MAT4_33] = F32_ONE;
+}
+
+/**
+	@ingroup Math
+	@brief Clear 4x4 matrix and set it to scale transformation.
+
+	@param[in]     x	X scale.
+	@param[in]     y	Y scale.
+	@param[in]     z	Z scale.
+	@param[in,out] dest	Destination 4x4 matrix.
+*/
+U0 Matrix4DScaleSet(F32 x, F32 y, F32 z, CMatrix4D *dest)
+{
+	dest->e[MAT4_00] = x;
+	dest->e[MAT4_10] = F32_ZERO;
+	dest->e[MAT4_20] = F32_ZERO;
+	dest->e[MAT4_30] = F32_ZERO;
+
+	dest->e[MAT4_01] = F32_ZERO;
+	dest->e[MAT4_11] = y;
+	dest->e[MAT4_21] = F32_ZERO;
+	dest->e[MAT4_31] = F32_ZERO;
+
+	dest->e[MAT4_02] = F32_ZERO;
+	dest->e[MAT4_12] = F32_ZERO;
+	dest->e[MAT4_22] = z;
+	dest->e[MAT4_32] = F32_ZERO;
+
+	dest->e[MAT4_03] = F32_ZERO;
+	dest->e[MAT4_13] = F32_ZERO;
+	dest->e[MAT4_23] = F32_ZERO;
+	dest->e[MAT4_33] = F32_ONE;
+}
+
+/**
+	@ingroup Math
+	@brief Clear 4x4 matrix and set it to a look-at transform.
+
+			 Ú                ¿   Ú            ¿   Ú                    ¿
+			 ³Rx   Ry   Rz   0³   ³1  0  0  -Ex³   ³Rx  Ry  Rz  -(R ù E)³ 
+	LookAt = ³Ux   Uy   Uz   0³ * ³0  1  0  -Ey³ = ³Ux  Uy  Ut  -(U ù E)³
+			 ³-Fx  -Fy  -Fz  0³   ³0  0  1  -Ez³   ³Fx  Fy  Fz  F ù E   ³
+			 ³0    0    0    1³   ³0  0  0  1  ³   ³0   0   0   1       ³
+             À                Ù   À            Ù   À                    Ù
+	Where:
+	ùR is the eye right direction.
+	ùU is the eye up direction.
+	ùF is the eye forward direction (away from target towards viewer).
+	ùE is the position of the eye.
+
+	@param[in]     eye		Position of eye.
+	@param[in]     center	Position to look at.
+	@param[in]     up		Up direction vector. Can be general like an axis,
+							does not need to be orthographic in relation
+							to camera angle.
+	@param[in,out] dest		Destination 4x4 matrix.
+*/
+U0 Matrix4DLookAtSet(CVector3D *eye, CVector3D *center, CVector3D *up, CMatrix4D *dest)
+{
+	Vector3DSub(center, eye, gVec4Temp0);				// Forward vector
+	Vector3DNormalize(gVec4Temp0, gVec4Temp0);
+
+	Vector3DCross(gVec4Temp0, up, gVec4Temp1);			// Right vector
+	Vector3DNormalize(gVec4Temp1, gVec4Temp1);
+
+	Vector3DCross(gVec4Temp1, gVec4Temp0, gVec4Temp2);	// Correct Up vector
+
+	// Use dot products to apply eye translation matrix without a 4x4 multiply.
+	dest->e[MAT4_03] = Vector3DDot(gVec4Temp1, eye) ^ F32_NEGATE_MASK;
+	dest->e[MAT4_13] = Vector3DDot(gVec4Temp2, eye) ^ F32_NEGATE_MASK;
+	dest->e[MAT4_23] = Vector3DDot(gVec4Temp0, eye);
+	dest->e[MAT4_33] = F32_ONE;
+
+	Vector3DNegate(gVec4Temp0, gVec4Temp0);				// Forward = -Forward
+
+	dest->e[MAT4_00] = gVec4Temp1->x;				// Right
+	dest->e[MAT4_10] = gVec4Temp2->x;				// Up
+	dest->e[MAT4_20] = gVec4Temp0->x;				// Forward
+	dest->e[MAT4_30] = F32_ZERO;
+
+	dest->e[MAT4_01] = gVec4Temp1->y;
+	dest->e[MAT4_11] = gVec4Temp2->y;
+	dest->e[MAT4_21] = gVec4Temp0->y;
+	dest->e[MAT4_31] = F32_ZERO;
+
+	dest->e[MAT4_02] = gVec4Temp1->z;
+	dest->e[MAT4_12] = gVec4Temp2->z;
+	dest->e[MAT4_22] = gVec4Temp0->z;
+	dest->e[MAT4_32] = F32_ZERO;
+}
+
+
+
+
+
+

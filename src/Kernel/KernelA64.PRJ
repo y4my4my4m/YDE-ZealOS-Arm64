@@ -57,7 +57,7 @@
 #include "KTaskA64"
 #include "Job"
 #include "PCIBIOSA64"
-#include "PCI"
+#include "PCIA64"
 #include "MultiProcA64"
 #include "EdLite"
 #include "BlkDev/MakeBlkDev"

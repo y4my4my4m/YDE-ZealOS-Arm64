@@ -7,11 +7,19 @@ Option(OPTf_WARN_DUP_TYPES, ON);
 Option(OPTf_WARN_UNUSED_VAR, OFF);	// Assembly pulls args from the stack
 									// instead of using argument identifiers.
 #include "Types"
+#ifdef TARGET_HOST_A64
+#include "ConversionA64"
+#include "F32A64"
+#include "Vec4A64"
+#include "Vec3A64"
+#include "Mat4A64"
+#else
 #include "Conversion"
 #include "F32"
 #include "Vec4"
 #include "Vec3"
 #include "Mat4"
+#endif
 
 #define HOLYMATH_COMPILED
 

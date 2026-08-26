@@ -1,0 +1,12 @@
+U0 PCIWriteU32(I64 bus, I64 dev, I64 fun, I64 rg, I64 val)
+{//Write U32 in PCI configspace at bus, dev, fun, reg.
+//
+//ECAM, as PCIReadU32. The whole dword is written with val shifted into place,
+//matching what the x86 path does through PCI_DATA: a sub-dword write clobbers
+//the neighbouring bytes.
+	I64 addr, offset;
+
+	addr = 0x4010000000 + (bus << 20) + (dev << 15) + (fun << 12) + (rg & 0xFC);
+	offset = rg - rg & 0xFC;
+	*(addr)(U32 *) = val << (offset * 8);
+}

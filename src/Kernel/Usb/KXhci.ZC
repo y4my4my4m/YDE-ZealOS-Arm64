@@ -803,7 +803,16 @@ Bool XhciHcStart(CXhciGlobals *hc, I64 bdf)
 	if (bar_hi)
 		hc->mmio = XhciMmioMap(addr);	//BAR above 4GB gets its own mapping
 	else
+	{
+#ifdef TARGET_HOST_A64
+//No uncached alias on this target: ZealBooter maps the ECAM window as Device
+//memory and relocates BARs into the identity-mapped 32-bit aperture, so the
+//BAR is already the address to use.
+		hc->mmio = addr;
+#else
 		hc->mmio = dev.uncached_alias + addr;
+#endif
+	}
 	hc->op	= hc->mmio + (XhciCapR32(XHCI_CAP_CAPLENGTH, hc) & 0xFF);
 	hc->rt	= hc->mmio + (XhciCapR32(XHCI_CAP_RTSOFF, hc) & ~0x1F);
 	hc->db	= hc->mmio + (XhciCapR32(XHCI_CAP_DBOFF, hc) & ~3);

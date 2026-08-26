@@ -52,21 +52,20 @@ The desktop boots. StartOS compiles the DE on the target and the compositor
 draws its background, version banner and tagline. One trap on the whole boot,
 `BRK #0xA003` (KDebug's bare `INT I_DEBUG`); no fault.
 
-Input does not work yet: IRQs are still masked, so the timer never fires and
-neither the keyboard nor the mouse is serviced. See the first two known limits.
+The generic timer fires. CORE0_A64_INIT selects SP_EL1 so exception entry has a
+stack, and IC_RFLAGS_SET carries RFLAGS bit 9 through to DAIFClr/DAIFSet, so
+KMain's RFlagsSet(RFLAGG_NORMAL) unmasks. A breakpoint on SYS_A64_IRQ catches
+RawPutChar, BlkDevsInitAll and DriveUnlock interrupted in turn.
+
+Input still does not work: QEMU virt offers no PS/2 and the USB HID path needs
+the PCI ECAM mapping below.
 
 ## Known limits
 
-- Interrupts are armed but never unmasked. LapicTimerInit programs GICv2 and
-  CNTV_TVAL_EL0, and a vector entry acks through GICC_IAR and writes GICC_EOIR,
-  but RFlagsSet lowers to MSR NZCV rather than DAIF, so KMain's
-  RFlagsSet(RFLAGG_NORMAL) -- the only global enable on the boot path -- does
-  not unmask anything and the timer cannot fire. SysTimerRead reads CNTVCT_EL0
-  at an assumed 62.5MHz rather than reading CNTFRQ_EL0.
-- SP_EL1 is never initialised, and an exception entry to EL1 always selects it.
-  The IRQ body pushes 256 bytes onto it. Dormant only while IRQs stay masked;
-  fix it before unmasking them. Setting it needs an MSR SPSel,#imm form the
-  assembler does not have.
+- SysTimerRead reads CNTVCT_EL0 at an assumed 62.5MHz rather than reading
+  CNTFRQ_EL0.
+- No input. QEMU virt has no PS/2, so KbdInit and MouseInit have nothing to
+  drive; USB HID is the only path and it is behind the unmapped PCI ECAM below.
 - fastcomp.sh compiles with the *cache's* installed compiler, so an edit to
   src/Compiler changes the output's size but not the code it emits. A back-end
   fix only takes effect after bootcycle.sh or mkdistro.sh rebuilds the guest's

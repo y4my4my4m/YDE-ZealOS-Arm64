@@ -1,0 +1,140 @@
+/**
+	@ingroup Math
+	@brief Convert double-precision scalar to single-precision.
+
+	@param[in] d	Double-precision scalar.
+	@return			Single-precision scalar.
+*/
+U32 F64ToF32(F64 d)
+{//IEEE-754 binary64 to binary32, round to nearest, ties to even.
+	F64 t;
+	U64 bits, man, keep, rem, half;
+	I64 sign, exp, e, shift;
+
+	t = d;
+	bits = *(&t)(U64 *);
+	sign = (bits >> 63) & 1;
+	exp = (bits >> 52) & 0x7FF;
+	man = bits & 0x000FFFFFFFFFFFFF;
+
+	if (exp == 0x7FF)
+	{
+		if (man)
+			return (sign << 31) | 0x7FC00000 | ((man >> 29) & 0x7FFFFF);
+		return (sign << 31) | 0x7F800000;
+	}
+	if (!exp)
+		return sign << 31;			//binary64 subnormals lie below 2^-149
+
+	e = exp - 1023 + 127;			//binary32 exponent field
+	if (e >= 255)
+		return (sign << 31) | 0x7F800000;
+
+	man |= 0x0010000000000000;		//explicit leading one, 53 bit significand
+	if (e >= 1)
+		shift = 29;
+	else
+	{
+		shift = 30 - e;
+		if (shift > 53)
+			return sign << 31;		//below 2^-150, half the smallest subnormal
+	}
+
+	keep = man >> shift;
+	rem = man & ((1 << shift) - 1);
+	half = 1 << (shift - 1);
+	if ((rem > half) || ((rem == half) && (keep & 1)))
+		keep++;
+
+	if (e < 1)
+		return (sign << 31) | keep;	//keep == 0x800000 encodes the smallest normal
+
+	if (keep & 0x1000000)
+	{
+		keep >>= 1;
+		e++;
+		if (e >= 255)
+			return (sign << 31) | 0x7F800000;
+	}
+	return (sign << 31) | (e << 23) | (keep & 0x7FFFFF);
+}
+
+/**
+	@ingroup Math
+	@brief Convert single-precision scalar to double-precision.
+
+	@param[in] f	Single-precision scalar.
+	@return			Double-precision scalar.
+*/
+F64 F32ToF64(U32 f)
+{//Exact. binary32 subnormals normalise into binary64's exponent range.
+	U64 bits, man;
+	I64 sign, exp, e;
+	F64 res;
+
+	bits = f & 0xFFFFFFFF;
+	sign = (bits >> 31) & 1;
+	exp = (bits >> 23) & 0xFF;
+	man = bits & 0x7FFFFF;
+
+	if (exp == 0xFF)
+	{//CVTSS2SD forces the quiet bit; a signalling NaN does not widen verbatim.
+		if (man)
+			bits = (sign << 63) | 0x7FF8000000000000 | (man << 29);
+		else
+			bits = (sign << 63) | 0x7FF0000000000000;
+	}
+	else if (exp)
+		bits = (sign << 63) | ((exp - 127 + 1023) << 52) | (man << 29);
+	else if (man)
+	{
+		e = -126;
+		while (!(man & 0x800000))
+		{
+			man <<= 1;
+			e--;
+		}
+		bits = (sign << 63) | ((e + 1023) << 52) | ((man & 0x7FFFFF) << 29);
+	}
+	else
+		bits = sign << 63;
+
+	res = *(&bits)(F64 *);
+	return res;
+}
+
+/**
+	@ingroup Math
+	@brief Convert single-precision radians to single-precision degrees.
+
+	@param[in] rad	Single-precision angle in radians.
+	@return			Single-precision angle in degrees.
+*/
+F32 F32RadToDeg(F32 rad)
+{//Scales by pi/180, and F32DegToRad by 180/pi: the constants are transposed with
+//respect to the names.
+//
+//A binary32 product needs 48 significand bits and stays inside binary64's
+//exponent range, so it is exact there and F64ToF32 rounds it once.
+	U32 bits, res;
+
+	bits = rad;
+	res = F64ToF32(F32ToF64(bits) * F32ToF64(F32_PI_OVER_180));
+	return res;
+}
+
+/**
+	@ingroup Math
+	@brief Convert single-precision degrees to single-precision radians.
+
+	@param[in] deg	Single-precision angle in degrees.
+	@return			Single-precision angle in radians.
+*/
+F32 F32DegToRad(F32 deg)
+{//Scales by 180/pi. See F32RadToDeg.
+	U32 bits, res;
+
+	bits = deg;
+	res = F64ToF32(F32ToF64(bits) * F32ToF64(F32_180_OVER_PI));
+	return res;
+}

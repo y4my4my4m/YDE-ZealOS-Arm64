@@ -4,8 +4,13 @@ Cd(__DIR__);;
 #include "Gr.HH"
 #include "GrExterns"
 #include "GrGlobals"
+#ifdef TARGET_HOST_A64
+#include "GrTextBaseA64"
+#include "GrAsmA64"
+#else
 #include "GrTextBase"
 #include "GrAsm"
+#endif
 #include "GrPalette"
 #include "GrDC"
 #include "GrInitB"

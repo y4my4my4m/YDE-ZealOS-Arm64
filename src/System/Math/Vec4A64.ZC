@@ -1,0 +1,342 @@
+//Arithmetic runs in F64 and rounds once through F64ToF32; 53 mantissa bits make
+//single add, subtract, multiply and divide round identically to the SSE originals.
+
+/**
+	@ingroup gfxmath
+	@brief Initialize members of a vector with double-precision floats.
+
+	@param[in]     x	X component.
+	@param[in]     y	Y component.
+	@param[in]     z	Z component.
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DInit(F64 x, F64 y, F64 z, F64 w, CVector4D *dest)
+{
+	dest->x = F64ToF32(x);
+	dest->y = F64ToF32(y);
+	dest->z = F64ToF32(z);
+	dest->w = F64ToF32(w);
+}
+
+#define MATH_VECTOR_4D_STR "%n\t%n\t%n\t%n\n\n"
+
+/**
+	@ingroup gfxmath
+	@brief Print members of a vector.
+
+	@param[in] v	Vector
+*/
+U0 Vector4DPrint(CVector4D *v)
+{
+	Print("%n\t%n\t%n\t%n\n\n", F32ToF64(v->x), F32ToF64(v->y),
+		F32ToF64(v->z), F32ToF64(v->w));
+}
+
+/**
+	@ingroup gfxmath
+	@brief Copy all members of a vector to destination.
+
+	@param[in]     src	Source
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DCopy(CVector4D *src, CVector4D *dest)
+{
+	dest->x = src->x;
+	dest->y = src->y;
+	dest->z = src->z;
+	dest->w = src->w;
+}
+
+/**
+	@ingroup gfxmath
+	@brief Checks if two vectors are equal.
+
+	@param[in] a	Vector 1
+	@param[in] b	Vector 2
+	@return			TRUE if equal.
+*/
+Bool Vector4DIsEqual(CVector4D *a, CVector4D *b)
+{//CMPEQPS: -0.0 equals 0.0 and a NaN equals nothing. ZealC == on F64
+//compares the two words as integers, so the ordered test is spelled with
+//< and >, both of which FCMP leaves true when a lane is unordered.
+	F64 av, bv;
+
+	av = F32ToF64(a->x);
+	bv = F32ToF64(b->x);
+	if (av < bv || av > bv)
+		return FALSE;
+
+	av = F32ToF64(a->y);
+	bv = F32ToF64(b->y);
+	if (av < bv || av > bv)
+		return FALSE;
+
+	av = F32ToF64(a->z);
+	bv = F32ToF64(b->z);
+	if (av < bv || av > bv)
+		return FALSE;
+
+	av = F32ToF64(a->w);
+	bv = F32ToF64(b->w);
+	if (av < bv || av > bv)
+		return FALSE;
+
+	return TRUE;
+}
+
+/**
+	@ingroup gfxmath
+	@brief Sum of two vectors.
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DAdd(CVector4D *a, CVector4D *b, CVector4D *dest)
+{
+	dest->x = F64ToF32(F32ToF64(a->x) + F32ToF64(b->x));
+	dest->y = F64ToF32(F32ToF64(a->y) + F32ToF64(b->y));
+	dest->z = F64ToF32(F32ToF64(a->z) + F32ToF64(b->z));
+	dest->w = F64ToF32(F32ToF64(a->w) + F32ToF64(b->w));
+}
+
+/**
+	@ingroup gfxmath
+	@brief Add a scalar to a vector.
+
+	@param[in]     v	Vector
+	@param[in]     s	Scalar
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DAddS(CVector4D *v, F32 *s, CVector4D *dest)
+{
+	//s holds the scalar's bit pattern by value; the pointer type is nominal.
+	F64 sf = F32ToF64((s)(U64));
+
+	dest->x = F64ToF32(F32ToF64(v->x) + sf);
+	dest->y = F64ToF32(F32ToF64(v->y) + sf);
+	dest->z = F64ToF32(F32ToF64(v->z) + sf);
+	dest->w = F64ToF32(F32ToF64(v->w) + sf);
+}
+
+/**
+	@ingroup gfxmath
+	@brief Difference of two vectors.
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DSub(CVector4D *a, CVector4D *b, CVector4D *dest)
+{
+	dest->x = F64ToF32(F32ToF64(a->x) - F32ToF64(b->x));
+	dest->y = F64ToF32(F32ToF64(a->y) - F32ToF64(b->y));
+	dest->z = F64ToF32(F32ToF64(a->z) - F32ToF64(b->z));
+	dest->w = F64ToF32(F32ToF64(a->w) - F32ToF64(b->w));
+}
+
+/**
+	@ingroup gfxmath
+	@brief Subtract a scalar from a vector.
+
+	@param[in]     v	Vector
+	@param[in]     s	Scalar
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DSubS(CVector4D *v, F32 *s, CVector4D *dest)
+{
+	F64 sf = F32ToF64((s)(U64));
+
+	dest->x = F64ToF32(F32ToF64(v->x) - sf);
+	dest->y = F64ToF32(F32ToF64(v->y) - sf);
+	dest->z = F64ToF32(F32ToF64(v->z) - sf);
+	dest->w = F64ToF32(F32ToF64(v->w) - sf);
+}
+
+/**
+	@ingroup gfxmath
+	@brief Product of two vectors (element multiplication).
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DMul(CVector4D *a, CVector4D *b, CVector4D *dest)
+{
+	dest->x = F64ToF32(F32ToF64(a->x) * F32ToF64(b->x));
+	dest->y = F64ToF32(F32ToF64(a->y) * F32ToF64(b->y));
+	dest->z = F64ToF32(F32ToF64(a->z) * F32ToF64(b->z));
+	dest->w = F64ToF32(F32ToF64(a->w) * F32ToF64(b->w));
+}
+
+/**
+	@ingroup gfxmath
+	@brief Scale a vector by a scalar.
+
+	@param[in]     v	Vector
+	@param[in]     s	Scalar
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DMulS(CVector4D *v, F32 *s, CVector4D *dest)
+{
+	F64 sf = F32ToF64((s)(U64));
+
+	dest->x = F64ToF32(F32ToF64(v->x) * sf);
+	dest->y = F64ToF32(F32ToF64(v->y) * sf);
+	dest->z = F64ToF32(F32ToF64(v->z) * sf);
+	dest->w = F64ToF32(F32ToF64(v->w) * sf);
+}
+
+
+/**
+	@ingroup gfxmath
+	@brief Quotient of two vectors.
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DDiv(CVector4D *a, CVector4D *b, CVector4D *dest)
+{
+	dest->x = F64ToF32(F32ToF64(a->x) / F32ToF64(b->x));
+	dest->y = F64ToF32(F32ToF64(a->y) / F32ToF64(b->y));
+	dest->z = F64ToF32(F32ToF64(a->z) / F32ToF64(b->z));
+	dest->w = F64ToF32(F32ToF64(a->w) / F32ToF64(b->w));
+}
+
+/**
+	@ingroup gfxmath
+	@brief Scale a vector by a scalar.
+
+	@param[in]     v	Vector
+	@param[in]     s	Scalar
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DDivS(CVector4D *v, F32 *s, CVector4D *dest)
+{
+	F64 sf = F32ToF64((s)(U64));
+
+	dest->x = F64ToF32(F32ToF64(v->x) / sf);
+	dest->y = F64ToF32(F32ToF64(v->y) / sf);
+	dest->z = F64ToF32(F32ToF64(v->z) / sf);
+	dest->w = F64ToF32(F32ToF64(v->w) / sf);
+}
+
+/**
+	@ingroup gfxmath
+	@brief Min of two vectors (element-wise).
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DMin(CVector4D *a, CVector4D *b, CVector4D *dest)
+{//MINPS selects b unless a < b, so an unordered lane and a tie both keep b.
+	F64 av, bv;
+
+	av = F32ToF64(a->x);
+	bv = F32ToF64(b->x);
+	if (av <= bv && !(av >= bv))
+		dest->x = a->x;
+	else
+		dest->x = b->x;
+
+	av = F32ToF64(a->y);
+	bv = F32ToF64(b->y);
+	if (av <= bv && !(av >= bv))
+		dest->y = a->y;
+	else
+		dest->y = b->y;
+
+	av = F32ToF64(a->z);
+	bv = F32ToF64(b->z);
+	if (av <= bv && !(av >= bv))
+		dest->z = a->z;
+	else
+		dest->z = b->z;
+
+	av = F32ToF64(a->w);
+	bv = F32ToF64(b->w);
+	if (av <= bv && !(av >= bv))
+		dest->w = a->w;
+	else
+		dest->w = b->w;
+}
+
+/**
+	@ingroup gfxmath
+	@brief Max of two vectors (element-wise).
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DMax(CVector4D *a, CVector4D *b, CVector4D *dest)
+{//MAXPS selects b unless a > b, so an unordered lane and a tie both keep b.
+	F64 av, bv;
+
+	av = F32ToF64(a->x);
+	bv = F32ToF64(b->x);
+	if (av >= bv && !(av <= bv))
+		dest->x = a->x;
+	else
+		dest->x = b->x;
+
+	av = F32ToF64(a->y);
+	bv = F32ToF64(b->y);
+	if (av >= bv && !(av <= bv))
+		dest->y = a->y;
+	else
+		dest->y = b->y;
+
+	av = F32ToF64(a->z);
+	bv = F32ToF64(b->z);
+	if (av >= bv && !(av <= bv))
+		dest->z = a->z;
+	else
+		dest->z = b->z;
+
+	av = F32ToF64(a->w);
+	bv = F32ToF64(b->w);
+	if (av >= bv && !(av <= bv))
+		dest->w = a->w;
+	else
+		dest->w = b->w;
+}
+
+/**
+	@ingroup gfxmath
+	@brief Negate a vector (elements = -elements).
+
+	@param[in]     v	Vector
+	@param[in,out] dest	Destination
+*/
+U0 Vector4DNegate(CVector4D *v, CVector4D *dest)
+{
+	dest->x = F64ToF32(0.0 - F32ToF64(v->x));
+	dest->y = F64ToF32(0.0 - F32ToF64(v->y));
+	dest->z = F64ToF32(0.0 - F32ToF64(v->z));
+	dest->w = F64ToF32(0.0 - F32ToF64(v->w));
+}
+
+/**
+	@ingroup gfxmath
+	@brief Dot product of two vectors.
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@return				Dot product.
+*/
+I32 Vector4DDot(CVector4D *a, CVector4D *b)
+{
+	//Rounds to single at every step and pairs x+z with y+w, as the SSE
+	//horizontal add does.
+	U32 px = F64ToF32(F32ToF64(a->x) * F32ToF64(b->x));
+	U32 py = F64ToF32(F32ToF64(a->y) * F32ToF64(b->y));
+	U32 pz = F64ToF32(F32ToF64(a->z) * F32ToF64(b->z));
+	U32 pw = F64ToF32(F32ToF64(a->w) * F32ToF64(b->w));
+	U32 sxz = F64ToF32(F32ToF64(px) + F32ToF64(pz));
+	U32 syw = F64ToF32(F32ToF64(py) + F32ToF64(pw));
+
+	return F64ToF32(F32ToF64(syw) + F32ToF64(sxz));
+}

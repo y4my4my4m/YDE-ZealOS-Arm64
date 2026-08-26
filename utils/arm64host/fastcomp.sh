@@ -12,6 +12,7 @@
 # boots. The guest shuts itself down through the debug-exit port when done.
 #
 #   MODE=kernel   compile /Kernel/KernelA64 -> build/KernelA64.ZXE   (default)
+#   MODE=startos  compile /StartOS for A64 and report its errors only
 #   MODE=distro   compile /Compiler/CompilerA64, install it over
 #                 /Compiler/Compiler.ZXE and snapshot the RAM distro
 #                 -> build/CompilerA64.ZXE, build/RAMDistro.BIN
@@ -152,6 +153,33 @@ Copy("/Tmp/CompilerA64.ZXE", "C:/Compiler/Compiler.ZXE");
 MakeRAMDistro($BLKS);
 PY
 	PULL="CompilerA64.ZXE:$REPO/build/CompilerA64.ZXE RAMDistro.BIN:$REPO/build/RAMDistro.BIN"
+elif [ "$MODE" = startos ]
+then
+	# StartOS is what the target runs after Load("Compiler"), and it is where the
+	# on-target compile error lives. Compiling it here puts the error in a doc
+	# instead of on the target framebuffer, which nothing reads back. Its includes
+	# are absolute, so /System and ~/MakeHome come from the cache's installed tree
+	# rather than the staged sources.
+	cat > "$WORK/body.ZC" <<PY
+	try
+	{
+		Copy("/Tmp/A64Src/Kernel/KernelA.HH", "/Kernel/KernelA.HH");
+		Copy("/Tmp/A64Src/Kernel/KernelB.HH", "/Kernel/KernelB.HH");
+		Copy("/Tmp/A64Src/Kernel/KernelC.HH", "/Kernel/KernelC.HH");
+		_rc = Comp("/StartOS.ZC", , "/Tmp/SO00.ZXE", , TARGET_A64);
+	}
+	catch
+	{
+		PutExcept(OFF);
+	}
+	Fs->put_doc = _op;
+	DocWrite(_ed);
+	_s = MStrPrint("errs=%d", _rc);
+	FileWrite("/Tmp/RC00", _s, StrLen(_s));
+	Free(_s);
+}
+PY
+	PULL=""
 else
 	cat > "$WORK/body.ZC" <<PY
 	try

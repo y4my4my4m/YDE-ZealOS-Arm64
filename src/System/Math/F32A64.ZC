@@ -1,0 +1,80 @@
+
+F64 F64_QUADRANT_CONSTANT_ARRAY[2] = {0, ã};
+
+#define F64_1					0x3FF0000000000000
+#define F64_1_OVER_2_FACTORIAL	0x3FE0000000000000	// 1/2!
+#define F64_1_OVER_4_FACTORIAL	0x3FA5555555555555	// 1/4!
+#define F64_1_OVER_6_FACTORIAL	0x3F56C16C16C16C17	// 1/6!
+#define F64_1_OVER_8_FACTORIAL	0x3EFA01A01A01A01A	// 1/8!
+#define F64_1_OVER_10_FACTORIAL	0x3E927E4FB7789F5C	// 1/10!
+#define F64_1_OVER_12_FACTORIAL	0x3E21EED8EFF8D898	// 1/12!
+#define F64_1_OVER_14_FACTORIAL 0x3DA93974A8C07C9D	// 1/14!
+
+#define F64_2_OVER_PI	0x3FE45F306DC9C883
+#define F64_PI_OVER_2	0x3FF921FB54442D18
+
+/**
+	@ingroup Math
+	@brief Calculate single precision cosine.
+
+	Note that it isn't correct for all values of é yet.
+
+	Based on the paper:
+	Fast Trigonometric Functions using Intel's SSE2 Instructions. 2003.
+	L. Nyland, M. Snyder 
+
+	@param[in] theta	Angle in radians.
+	@return				sin(theta).
+*/
+F32 CosF32(F32 theta)
+{
+	F64 q, t, x2, r;
+	I64 quadrant;
+	U64 bits;
+
+	t = F32ToF64(theta(U32));
+
+	bits = F64_2_OVER_PI;
+	q = t * (*(&bits)(F64 *));
+
+	// CVTSD2SI rounds to nearest, ties to even. ToI64 truncates.
+	quadrant = ToI64(q);
+	q -= ToF64(quadrant);
+	if (q > 0.5 || q == 0.5 && quadrant & 1)
+		quadrant++;
+	else if (q < -0.5 || q == -0.5 && quadrant & 1)
+		quadrant--;
+
+	bits = F64_PI_OVER_2;
+	t -= ToF64(quadrant) * (*(&bits)(F64 *));
+
+	t = F64_QUADRANT_CONSTANT_ARRAY[(quadrant + 1) >> 1 & 1] - t;
+
+	x2 = -(t * t);
+
+	bits = F64_1_OVER_14_FACTORIAL;
+	r = (*(&bits)(F64 *)) * x2;
+
+	bits = F64_1_OVER_12_FACTORIAL;
+	r = (r + (*(&bits)(F64 *))) * x2;
+
+	bits = F64_1_OVER_10_FACTORIAL;
+	r = (r + (*(&bits)(F64 *))) * x2;
+
+	bits = F64_1_OVER_8_FACTORIAL;
+	r = (r + (*(&bits)(F64 *))) * x2;
+
+	bits = F64_1_OVER_6_FACTORIAL;
+	r = (r + (*(&bits)(F64 *))) * x2;
+
+	bits = F64_1_OVER_4_FACTORIAL;
+	r = (r + (*(&bits)(F64 *))) * x2;
+
+	bits = F64_1_OVER_2_FACTORIAL;
+	r = (r + (*(&bits)(F64 *))) * x2;
+
+	bits = F64_1;
+	r += (*(&bits)(F64 *));
+
+	return F64ToF32(r);
+}

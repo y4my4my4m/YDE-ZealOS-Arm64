@@ -26,7 +26,9 @@ IET_ZEROED_CODE_HEAP = 22
 IET_DATA_HEAP = 23
 IET_ZEROED_DATA_HEAP = 24
 
-DEFAULT_BASE = 0x40000800
+#ZealBooter reports this as final_address. Export offsets are from the start
+#of the file, header included, so the CZXE header is not added back here.
+DEFAULT_BASE = 0x400007E0
 
 
 def symbols(path):

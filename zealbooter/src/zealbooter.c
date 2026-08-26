@@ -49,6 +49,140 @@ static void patch_abs_addrs(uint32_t boot_base, uint32_t patch_table_base) {
 // data, so it must be cleaned to the point of unification and the I-cache
 // invalidated before the first instruction fetch from it. Line sizes come from
 // CTR_EL0: IminLine and DminLine are log2 words and can differ.
+// Map the PCI ECAM window as device memory.
+//
+// Limine identity-maps RAM and the low MMIO the UART and GIC live in, but not
+// the configuration space QEMU virt puts at 0x4010000000: that is ~240GB up,
+// outside anything it covers, so the kernel's first config read took a level 1
+// translation fault. One 1GB block descriptor at L1[256] covers it.
+//
+// 4KB granule, 48-bit VA: L0 index is VA[47:39], L1 index VA[38:30]. The block
+// is identity mapped, so the output address is the block's own base.
+static void map_ecam(uint64_t hhdm) {
+    const uint64_t ecam_pa   = 0x4010000000ull;
+    const uint64_t block_pa  = ecam_pa & ~0x3FFFFFFFull;   // 1GB aligned
+    const uint64_t desc_mask = 0x0000FFFFFFFFF000ull;
+    uint64_t ttbr0, tcr, mair;
+    __asm__ volatile ("mrs %0, ttbr0_el1" : "=r"(ttbr0));
+    __asm__ volatile ("mrs %0, tcr_el1"   : "=r"(tcr));
+    __asm__ volatile ("mrs %0, mair_el1"  : "=r"(mair));
+
+    // TG0 is TCR_EL1[15:14]; 00 is the 4KB granule this assumes.
+    if (((tcr >> 14) & 3) != 0) {
+        printf("ecam: TG0 %u not 4KB, not mapping\n", (unsigned)((tcr >> 14) & 3));
+        return;
+    }
+
+    // Device-nGnRnE is an all-zero MAIR attribute byte. Reuse whichever index
+    // already holds it rather than rewriting MAIR, which live mappings index.
+    int attr = -1;
+    for (int i = 0; i < 8; i++) {
+        if (((mair >> (i * 8)) & 0xFF) == 0x00) { attr = i; break; }
+    }
+    if (attr < 0) {
+        printf("ecam: no Device attr in MAIR 0x%X, not mapping\n", mair);
+        return;
+    }
+
+    uint64_t *l0 = (uint64_t *)(uintptr_t)((ttbr0 & desc_mask) + hhdm);
+    uint64_t l0e = l0[(ecam_pa >> 39) & 0x1FF];
+    if ((l0e & 3) != 3) {            // must be a table descriptor
+        printf("ecam: L0 entry 0x%X is not a table, not mapping\n", l0e);
+        return;
+    }
+
+    uint64_t *l1 = (uint64_t *)(uintptr_t)((l0e & desc_mask) + hhdm);
+    unsigned  i1 = (ecam_pa >> 30) & 0x1FF;
+    if (l1[i1] & 1) {
+        printf("ecam: L1[%u] already 0x%X, leaving it\n", i1, l1[i1]);
+        return;
+    }
+
+    // Block: bits[1:0]=01, AttrIndx[4:2], AP[7:6]=00 (EL1 rw), AF bit10,
+    // PXN bit53 and UXN bit54 so device space is never executable.
+    l1[i1] = block_pa | ((uint64_t)attr << 2) | (1ull << 10)
+             | (1ull << 53) | (1ull << 54) | 1ull;
+
+    __asm__ volatile ("dsb ish");
+    __asm__ volatile ("tlbi vmalle1is");
+    __asm__ volatile ("dsb ish");
+    __asm__ volatile ("isb");
+    printf("ecam: mapped 0x%X at L1[%u] attr %u\n", block_pa, i1, (unsigned)attr);
+}
+
+// Move PCI BARs into the 32-bit MMIO aperture.
+//
+// UEFI assigns them in virt's 64-bit window at 0x8000000000, which needs an L0
+// entry Limine never made, so the first xHCI capability read faulted. The
+// 32-bit aperture at 0x10000000 is inside the identity map already, and every
+// BAR here is far smaller than the window.
+//
+// hw/arm/virt.c VIRT_PCIE_MMIO is {0x10000000, 0x2eff0000}. Type 0 headers
+// only; I/O BARs are skipped, being unreachable without port I/O.
+#define PCI_MMIO_BASE 0x10000000ull
+#define PCI_MMIO_END  0x3EFF0000ull
+
+static uint32_t ecam_r32(uint64_t e, int d, int f, int r) {
+    return *(volatile uint32_t *)(uintptr_t)(e + ((uint64_t)d << 15)
+                                             + ((uint64_t)f << 12) + (r & 0xFC));
+}
+
+static void ecam_w32(uint64_t e, int d, int f, int r, uint32_t v) {
+    *(volatile uint32_t *)(uintptr_t)(e + ((uint64_t)d << 15)
+                                       + ((uint64_t)f << 12) + (r & 0xFC)) = v;
+}
+
+static void relocate_bars(void) {
+    const uint64_t e = 0x4010000000ull;
+    uint64_t next = PCI_MMIO_BASE;
+
+    for (int d = 0; d < 32; d++) {
+        uint32_t id = ecam_r32(e, d, 0, 0x00);
+        if (id == 0xFFFFFFFFu || id == 0) continue;
+        if (((ecam_r32(e, d, 0, 0x0C) >> 16) & 0x7F) != 0) continue;  // type 0 only
+
+        uint32_t cmd = ecam_r32(e, d, 0, 0x04);
+        ecam_w32(e, d, 0, 0x04, cmd & ~3u);        // decode off while sizing
+
+        for (int r = 0x10; r <= 0x24; ) {
+            uint32_t lo = ecam_r32(e, d, 0, r);
+            if (lo & 1) { r += 4; continue; }      // I/O BAR
+            int is64 = ((lo >> 1) & 3) == 2;
+            uint32_t hi = is64 ? ecam_r32(e, d, 0, r + 4) : 0;
+
+            ecam_w32(e, d, 0, r, 0xFFFFFFFFu);
+            if (is64) ecam_w32(e, d, 0, r + 4, 0xFFFFFFFFu);
+            uint64_t mask = ecam_r32(e, d, 0, r) & 0xFFFFFFF0u;
+            if (is64) mask |= (uint64_t)ecam_r32(e, d, 0, r + 4) << 32;
+
+            if (mask == 0) {                        // BAR not implemented
+                ecam_w32(e, d, 0, r, lo);
+                if (is64) ecam_w32(e, d, 0, r + 4, hi);
+                r += is64 ? 8 : 4;
+                continue;
+            }
+
+            uint64_t size = (~mask) + 1;
+            next = (next + size - 1) & ~(size - 1);  // BARs align to their size
+            if (next + size > PCI_MMIO_END) {
+                printf("bar: %u:%u out of window, leaving it\n", d, r);
+                ecam_w32(e, d, 0, r, lo);
+                if (is64) ecam_w32(e, d, 0, r + 4, hi);
+                r += is64 ? 8 : 4;
+                continue;
+            }
+
+            ecam_w32(e, d, 0, r, (uint32_t)(next & 0xFFFFFFF0u) | (lo & 0xF));
+            if (is64) ecam_w32(e, d, 0, r + 4, (uint32_t)(next >> 32));
+            printf("bar: dev %u reg 0x%X -> 0x%X size 0x%X\n",
+                   d, r, (uint32_t)next, (uint32_t)size);
+            next += size;
+            r += is64 ? 8 : 4;
+        }
+        ecam_w32(e, d, 0, 0x04, cmd | 0x2);         // memory decode on
+    }
+}
+
 static void sync_icache(uintptr_t addr, size_t len) {
     uint64_t ctr;
     __asm__ volatile ("mrs %0, ctr_el0" : "=r"(ctr));
@@ -593,6 +727,9 @@ void kmain(void) {
         printf(" after 0x%X\n", *t);
     }
     sync_icache(final_address, module_kernel->size);
+
+    map_ecam(hhdm_request.response->offset);
+    relocate_bars();
 
     printf("entering kernel at 0x%X, sp 0x%X\n", entry_point, boot_stack);
 

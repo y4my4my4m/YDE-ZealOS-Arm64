@@ -1,0 +1,262 @@
+#help_index "TextBase Layer;Char/TextBase Layer"
+#help_file "::/Doc/TextBase"
+
+//Row divisor is the live cell height; the x86 asm hardcodes a shift of 3,
+//which desynchronises TextBorderColorPlot from TextChar at 16px.
+public Bool TextChar(CTask *task, Bool allow_border=FALSE, I64 x, I64 y, I64 d)
+{//Plot char. 60fps in Fs->draw_it() callback.
+	I64 col, row;
+
+	col = (task->scroll_x >> FONT_WIDTH_SHIFT) + x;
+	row = (task->scroll_y >> FONT_HEIGHT_SHIFT) + y;
+
+	if (allow_border)
+	{
+		if (col < -1 || row < -1)
+			return FALSE;
+		col += task->win_left;
+		row += task->win_top;
+		if (col > task->win_right + 1 || row > task->win_bottom + 1)
+			return FALSE;
+	}
+	else
+	{
+		if (col < 0 || row < 0)
+			return FALSE;
+		col += task->win_left;
+		row += task->win_top;
+		if (col > task->win_right || row > task->win_bottom)
+			return FALSE;
+	}
+	if (col < 0 || col >= TEXT_COLS || row < 0 || row >= TEXT_ROWS)
+		return FALSE;
+
+	gr.text_base[row * TEXT_COLS + col] = d;
+	return TRUE;
+}
+
+public Bool TextLenStr(CTask *task, I64 x, I64 y, I64 len, I64 attr, U8 *s)
+{//Plot str with len.  60fps in Fs->draw_it() callback.
+	I64 col, row, right, i;
+	U32 *dst;
+	U32 base;
+
+	col = (task->scroll_x >> FONT_WIDTH_SHIFT) + x;
+	if (col < 0)
+	{
+		len += col;
+		s	-= col;
+		col  = 0;
+	}
+	col += task->win_left;
+	right = col + len - 1;
+	if (right > task->win_right)
+	{
+		len  -= right - task->win_right;
+		right = task->win_right;
+	}
+	if (col < 0)
+	{
+		len += col;
+		s	-= col;
+		col  = 0;
+	}
+	if (right + 1 > TEXT_COLS)
+		len -= right + 1 - TEXT_COLS;
+	if (len < 1)
+		return FALSE;
+
+	row = (task->scroll_y >> FONT_HEIGHT_SHIFT) + y;
+	if (row < 0)
+		return FALSE;
+	row += task->win_top;
+	if (row > task->win_bottom || row < 0 || row >= TEXT_ROWS)
+		return FALSE;
+
+	dst = gr.text_base + row * TEXT_COLS + col;
+	//Char is bits 0-7 of the cell; attr supplies bits 8-31 and its own low byte is dropped.
+	base = attr & 0xFFFFFF00;
+	for (i = 0; i < len; i++)
+		dst[i] = base | s[i];
+	return TRUE;
+}
+
+public Bool TextLenAttrStr(CTask *task, I64 x, I64 y, I64 len, U32 *_attr)
+{//Plot attr str with len.	60fps in Fs->draw_it() callback.
+	I64 col, row, right, i;
+	U32 *dst;
+
+	col = (task->scroll_x >> FONT_WIDTH_SHIFT) + x;
+	if (col < 0)
+	{
+		len   += col;
+		_attr -= col;
+		col	   = 0;
+	}
+	col += task->win_left;
+	right = col + len - 1;
+	if (right > task->win_right)
+	{
+		len  -= right - task->win_right;
+		right = task->win_right;
+	}
+	if (col < 0)
+	{
+		len   += col;
+		_attr -= col;
+		col	   = 0;
+	}
+	if (right + 1 > TEXT_COLS)
+		len -= right + 1 - TEXT_COLS;
+	if (len < 1)
+		return FALSE;
+
+	row = (task->scroll_y >> FONT_HEIGHT_SHIFT) + y;
+	if (row < 0)
+		return FALSE;
+	row += task->win_top;
+	if (row > task->win_bottom || row < 0 || row >= TEXT_ROWS)
+		return FALSE;
+
+	dst = gr.text_base + row * TEXT_COLS + col;
+	for (i = 0; i < len; i++)
+		dst[i] = _attr[i];
+	return TRUE;
+}
+
+public Bool TextLenAttr(CTask *task, I64 x, I64 y, I64 len, I64 attr)
+{//Plot attrs with len.  60fps in Fs->draw_it() callback.
+	I64 col, row, right, i;
+	U32 *dst;
+
+	col = (task->scroll_x >> FONT_WIDTH_SHIFT) + x;
+	if (col < 0)
+	{
+		len += col;
+		col  = 0;
+	}
+	col += task->win_left;
+	right = col + len - 1;
+	if (right > task->win_right)
+	{
+		len  -= right - task->win_right;
+		right = task->win_right;
+	}
+	if (col < 0)
+	{
+		len += col;
+		col  = 0;
+	}
+	if (right + 1 > TEXT_COLS)
+		len -= right + 1 - TEXT_COLS;
+	if (len < 1)
+		return FALSE;
+
+	row = (task->scroll_y >> FONT_HEIGHT_SHIFT) + y;
+	if (row < 0)
+		return FALSE;
+	row += task->win_top;
+	if (row > task->win_bottom || row < 0 || row >= TEXT_ROWS)
+		return FALSE;
+
+	dst = gr.text_base + row * TEXT_COLS + col;
+	for (i = 0; i < len; i++)
+	{
+		if (dst[i] & 0xFF)
+			break;
+		dst[i] = attr;
+	}
+	return TRUE;
+}
+
+public U0 TextPrint(CTask *task, I64 x, I64 y, I64 attr, U8 *format, ...)
+{//Plot chars. 60fps in Fs->draw_it() callback.
+//You probably want $LK,"GrPrint",A="MN:GrPrint"$() or just $LK,"Print",A="MN:Print"$().
+	U8 *buf = StrPrintJoin(NULL, format, argc, argv);
+
+	TextLenStr(task, x, y, StrLen(buf), attr<<8, buf);
+	Free(buf);
+}
+
+public U0 TextBorder(CTask *task=NULL, I64 l, I64 r, I64 t, I64 b, I64 attr, Bool solid)
+{//Plot border square. 60fps in Fs->draw_it() callback.
+//Draws window borders or DolDoc text button borders.
+	//Set task=sys_winmgr_task for no clipping.
+	I64 i;
+
+	if (!task)
+		task = Fs;
+
+	attr <<= 8;
+	TextChar(task,, l - 1, t - 1, text.border_chars[6  + solid] + attr);
+	TextChar(task,, r + 1, t - 1, text.border_chars[8  + solid] + attr);
+	TextChar(task,, l - 1, b + 1, text.border_chars[10 + solid] + attr);
+	TextChar(task,, r + 1, b + 1, text.border_chars[12 + solid] + attr);
+	for (i = l; i <= r; i++)
+	{
+		TextChar(task,, i, t - 1, text.border_chars[2 + solid] + attr);
+		TextChar(task,, i, b + 1, text.border_chars[2 + solid] + attr);
+	}
+	for (i = t; i <= b; i++)
+	{
+		TextChar(task,, l - 1, i, text.border_chars[4 + solid] + attr);
+		TextChar(task,, r + 1, i, text.border_chars[4 + solid] + attr);
+	}
+}
+
+U0 TextBorderColorPlot(CTask *task, I64 x, I64 y, I64 ch, I64 fg_pix, I64 bg_pix)
+{//Plot one truecolor border char + stamp the RGB planes. fg/bg are native pixs.
+	I64 col, row, idx;
+
+	if (TextChar(task, TRUE, x, y, ch | ATTRF_TRUE_COLOR))
+	{
+		col = (task->scroll_x / FONT_WIDTH) + x + task->win_left;
+		row = (task->scroll_y / FONT_HEIGHT) + y + task->win_top;
+		idx = row * TEXT_COLS + col;
+		gr.text_fg[idx] = fg_pix;
+		gr.text_bg[idx] = bg_pix;
+	}
+}
+
+public U0 TextBorderColor(CTask *task=NULL, I64 l, I64 r, I64 t, I64 b, I64 fg_pix, I64 bg_pix, Bool solid)
+{//Truecolor window border. Like $LK,"TextBorder",A="MN:TextBorder"$() but fg/bg are native 32-bit pixs.
+	I64 i;
+
+	if (!task)
+		task = Fs;
+
+	TextBorderColorPlot(task, l - 1, t - 1, text.border_chars[6  + solid], fg_pix, bg_pix);
+	TextBorderColorPlot(task, r + 1, t - 1, text.border_chars[8  + solid], fg_pix, bg_pix);
+	TextBorderColorPlot(task, l - 1, b + 1, text.border_chars[10 + solid], fg_pix, bg_pix);
+	TextBorderColorPlot(task, r + 1, b + 1, text.border_chars[12 + solid], fg_pix, bg_pix);
+	for (i = l; i <= r; i++)
+	{
+		TextBorderColorPlot(task, i, t - 1, text.border_chars[2 + solid], fg_pix, bg_pix);
+		TextBorderColorPlot(task, i, b + 1, text.border_chars[2 + solid], fg_pix, bg_pix);
+	}
+	for (i = t; i <= b; i++)
+	{
+		TextBorderColorPlot(task, l - 1, i, text.border_chars[4 + solid], fg_pix, bg_pix);
+		TextBorderColorPlot(task, r + 1, i, text.border_chars[4 + solid], fg_pix, bg_pix);
+	}
+}
+
+public U0 TextRect(I64 l, I64 r, I64 t, I64 b, I64 d)
+{//Fill text rect. 60fps in Fs->draw_it() callback.
+	I64 y, w;
+
+	if (l > r || t > b)
+		return;
+	if (t < 0)
+		t = 0;
+	if (b >= TEXT_ROWS)
+		b = TEXT_ROWS - 1;
+	if (l < 0)
+		l = 0;
+	if (r >= TEXT_COLS)
+		r = TEXT_COLS - 1;
+
+	if (w = r - l + 1)
+		for (y = t; y <= b; y++)
+			MemSetU32(gr.text_base(U8 *) + (y * TEXT_COLS + l) * sizeof(U32), d, w);
+}

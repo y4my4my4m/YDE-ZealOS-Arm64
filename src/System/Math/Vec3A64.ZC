@@ -1,0 +1,386 @@
+//Members are IEEE-754 single bit patterns held in I32. Arithmetic runs in F64
+//and rounds through F64ToF32 wherever the SSE original rounds.
+
+/**
+	@ingroup Math
+	@brief Initialize members of a vector with double-precision floats.
+
+	@param[in]     x	X component.
+	@param[in]     y	Y component.
+	@param[in]     z	Z component.
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DInit(F64 x, F64 y, F64 z, CVector3D *dest)
+{
+	dest->x = F64ToF32(x);
+	dest->y = F64ToF32(y);
+	dest->z = F64ToF32(z);
+}
+
+/**
+	@ingroup Math
+	@brief Print members of a vector.
+
+	@param[in] v	Vector
+*/
+U0 Vector3DPrint(CVector3D *v)
+{
+	Print("%n\t%n\t%n\n\n", F32ToF64(v->x), F32ToF64(v->y), F32ToF64(v->z));
+}
+
+/**
+	@ingroup Math
+	@brief Copy all members of a vector to destination.
+
+	@param[in]     src	Source
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DCopy(CVector3D *src, CVector3D *dest)
+{
+	dest->x = src->x;
+	dest->y = src->y;
+	dest->z = src->z;
+	dest->w = src->w;
+}
+
+/**
+	@ingroup Math
+	@brief Checks if two vectors are equal.
+
+	@param[in] a	Vector 1
+	@param[in] b	Vector 2
+*/
+Bool Vector3DIsEqual(CVector3D *a, CVector3D *b)
+{//CMPEQPS through a 12-bit mask: w takes no part, -0.0 equals 0.0 and a NaN
+//equals nothing. ZealC == on F64 compares the two words as integers, so the
+//ordered test is spelled with < and >, both of which FCMP leaves true when a
+//lane is unordered.
+	F64 av, bv;
+
+	av = F32ToF64(a->x);
+	bv = F32ToF64(b->x);
+	if (av < bv || av > bv)
+		return FALSE;
+
+	av = F32ToF64(a->y);
+	bv = F32ToF64(b->y);
+	if (av < bv || av > bv)
+		return FALSE;
+
+	av = F32ToF64(a->z);
+	bv = F32ToF64(b->z);
+	if (av < bv || av > bv)
+		return FALSE;
+
+	return TRUE;
+}
+
+/**
+	@ingroup Math
+	@brief Sum of two vectors.
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DAdd(CVector3D *a, CVector3D *b, CVector3D *dest)
+{
+	dest->x = F64ToF32(F32ToF64(a->x) + F32ToF64(b->x));
+	dest->y = F64ToF32(F32ToF64(a->y) + F32ToF64(b->y));
+	dest->z = F64ToF32(F32ToF64(a->z) + F32ToF64(b->z));
+	dest->w = F64ToF32(F32ToF64(a->w) + F32ToF64(b->w));
+}
+
+/**
+	@ingroup Math
+	@brief Add a scalar to a vector.
+
+	@param[in]     v	Vector
+	@param[in]     s	Scalar
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DAddS(CVector3D *v, I32 *s, CVector3D *dest)
+{
+	//s holds the scalar's bit pattern by value; the pointer type is nominal.
+	F64 sf = F32ToF64((s)(U64));
+
+	dest->x = F64ToF32(F32ToF64(v->x) + sf);
+	dest->y = F64ToF32(F32ToF64(v->y) + sf);
+	dest->z = F64ToF32(F32ToF64(v->z) + sf);
+	dest->w = F64ToF32(F32ToF64(v->w) + sf);
+}
+
+/**
+	@ingroup Math
+	@brief Difference of two vectors.
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DSub(CVector3D *a, CVector3D *b, CVector3D *dest)
+{
+	dest->x = F64ToF32(F32ToF64(a->x) - F32ToF64(b->x));
+	dest->y = F64ToF32(F32ToF64(a->y) - F32ToF64(b->y));
+	dest->z = F64ToF32(F32ToF64(a->z) - F32ToF64(b->z));
+	dest->w = F64ToF32(F32ToF64(a->w) - F32ToF64(b->w));
+}
+
+/**
+	@ingroup Math
+	@brief Subtract a scalar from a vector.
+
+	@param[in]     v	Vector
+	@param[in]     s	Scalar
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DSubS(CVector3D *v, I32 *s, CVector3D *dest)
+{
+	F64 sf = F32ToF64((s)(U64));
+
+	dest->x = F64ToF32(F32ToF64(v->x) - sf);
+	dest->y = F64ToF32(F32ToF64(v->y) - sf);
+	dest->z = F64ToF32(F32ToF64(v->z) - sf);
+	dest->w = F64ToF32(F32ToF64(v->w) - sf);
+}
+
+/**
+	@ingroup Math
+	@brief Product  of two vectors (element multiplication).
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DMul(CVector3D *a, CVector3D *b, CVector3D *dest)
+{
+	dest->x = F64ToF32(F32ToF64(a->x) * F32ToF64(b->x));
+	dest->y = F64ToF32(F32ToF64(a->y) * F32ToF64(b->y));
+	dest->z = F64ToF32(F32ToF64(a->z) * F32ToF64(b->z));
+	dest->w = F64ToF32(F32ToF64(a->w) * F32ToF64(b->w));
+}
+
+/**
+	@ingroup Math
+	@brief Scale a vector by a scalar.
+
+	@param[in]     v	Vector
+	@param[in]     s	Scalar
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DMulS(CVector3D *v, I32 *s, CVector3D *dest)
+{
+	F64 sf = F32ToF64((s)(U64));
+
+	dest->x = F64ToF32(F32ToF64(v->x) * sf);
+	dest->y = F64ToF32(F32ToF64(v->y) * sf);
+	dest->z = F64ToF32(F32ToF64(v->z) * sf);
+	dest->w = F64ToF32(F32ToF64(v->w) * sf);
+}
+
+/**
+	@ingroup Math
+	@brief Quotient of two vectors.
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DDiv(CVector3D *a, CVector3D *b, CVector3D *dest)
+{
+	dest->x = F64ToF32(F32ToF64(a->x) / F32ToF64(b->x));
+	dest->y = F64ToF32(F32ToF64(a->y) / F32ToF64(b->y));
+	dest->z = F64ToF32(F32ToF64(a->z) / F32ToF64(b->z));
+	dest->w = F64ToF32(F32ToF64(a->w) / F32ToF64(b->w));
+}
+
+/**
+	@ingroup Math
+	@brief Divide a vector by a scalar.
+
+	@param[in]     v	Vector
+	@param[in]     s	Scalar
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DDivS(CVector3D *v, I32 *s, CVector3D *dest)
+{
+	F64 sf = F32ToF64((s)(U64));
+
+	dest->x = F64ToF32(F32ToF64(v->x) / sf);
+	dest->y = F64ToF32(F32ToF64(v->y) / sf);
+	dest->z = F64ToF32(F32ToF64(v->z) / sf);
+	dest->w = F64ToF32(F32ToF64(v->w) / sf);
+}
+
+/**
+	@ingroup Math
+	@brief Min of two vectors (element-wise).
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DMin(CVector3D *a, CVector3D *b, CVector3D *dest)
+{//MINPS selects b unless a < b, so an unordered lane and a tie both keep b.
+	F64 av, bv;
+
+	av = F32ToF64(a->x);
+	bv = F32ToF64(b->x);
+	if (av <= bv && !(av >= bv))
+		dest->x = a->x;
+	else
+		dest->x = b->x;
+
+	av = F32ToF64(a->y);
+	bv = F32ToF64(b->y);
+	if (av <= bv && !(av >= bv))
+		dest->y = a->y;
+	else
+		dest->y = b->y;
+
+	av = F32ToF64(a->z);
+	bv = F32ToF64(b->z);
+	if (av <= bv && !(av >= bv))
+		dest->z = a->z;
+	else
+		dest->z = b->z;
+
+	av = F32ToF64(a->w);
+	bv = F32ToF64(b->w);
+	if (av <= bv && !(av >= bv))
+		dest->w = a->w;
+	else
+		dest->w = b->w;
+}
+
+/**
+	@ingroup Math
+	@brief Max of two vectors (element-wise).
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DMax(CVector3D *a, CVector3D *b, CVector3D *dest)
+{//MAXPS selects b unless a > b, so an unordered lane and a tie both keep b.
+	F64 av, bv;
+
+	av = F32ToF64(a->x);
+	bv = F32ToF64(b->x);
+	if (av >= bv && !(av <= bv))
+		dest->x = a->x;
+	else
+		dest->x = b->x;
+
+	av = F32ToF64(a->y);
+	bv = F32ToF64(b->y);
+	if (av >= bv && !(av <= bv))
+		dest->y = a->y;
+	else
+		dest->y = b->y;
+
+	av = F32ToF64(a->z);
+	bv = F32ToF64(b->z);
+	if (av >= bv && !(av <= bv))
+		dest->z = a->z;
+	else
+		dest->z = b->z;
+
+	av = F32ToF64(a->w);
+	bv = F32ToF64(b->w);
+	if (av >= bv && !(av <= bv))
+		dest->w = a->w;
+	else
+		dest->w = b->w;
+}
+
+/**
+	@ingroup Math
+	@brief Negate a vector (elements = -elements).
+
+	@param[in]     v	Vector
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DNegate(CVector3D *v, CVector3D *dest)
+{
+	dest->x = F64ToF32(0.0 - F32ToF64(v->x));
+	dest->y = F64ToF32(0.0 - F32ToF64(v->y));
+	dest->z = F64ToF32(0.0 - F32ToF64(v->z));
+	dest->w = F64ToF32(0.0 - F32ToF64(v->w));
+}
+
+/**
+	@ingroup Math
+	@brief Normalize a vector (length = 1.0).
+
+	@param[in]     v	Vector
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DNormalize(CVector3D *v, CVector3D *dest)
+{
+	//Length comes from x, y and z; the divide covers w as well. Squares, sums
+	//and the root round to single, and z + x pairs before y, as the SSE
+	//horizontal add does.
+	U32 sx = F64ToF32(F32ToF64(v->x) * F32ToF64(v->x));
+	U32 sy = F64ToF32(F32ToF64(v->y) * F32ToF64(v->y));
+	U32 sz = F64ToF32(F32ToF64(v->z) * F32ToF64(v->z));
+	U32 szx = F64ToF32(F32ToF64(sz) + F32ToF64(sx));
+	U32 sum = F64ToF32(F32ToF64(sy) + F32ToF64(szx));
+	F64 len = F32ToF64(F64ToF32(Sqrt(F32ToF64(sum))));
+
+	dest->x = F64ToF32(F32ToF64(v->x) / len);
+	dest->y = F64ToF32(F32ToF64(v->y) / len);
+	dest->z = F64ToF32(F32ToF64(v->z) / len);
+	dest->w = F64ToF32(F32ToF64(v->w) / len);
+}
+
+/**
+	@ingroup Math
+	@brief Dot product of two vectors.
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@return				Dot product.
+*/
+I32 Vector3DDot(CVector3D *a, CVector3D *b)
+{
+	//Returns a single bit pattern. Rounds to single at every step and adds
+	//z + x before y, as the SSE horizontal add does.
+	U32 px = F64ToF32(F32ToF64(a->x) * F32ToF64(b->x));
+	U32 py = F64ToF32(F32ToF64(a->y) * F32ToF64(b->y));
+	U32 pz = F64ToF32(F32ToF64(a->z) * F32ToF64(b->z));
+	U32 szx = F64ToF32(F32ToF64(pz) + F32ToF64(px));
+
+	return F64ToF32(F32ToF64(py) + F32ToF64(szx));
+}
+
+/**
+	@ingroup Math
+	@brief Cross product of two vectors.
+
+	@param[in]     a	Vector 1
+	@param[in]     b	Vector 2
+	@param[in,out] dest	Destination
+*/
+U0 Vector3DCross(CVector3D *a, CVector3D *b, CVector3D *dest)
+{
+	//Both sources are read before any store; dest may alias either. Products
+	//round to single before the subtract, as MULPS then SUBPS does.
+	F64 ax = F32ToF64(a->x);
+	F64 ay = F32ToF64(a->y);
+	F64 az = F32ToF64(a->z);
+	F64 bx = F32ToF64(b->x);
+	F64 by = F32ToF64(b->y);
+	F64 bz = F32ToF64(b->z);
+	U32 aybz = F64ToF32(ay * bz);
+	U32 azby = F64ToF32(az * by);
+	U32 azbx = F64ToF32(az * bx);
+	U32 axbz = F64ToF32(ax * bz);
+	U32 axby = F64ToF32(ax * by);
+	U32 aybx = F64ToF32(ay * bx);
+
+	dest->x = F64ToF32(F32ToF64(aybz) - F32ToF64(azby));
+	dest->y = F64ToF32(F32ToF64(azbx) - F32ToF64(axbz));
+	dest->z = F64ToF32(F32ToF64(axby) - F32ToF64(aybx));
+	dest->w = F32_ZERO;	//x86 computes Aw * Bw - Aw * Bw here
+}
