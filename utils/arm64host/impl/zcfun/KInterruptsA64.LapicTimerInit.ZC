@@ -9,18 +9,17 @@ U0 LapicTimerInit()
 //and keep counting -- one shot per write, so the tick handler re-arms it.
 //
 //GICv2 register map on QEMU virt: distributor 0x08000000, CPU interface
-//0x08010000. Enable the distributor, route Group-0 to this CPU through the
-//CPU interface, unmask priority, enable the interface, then mark IRQ 27 as
-//Group 0 (all of GICD_IGROUPR resets to Group 1 on this board, which the
-//interface would never signal).
+//0x08010000.
 	U32 *gicd = 0x08000000;
 	U32 *gicc = 0x08010000;
 
-	gicd[0x000/4] = 1;				//GICD_CTLR: enable Group 0
+	//Both groups, distributor and interface. GICD_IGROUPR0 reads back zero
+	//whether the write landed or the register is RAZ/WI, so the group an
+	//interrupt ends up in cannot be told apart here; enabling Group 0 alone
+	//left IRQ 27 pending in GICD_ISPENDR0 and never delivered.
+	gicd[0x000/4] = 3;				//GICD_CTLR: enable Group 0 and Group 1
 	gicc[0x004/4] = 0xFF;			//GICC_PMR: mask off nothing
-	gicc[0x000/4] = 1;				//GICC_CTLR: enable Group 0 signaling
-	//GICD_IGROUPR0: every bit set is Group 1. Clear bit 27 only.
-	gicd[0x080/4] &= ~(1 << (27 % 32));
+	gicc[0x000/4] = 3;				//GICC_CTLR: signal both groups
 	//GICD_ISENABLER: bit 27 enables the virtual timer interrupt (PPI).
 	gicd[0x100/4 + 27/32] = 1 << (27 % 32);
 

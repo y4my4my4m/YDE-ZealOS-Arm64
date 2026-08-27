@@ -48,17 +48,37 @@ ended it was reading the machine rather than the source.
 
 ## Where it is now
 
-The desktop boots. StartOS compiles the DE on the target and the compositor
-draws its background, version banner and tagline. One trap on the whole boot,
-`BRK #0xA003` (KDebug's bare `INT I_DEBUG`); no fault.
+The kernel boots clean: no fault, no traps. It reaches PCI, enumerates devices
+over ECAM, brings up the xHCI controller ("XHCI #0 at 00:02:0: 8 ports, 64
+slots"), loads the compiler and starts compiling /System on the target.
 
-The generic timer fires. CORE0_A64_INIT selects SP_EL1 so exception entry has a
-stack, and IC_RFLAGS_SET carries RFLAGS bit 9 through to DAIFClr/DAIFSet, so
-KMain's RFlagsSet(RFLAGG_NORMAL) unmasks. A breakpoint on SYS_A64_IRQ catches
-RawPutChar, BlkDevsInitAll and DriveUnlock interrupted in turn.
+It stops there. Under `YDE_BOOT_VERBOSE 2` the last line is
+`B:/System/Gr/GrFont.ZC,0171`, every run. A frame walk puts the spin in
+target-compiled code running under ExeCmdLine, not in the compiler:
 
-Input still does not work: QEMU virt offers no PS/2 and the USB HID path needs
-the PCI ECAM mapping below.
+    CORE0_A64_INIT -> KStartA64 -> KMain+0xBC4 -> module -> ExeCmdLine+0x380
+      -> arena 0x548c6e14 -> arena 0x548c51cc -> spin
+
+The loop is an atomic bit-clear on sys_semas, re-entered from an outer loop.
+See task #31 for what has been ruled out by measurement.
+
+Two things are parked to get this far: UsbBootInit returns early on A64 (the
+controller enumerates, device enumeration then never completes), and the splash
+is off via YDE_BOOT_VERBOSE, since it only comes down on input this target
+cannot deliver.
+
+## Measuring this machine
+
+Symbol lookup and file offsets use different bases and mixing them wastes hours.
+whereis.py resolves a VA with `0x40000800 + export_offset`, because export-table
+offsets are module relative and already past the 0x20 CZXE header. A raw file
+offset into the ZXE is `VA - 0x400007E0`. Validate any base change against a
+global whose value you control -- sys_pci_buses is 1.
+
+The QEMU monitor reads guest memory with `xp` (physical; VA==PA here) and that
+is the fastest way to check kernel state: counts.jiffies for the timer,
+sys_semas for locks, 0x08000000/0x08010000 for the GIC. Read GICC_HPPIR rather
+than GICC_IAR; IAR acknowledges.
 
 ## Known limits
 

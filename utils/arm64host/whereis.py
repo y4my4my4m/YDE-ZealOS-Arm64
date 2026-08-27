@@ -26,9 +26,10 @@ IET_ZEROED_CODE_HEAP = 22
 IET_DATA_HEAP = 23
 IET_ZEROED_DATA_HEAP = 24
 
-#ZealBooter reports this as final_address. Export offsets are from the start
-#of the file, header included, so the CZXE header is not added back here.
-DEFAULT_BASE = 0x400007E0
+#Export-table offsets are module relative, past the 0x20 CZXE header, so the
+#symbol base is final_address + 0x20. A raw file offset is VA - 0x400007E0;
+#do not mix the two.
+DEFAULT_BASE = 0x40000800
 
 
 def symbols(path):
