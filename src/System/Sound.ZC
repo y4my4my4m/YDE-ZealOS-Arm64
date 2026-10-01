@@ -364,7 +364,13 @@ U0 MusicSettingsReset()
 	POPFD
 }
 
+#ifdef TARGET_HOST_A64
+//Parked. Sound.ZC's only top-level statement, and the boot stops here: the
+//mark after this include never prints. Music settings only matter once
+//something plays.
+#else
 MusicSettingsReset;
+#endif
 
 U0 CurSongTask()
 {
