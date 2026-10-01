@@ -48,24 +48,39 @@ ended it was reading the machine rather than the source.
 
 ## Where it is now
 
-The kernel boots clean: no fault, no traps. It reaches PCI, enumerates devices
-over ECAM, brings up the xHCI controller ("XHCI #0 at 00:02:0: 8 ports, 64
-slots"), loads the compiler and starts compiling /System on the target.
+Kernel boot is clean. PCI enumerates over ECAM, the xHCI controller comes up
+("XHCI #0 at 00:02:0: 8 ports, 64 slots"), the compiler loads, and StartOS
+compiles /System on the target.
 
-It stops there. Under `YDE_BOOT_VERBOSE 2` the last line is
-`B:/System/Gr/GrFont.ZC,0171`, every run. A frame walk puts the spin in
-target-compiled code running under ExeCmdLine, not in the compiler:
+MakeSystem now gets through Math, Gr, Sound, Audio, Media, ZBlkDev, Menu, Win,
+WinMgr, Debug, GodExterns and DolDoc. It stops in Ctrls reading a CDocEntry
+through null, under Lex -> LexAttachDoc -> LexDocRead -> DocLoad -> DocRecalc.
+FAR is 0x58, which is the first field of the derived CDocEntry (attr/left_cb/
+left_exp); CDocEntryBase is exactly 0x58 bytes. Task #32 has the frame walk.
 
-    CORE0_A64_INIT -> KStartA64 -> KMain+0xBC4 -> module -> ExeCmdLine+0x380
-      -> arena 0x548c6e14 -> arena 0x548c51cc -> spin
+The faulting ELR moves between boots because the code heap shifts, so dump it
+with faultdump.sh's @ELR substitution rather than a hardcoded address.
 
-The loop is an atomic bit-clear on sys_semas, re-entered from an outer loop.
-See task #31 for what has been ruled out by measurement.
+Progress is tracked with YDEBootMark calls after every include in
+MakeSystem.ZC, Gr/MakeGr.ZC and DolDoc/MakeDoc.ZC. The last mark printed names
+the stage; the next one is where it died. Remove them once this is over.
 
-Two things are parked to get this far: UsbBootInit returns early on A64 (the
-controller enumerates, device enumeration then never completes), and the splash
-is off via YDE_BOOT_VERBOSE, since it only comes down on input this target
-cannot deliver.
+Parked to get this far, each behind #ifdef TARGET_HOST_A64 with a reason in
+place:
+- UsbBootInit (KUsbBoot.ZC) -- controller enumerates, device enumeration hangs
+- MusicSettingsReset (Sound.ZC) -- Sound.ZC's only top-level statement, hung
+- AudioDevInit (AudioDev.ZC) -- probes AC97/HDA, absent on virt; the throw that
+  follows unwinds into an undefined instruction. Only the probe is parked, since
+  Media needs the Ogg/Vorbis codecs MakeAudio compiles.
+- the splash, via YDE_BOOT_VERBOSE, which only comes down on input
+
+Fixed here rather than parked:
+- IC_CALL_INDIRECT2 read arg1, which that opcode never sets. ic_data is the
+  address of a function pointer; x86 is MOV RBX,<ic_data> then CALL U64 [RBX].
+- _MHEAP_CTRL was a trapping stub; implemented against the bump allocator's
+  header layout.
+- The bump arena filled twice. It is 0x41000000-0xA0000000 now, with the code
+  block pool and sys_code_bp moved to 0xA0000000 to stay above it.
 
 ## Measuring this machine
 
