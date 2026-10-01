@@ -2203,8 +2203,12 @@ I64 OptPass789A64(CCompCtrl *cc, COptReg *reg_offsets, U8 *buf, CDebugInfo **_de
 				break;
 
 			case IC_CALL_INDIRECT2:
-				a = A64ArgToReg(cc, tmpi, &tmpi->arg1, A64R_IP0);
-				ICA64Word(tmpi, A64Blr(a));
+				//ic_data is the address of the function pointer, not the
+				//target: x86 is MOV RBX,<ic_data> then CALL U64 [RBX]
+				//(OptPass789A.ZC:388-393). arg1 carries nothing here.
+				A64EmitAbsAddr(cc, tmpi, A64R_IP0, tmpi->ic_data, rip2, buf);
+				A64EmitLoadDisp(tmpi, A64R_IP0, A64R_IP0, 0, 8);
+				ICA64Word(tmpi, A64Blr(A64R_IP0));
 				break;
 
 			case IC_CALL_END:
