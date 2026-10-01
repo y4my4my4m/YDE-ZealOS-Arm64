@@ -12,7 +12,7 @@
 //CMemUsed is hc at 0, caller1 8, caller2 16, next 24, last 32, size 40, and the
 //payload starts at 48. The arena and its bump pointer sit past SYS_FIXED_AREA
 //inside the region Limine reports usable from 0x40000000. The arena is
-//0x41000000 to 0x60000000; the code block pool starts where it ends.
+//0x41000000 to 0xA0000000; the code block pool starts where it ends.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 //48 for the header, 32 of slack, then rounded to 32. The slack is not padding
@@ -25,7 +25,7 @@
 				MOVZ		X1, 0xFFF0
 				MOVK		X1, 0x40FF, LSL 16
 				MOVZ		X3, 0x4100, LSL 16
-				MOVZ		X4, 0x6000, LSL 16
+				MOVZ		X4, 0xA000, LSL 16
 				LDR			X2, [X1]
 //A bump pointer outside the arena means it has never been set: the image holds
 //whatever was there, since ZealC ignores initialisers on globals.

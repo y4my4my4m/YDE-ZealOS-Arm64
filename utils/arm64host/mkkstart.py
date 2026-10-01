@@ -351,12 +351,12 @@ INIT = """U0 KStartA64()
 //KStart32.ZC and went with the rest of the mode ladder. BlkPoolInit wants the
 //chunk itself, so the pool gets its own region past the bring-up allocator's
 //arena rather than the CBlkPool slot in SYS_FIXED_AREA.
-\tBlkPoolInit(0x60000000, 0x4000);
+\tBlkPoolInit(0xA0000000, 0x4000);
 //sys_code_bp is what BlkPoolsInit hands to BlkPoolAdd for every usable region
 //the memory map reports. x86 sets it in SYS_INIT_16MEG_SYS_CODE_BP, which lived
 //in KStart32.ZC and went with the mode ladder, so nothing set it here and every
 //pool came out null.
-\tsys_code_bp = 0x60000000;
+\tsys_code_bp = 0xA0000000;
 //x86 fills SYS_PCI_BUSES in from the BIOS in KStart16.ZC; nothing does here,
 //so PCIClassFind scanned zero buses and found no device. virt has one bus.
 \tsys_pci_buses = 1;
