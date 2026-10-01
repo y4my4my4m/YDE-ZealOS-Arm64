@@ -27,11 +27,18 @@ QPID=$!
 
 for _ in $(seq 1 60); do [ -S "$MON" ] && break; sleep 1; done
 sleep $((RUNSECS - 15))
+# The code heap moves between boots, so a hardcoded ELR from an earlier run
+# reads zeros. @ELR in a command is replaced with the ELR this run reported.
+ELR=$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' /tmp/fd_ser.log | tr '\r' '\n' \
+	| grep -ao 'ELR=[0-9a-f]*' | tail -1 | cut -d= -f2)
+[ -n "$ELR" ] && echo "fault ELR 0x$ELR"
 {
 	printf 'info registers\n'; sleep 2
-	for c in "$@"; do printf '%s\n' "$c"; sleep 1; done
+	for c in "$@"; do
+		printf '%s\n' "${c//@ELR/0x$ELR}"; sleep 1
+	done
 } | timeout 40 socat - "UNIX-CONNECT:$MON" > /tmp/fd_regs.txt 2>&1
 
 sed 's/\x1b\[[0-9;]*[A-Za-z]//g' /tmp/fd_ser.log | tr '\r' '\n' | grep -a "FAULT" | tail -1
-sed 's/\x1b\[[0-9;]*[A-Za-z]//g' /tmp/fd_regs.txt | tr '\r' '\n' | grep -avE "^\(qemu\)|^$" | tail -40
+sed 's/\x1b\[[0-9;]*[A-Za-z]//g' /tmp/fd_regs.txt | tr '\r' '\n' | grep -avE "^\(qemu\)|^$" | tail -400
 kill -9 $QPID 2>/dev/null; rm -f "$VARS" "$MON"
