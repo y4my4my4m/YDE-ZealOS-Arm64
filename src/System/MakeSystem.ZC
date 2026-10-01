@@ -1,37 +1,66 @@
 Cd(__DIR__);;
 #include "Externs"
+YDEBootMark("sys:Externs");
 #include "Training"
+YDEBootMark("sys:Training");
 #include "Memory"
+YDEBootMark("sys:Memory");
 #include "Math/MakeMath"
+YDEBootMark("sys:MakeMath");
 #include "Media/MakeMediaCodec"
+YDEBootMark("sys:MakeMediaCodec");
 #include "Gr/MakeGr"
+YDEBootMark("sys:MakeGr");
 #include "Sound"
+YDEBootMark("sys:Sound");
 #include "Audio/MakeAudio"
+YDEBootMark("sys:MakeAudio");
 #include "Media/MakeMedia"
+YDEBootMark("sys:MakeMedia");
 #include "BlkDev/MakeZBlkDev"
+YDEBootMark("sys:MakeZBlkDev");
 #include "Menu"
+YDEBootMark("sys:Menu");
 #include "Win"
+YDEBootMark("sys:Win");
 #include "WinMgr"
+YDEBootMark("sys:WinMgr");
 #include "Debug"
+YDEBootMark("sys:Debug");
 #include "::/System/God/GodExterns"
+YDEBootMark("sys:GodExterns");
 #include "DolDoc/MakeDoc"
+YDEBootMark("sys:MakeDoc");
 LBts(&sys_run_level, RLf_DOC);
 #include "Ctrls/MakeCtrls"
+YDEBootMark("sys:MakeCtrls");
 #include "InFile"
+YDEBootMark("sys:InFile");
 #include "Registry"
+YDEBootMark("sys:Registry");
 #include "AutoComplete/MakeAC"
+YDEBootMark("sys:MakeAC");
 #include "God/MakeGod"
+YDEBootMark("sys:MakeGod");
 #include "Hash"
+YDEBootMark("sys:Hash");
 #include "TaskSettings"
+YDEBootMark("sys:TaskSettings");
 #include "PCILookUpSingle"
+YDEBootMark("sys:PCILookUpSingle");
 #include "DevInfo"
+YDEBootMark("sys:DevInfo");
 #include "Define"
+YDEBootMark("sys:Define");
 #include "WallPaper"
+YDEBootMark("sys:WallPaper");
 #include "Mouse"
+YDEBootMark("sys:Mouse");
 //Last, and after DevInfo: VSerInit runs at include time and calls
 //PCIDevFind, which Externs.ZC only declares. An extern resolves when its
 //definition loads, so calling one earlier compiles and then faults with
 //UndefinedExtern.
 #include "VirtIOSerial"
+YDEBootMark("sys:VirtIOSerial");
 #include "Clip"			//the clipboard bridge over it; self-gating on VSerPresent
 Cd("..");;

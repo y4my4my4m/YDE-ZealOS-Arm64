@@ -19,7 +19,7 @@ Option(0,0); //(0,0)=EchoOff	 (0,1)=EchoOn
 #ifdef TARGET_HOST_A64
 //The splash only comes down on a keypress and this target has no input
 //hardware yet, so it would hide the desktop for the whole session.
-#define YDE_BOOT_VERBOSE	2
+#define YDE_BOOT_VERBOSE	1
 #else
 #define YDE_BOOT_VERBOSE	0
 #endif
