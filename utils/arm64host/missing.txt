@@ -1,4 +1,4 @@
-modules 1, instructions 194856, traps 88
+modules 1, instructions 194612, traps 87
 
 unlowered opcodes, by frequency:
         1   47 IC_POWER
@@ -49,11 +49,10 @@ unhandled operand modes:
         1  0xA09C
         1  0xA09D
         1  0xA09E
+        1  0xA0A0
         1  0xA0A1
-        1  0xA0A2
         1  0xA1F0
         1  0xA09F
-        1  0xA0A0
         1  0xA004
         1  0xA005
         1  0xA006
@@ -67,9 +66,9 @@ unhandled operand modes:
         1  0xA00E
         1  0xA00F
         1  0xA003
+        1  0xA0A2
         1  0xA0A3
         1  0xA0A4
-        1  0xA0A5
         1  0xA07F
         1  0xA080
         1  0xA08B
@@ -90,4 +89,4 @@ unhandled operand modes:
         1  0xA088
 
 worst modules:
-       88  SV00.ZXE
+       87  SV00.ZXE

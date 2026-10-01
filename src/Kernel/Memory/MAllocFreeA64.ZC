@@ -16,7 +16,7 @@ _MALLOC::
 //CMemUsed is hc at 0, caller1 8, caller2 16, next 24, last 32, size 40, and the
 //payload starts at 48. The arena and its bump pointer sit past SYS_FIXED_AREA
 //inside the region Limine reports usable from 0x40000000. The arena is
-//0x41000000 to 0x60000000; the code block pool starts where it ends.
+//0x41000000 to 0xA0000000; the code block pool starts where it ends.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 //48 for the header, 32 of slack, then rounded to 32. The slack is not padding
@@ -29,7 +29,7 @@ _MALLOC::
 				MOVZ		X1, 0xFFF0
 				MOVK		X1, 0x40FF, LSL 16
 				MOVZ		X3, 0x4100, LSL 16
-				MOVZ		X4, 0x6000, LSL 16
+				MOVZ		X4, 0xA000, LSL 16
 				LDR			X2, [X1]
 //A bump pointer outside the arena means it has never been set: the image holds
 //whatever was there, since ZealC ignores initialisers on globals.
@@ -83,7 +83,30 @@ _MSIZE::
 _MSIZE2::
 				BRK			0xA09F
 _MHEAP_CTRL::
-				BRK			0xA0A0
+//CHeapCtrl *MHeapCtrl(U8 *src). Which heap owns a pointer.
+//
+//Mirrors the x86 in Memory/MAllocFree.ZC. CMemUsed.start is the payload at 48,
+//so size sits at src-8 and hc at src-48. A negative size marks an aligned
+//chunk, whose header is that many bytes back.
+//
+//The bring-up allocator in _MALLOC.asm writes zero to hc, so this returns NULL
+//for anything it handed out. That matches "no owning heap" rather than naming
+//one that does not exist.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X1, [X29, 0x10]
+				MOVZ		X0, 0
+				CBZ			X1, @@mh_done
+				LDUR		X2, [X1, -8]
+				TBZ			X2, 63, @@mh_hc
+				ADD			X1, X1, X2
+@@mh_hc:
+				LDUR		X0, [X1, -48]
+@@mh_done:
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 8
+				RET			X30
 }
 
 _extern _FREE		U0			 Free(U8 *addr); //Free $LK,"MAlloc",A="MN:MAlloc"$()ed memory chunk.
