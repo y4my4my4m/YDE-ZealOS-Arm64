@@ -36,10 +36,8 @@ _SAVE_EXCEPT_REGS::
 //U0 SaveExceptRegs(CExcept *t) -- KExcept.ZC:44.
 //
 //CExcept has eight slots for callee-saved registers, named for x86's RSI, RDI
-//and R10-R15. AArch64's register variables live in x19-x28, which is ten, so
-//x27 and x28 are not preserved across a throw: a function using nine or ten
-//register variables loses the last two when an exception unwinds through it.
-//Widening CExcept would change a structure the x86 build shares.
+//and R10-R15. REGGA64_LOCAL_VARS is x19-x26 to match, and x27/x28 are reserved:
+//widening CExcept would change a structure the x86 build shares.
 //
 //The slots are used in order rather than by name; _TEST_EXCEPT reads them back
 //the same way.

@@ -58,14 +58,18 @@
 //REG_RSP and REG_RBP, which are 4 and 5, and A64Reg turns those into SP and x29.
 //Allocating them would put two different values in one register.
 #define REGGA64_STACK_TMP			0x00000200	//x9
-#define REGGA64_RESERVED			0x00040000	//x18
-#define REGGA64_LOCAL_VARS			0x1FF80000	//x19-x28
+//x27 and x28 are reserved, not allocated: CExcept has eight callee-saved slots
+//and _SAVE_EXCEPT_REGS fills them from x19-x26, so anything the allocator put in
+//x27 or x28 is lost when an exception unwinds. Widening CExcept would change a
+//structure the x86 build shares.
+#define REGGA64_RESERVED			0x18040000	//x18, x27, x28
+#define REGGA64_LOCAL_VARS			0x07F80000	//x19-x26
 #define REGGA64_LOCAL_NON_PTR_VARS	0x00000000
 #define REGGA64_SAVED				0x60000000	//x29, x30
 
 //x86 splits register variables in two because R12 needs a SIB byte and R13 a
 //disp8 in ModRM.  Every A64 base register encodes identically, so the
-//non-pointer class is empty and all ten callee-saved GPRs take pointers.
+//non-pointer class is empty and the eight preservable GPRs take pointers.
 
 //x86 folds REGG_SAVED into REGG_CLOBBERED so the interrupt prologue pushes
 //RBP.  A64 keeps them disjoint: the frame setup already does
