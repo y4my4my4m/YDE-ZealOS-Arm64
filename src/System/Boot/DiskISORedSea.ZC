@@ -25,6 +25,7 @@ class CElTorito
 	U8	zero2[20];
 };
 
+#ifndef TARGET_HOST_A64
 U0 RedSeaISO9660Stage1(U8 *iso_filename, U8 *stage2_filename)
 {
 	CDirEntry	 de;
@@ -46,6 +47,7 @@ U0 RedSeaISO9660Stage1(U8 *iso_filename, U8 *stage2_filename)
 	}
 	Free(stage1_buf);
 }
+#endif
 
 U0 RedSeaISO9660(U8 *iso_filename, U8 drv_let)
 {
@@ -205,7 +207,9 @@ public I64 RedSeaISO(U8 *_iso_filename=NULL, U8 *_src_dir, U8 *_stage2_filename=
 			BlkDevAdd(bd,, TRUE, TRUE);
 			StrPrint(buf, "%C:/", drive->drv_let);
 			CopyTree(src_dir, buf, TRUE);
+#ifndef TARGET_HOST_A64
 			RedSeaISO9660Stage1(iso_filename, stage2_filename);
+#endif
 			DriveDel(drive);
 			BlkDevDel(bd);
 		}

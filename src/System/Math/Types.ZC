@@ -16,7 +16,10 @@ class CBoundingBox2D
 	@ingroup Math
 	@brief Single-precision float.
 */
-I32 class F32 {};
+I32 class F32
+{
+	I32 bits;
+};
 
 /**
 	@ingroup Math

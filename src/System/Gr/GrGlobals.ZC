@@ -26,8 +26,8 @@ public class CGrGlobals
 	U32			*layer_base, *layer_fg, *layer_bg;
 	CDC			*translucent_bg;
 	//blur_radius in pixels, 0 = off.
-	I64			 blur_radius, blur_w, blur_h;
-	U32			*blur_buf, *blur_tmp;
+	I64			 blur_radius, blur_w, blur_h, blur_last_radius;
+	U32			*blur_buf, *blur_tmp, *blur_src;
 
 	Bool		 layer_gfx;		//glass task drew doc graphics; DE drops its glass
 

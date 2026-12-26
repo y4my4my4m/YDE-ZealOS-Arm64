@@ -492,10 +492,7 @@ public Bool DocRecalc(CDoc *doc, I64 recalc_flags=RECALCt_NORMAL)
 		doc->max_x = I32_MIN;
 		doc->max_y = I32_MIN;
 	}
-	//A null link ends the walk. The list is circular back to doc, so null means
-	//it is malformed; see task #32. Without this the walk runs off the end and
-	//reads a CDocEntry through zero.
-	while (doc_e && doc_e != doc)
+	while (doc_e != doc)
 	{
 		while (TRUE)
 		{
@@ -1342,16 +1339,12 @@ rc_adjust_xy:
 
 		doc_e2 = doc_e->next;
 rc_skip:
-		while (doc_e2 && doc_e2 != doc &&
-			   doc_e2->de_flags & (DOCEF_SKIP | DOCEF_FILTER_SKIP))
+		while (doc_e2 != doc && doc_e2->de_flags & (DOCEF_SKIP | DOCEF_FILTER_SKIP))
 		{
 			if (doc_e2 == doc->cur_entry)
-			{//A null next leaves the cursor where it is; see task #32.
+			{
 				doc->cur_entry	= doc_e2->next;
-				if (doc->cur_entry)
-					doc->cur_col = doc->cur_entry->min_col;
-				else
-					doc->cur_entry = doc_e2;
+				doc->cur_col	= doc->cur_entry->min_col;
 			}
 			if (full_refresh)
 			{

@@ -735,6 +735,7 @@ U0 GrBlurInit()
 	gr.blur_h      = 0;
 	gr.blur_buf    = NULL;
 	gr.blur_tmp    = NULL;
+	gr.blur_src    = NULL;
 	gr_blur_recip[0] = 0;
 	for (i = 1; i < GR_BLUR_RECIP_MAX; i++)
 		gr_blur_recip[i] = (1 << 16) / i;
@@ -791,76 +792,84 @@ U0 GrBlurH(U32 *src, U32 *dst, I64 w, I64 h, I64 r)
 }
 
 U0 GrBlurV(U32 *src, U32 *dst, I64 w, I64 h, I64 r)
-{
-	I64 x, y, sr, sg, sb, cnt, i, c, y0, y1, rc;
+{//Row order: a column walk touches another page every pixel. sum[] holds one
+//running sum a column, 21 bits a channel.
+	I64	 x, y, c, rc, cnt = MinI64(r + 1, h), *sum = CAlloc(w * sizeof(I64));
+	U32	*s, *d;
 
-	for (x = 0; x < w; x++)
+	for (y = 0; y < cnt; y++)
 	{
-		sr  = 0;
-		sg  = 0;
-		sb  = 0;
-		cnt = 0;
-		for (i = 0; i <= r && i < h; i++)
+		s = src + y * w;
+		for (x = 0; x < w; x++)
 		{
-			c = src[i * w + x];
-			sr += c >> 16 & 0xFF;
-			sg += c >> 8 & 0xFF;
-			sb += c & 0xFF;
-			cnt++;
-		}
-		for (y = 0; y < h; y++)
-		{
-			rc = gr_blur_recip[cnt];
-			dst[y * w + x] = ((sr * rc) >> 16) << 16 | ((sg * rc) >> 16) << 8 |
-							 ((sb * rc) >> 16);
-			y1 = y + r + 1;
-			if (y1 < h)
-			{
-				c = src[y1 * w + x];
-				sr += c >> 16 & 0xFF;
-				sg += c >> 8 & 0xFF;
-				sb += c & 0xFF;
-				cnt++;
-			}
-			y0 = y - r;
-			if (y0 >= 0)
-			{
-				c = src[y0 * w + x];
-				sr -= c >> 16 & 0xFF;
-				sg -= c >> 8 & 0xFF;
-				sb -= c & 0xFF;
-				cnt--;
-			}
+			c = s[x];
+			sum[x] += (c & 0xFF0000) << 26 | (c & 0xFF00) << 13 | c & 0xFF;
 		}
 	}
+	for (y = 0; y < h; y++)
+	{
+		rc = gr_blur_recip[cnt];
+		d  = dst + y * w;
+		for (x = 0; x < w; x++)
+		{
+			c = sum[x];
+			d[x] = ((c >> 42) * rc) & 0xFF0000 |
+				   (((c >> 21 & 0x1FFFFF) * rc) >> 8) & 0xFF00 |
+				   ((c & 0x1FFFFF) * rc) >> 16;
+		}
+		if (y + r + 1 < h)
+		{
+			s = src + (y + r + 1) * w;
+			for (x = 0; x < w; x++)
+			{
+				c = s[x];
+				sum[x] += (c & 0xFF0000) << 26 | (c & 0xFF00) << 13 | c & 0xFF;
+			}
+			cnt++;
+		}
+		if (y >= r)
+		{
+			s = src + (y - r) * w;
+			for (x = 0; x < w; x++)
+			{
+				c = s[x];
+				sum[x] -= (c & 0xFF0000) << 26 | (c & 0xFF00) << 13 | c & 0xFF;
+			}
+			cnt--;
+		}
+	}
+	Free(sum);
 }
 
 U32 *GrGlassBackdrop(U32 *dst_base, I64 w1, I64 bx, I64 by, I64 bw, I64 bh, CDC *wall)
 {//dc2 was drawn with the glass window hidden, so it already holds the backdrop.
-//NULL if the buffers cannot be had.
+//NULL if the buffers cannot be had. blur_src keeps the backdrop blur_buf was
+//made from; an unchanged one is not blurred again.
 	I64	 x, y, d, sx, sy;
 	U32	*row, *wall_row;
+	Bool same = gr.blur_last_radius == gr.blur_radius;
 
 	if (bw < 1 || bh < 1)
 		return NULL;
-	if (gr.blur_w != bw || gr.blur_h != bh || !gr.blur_buf || !gr.blur_tmp)
+	if (gr.blur_w != bw || gr.blur_h != bh || !gr.blur_buf || !gr.blur_tmp || !gr.blur_src)
 	{
-		if (gr.blur_buf)
-			Free(gr.blur_buf);
-		if (gr.blur_tmp)
-			Free(gr.blur_tmp);
+		Free(gr.blur_buf);
+		Free(gr.blur_tmp);
+		Free(gr.blur_src);
 		gr.blur_buf = MAlloc(bw * bh * sizeof(U32), sys_task);
 		gr.blur_tmp = MAlloc(bw * bh * sizeof(U32), sys_task);
+		gr.blur_src = MAlloc(bw * bh * sizeof(U32), sys_task);
 		gr.blur_w   = bw;
 		gr.blur_h   = bh;
+		same = FALSE;
 	}
-	if (!gr.blur_buf || !gr.blur_tmp)
+	if (!gr.blur_buf || !gr.blur_tmp || !gr.blur_src)
 		return NULL;
 
 	for (y = 0; y < bh; y++)
 	{
 		sy  = by + y;
-		row = gr.blur_buf + y * bw;
+		row = gr.blur_src + y * bw;
 		wall_row = NULL;
 		if (wall && sy < wall->height)
 			wall_row = wall->body + sy * wall->width_internal;
@@ -870,11 +879,19 @@ U32 *GrGlassBackdrop(U32 *dst_base, I64 w1, I64 bx, I64 by, I64 bw, I64 bh, CDC 
 			d  = dst_base[sy * w1 + sx];
 			if (!d && wall_row && sx < wall->width)
 				d = wall_row[sx];
-			row[x] = d;
+			if (row[x] != d)
+			{
+				row[x] = d;
+				same = FALSE;
+			}
 		}
 	}
-	GrBlurH(gr.blur_buf, gr.blur_tmp, bw, bh, gr.blur_radius);
-	GrBlurV(gr.blur_tmp, gr.blur_buf, bw, bh, gr.blur_radius);
+	if (!same)
+	{
+		GrBlurH(gr.blur_src, gr.blur_tmp, bw, bh, gr.blur_radius);
+		GrBlurV(gr.blur_tmp, gr.blur_buf, bw, bh, gr.blur_radius);
+		gr.blur_last_radius = gr.blur_radius;
+	}
 
 	return gr.blur_buf;
 }

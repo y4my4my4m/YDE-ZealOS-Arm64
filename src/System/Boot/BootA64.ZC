@@ -1,0 +1,46 @@
+//UEFI starts Limine, which reads ZealBooter.ELF and Kernel.ZXE from /Boot by
+//name. No boot sectors: installing a kernel is a file copy.
+
+#include "DiskISORedSea"
+#include "DiskISO9660"
+
+#help_index "Install"
+
+#define KERNEL_ZXE			"Kernel.ZXE"
+#define BOOT_DIR				"/Boot"
+#define BOOT_DIR_KERNEL_ZXE	BOOT_DIR "/" KERNEL_ZXE
+
+U0 CompComp()
+{
+	if (Comp("/Compiler/CompilerA64", "/Compiler/Compiler", "/Compiler/Compiler.ZXE", ':', TARGET_A64))
+		throw;
+}
+
+U0 MakeAll()
+{
+	CompComp;
+	if (Comp("/Kernel/KernelA64", "/Kernel/Kernel", "/Kernel/Kernel.ZXE", ':', TARGET_A64))
+		throw;
+}
+
+public U0 BootHDIns(U8 drv_let=0)
+{//$LK,"MakeAll",A="MN:MakeAll"$ and install the kernel.
+	try
+	{
+		if (!Drive(drv_let))
+			throw;
+		MakeAll;
+		Move("/Kernel/Kernel.ZXE", BOOT_DIR_KERNEL_ZXE);
+	}
+	catch
+	{
+		PutExcept;
+		Beep;
+	}
+}
+
+#help_index "Boot"
+public U0 BootRAM()
+{//No soft boot: ZealBooter relocates the kernel and is gone once it runs.
+	Reboot;
+}

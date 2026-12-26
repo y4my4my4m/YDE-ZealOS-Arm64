@@ -35,59 +35,32 @@ MemSet(&doldoc, 0, sizeof(CDolDocGlobals));
 #define BIBLE_FILENAME	"::/Misc/Bible.TXT"
 
 #include "DocExterns"
-YDEBootMark("doc:DocExterns");
 #include "DocBin"
-YDEBootMark("doc:DocBin");
 #include "DocNew"
-YDEBootMark("doc:DocNew");
 #include "DocForm"
-YDEBootMark("doc:DocForm");
 #include "DocDblBuf"
-YDEBootMark("doc:DocDblBuf");
 #include "DocPlain"
-YDEBootMark("doc:DocPlain");
 #include "DocInit"
-YDEBootMark("doc:DocInit");
 #include "DocHighlight"
-YDEBootMark("doc:DocHighlight");
 #include "DocRecalcLib"
-YDEBootMark("doc:DocRecalcLib");
 #include "DocRecalc"
-YDEBootMark("doc:DocRecalc");
 #include "DocFile"
-YDEBootMark("doc:DocFile");
 #include "DocClipBoard"
-YDEBootMark("doc:DocClipBoard");
 #include "DocRun"
-YDEBootMark("doc:DocRun");
 #include "DocGet"
-YDEBootMark("doc:DocGet");
 #include "DocChar"
-YDEBootMark("doc:DocChar");
 #include "DocFind"
-YDEBootMark("doc:DocFind");
 #include "DocLink"
-YDEBootMark("doc:DocLink");
 #include "DocEd"
-YDEBootMark("doc:DocEd");
 #include "DocPopUp"
-YDEBootMark("doc:DocPopUp");
 #include "DocGr"
-YDEBootMark("doc:DocGr");
 #include "DocMacro"
-YDEBootMark("doc:DocMacro");
 #include "DocWidgetWiz"
-YDEBootMark("doc:DocWidgetWiz");
 #include "DocPutKey"
-YDEBootMark("doc:DocPutKey");
 #include "DocPutS"
-YDEBootMark("doc:DocPutS");
 #include "DocCodeTools"
-YDEBootMark("doc:DocCodeTools");
 #include "DocTree"
-YDEBootMark("doc:DocTree");
 #include "DocTerm"
-YDEBootMark("doc:DocTerm");
 
 KeyDevAdd(&KDDocPutKey, &KDDocPutS, 0x80000000, TRUE);
 fp_getstr2 = &DocGetStr2;

@@ -357,6 +357,14 @@ U0 AudioDSPProcess(I64 *_l, I64 *_r)
 	*_r = r;
 }
 
+I64 AudioCPU()
+{//Core for the mixer tasks: 1 when it is up, else -1, the current core.
+	if (mp_count > 1)
+		return 1;
+
+	return -1;
+}
+
 U0 AudioInit()
 {
 	I64 i;

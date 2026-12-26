@@ -1,8 +1,12 @@
 Cd(__DIR__);;
 
+#ifdef TARGET_HOST_A64
+#include "BootA64"
+#else
 #include "BootDVDIns"
 #include "BootHDIns"
 #include "BootMHDIns"
 #include "BootRAM"
+#endif
 
 Cd("..");;

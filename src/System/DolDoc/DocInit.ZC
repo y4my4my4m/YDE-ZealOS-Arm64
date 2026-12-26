@@ -26,7 +26,7 @@ U0 DocInit()
 	HashDefineListAdd("ST_DOC_FLAGS",	DHT_DOC_FLAG,	doldoc.hash);
 	HashDefineListAdd("ST_COLORS",		DHT_COLOR,		doldoc.hash);
 
-	//Truecolor variants of $FG/$BG: $FG24,0xRRGGBB$ and $BG24,0xRRGGBB$.
+	//Truecolor variants of $$FG/$$BG: $$FG24,0xRRGGBB$$ and $$BG24,0xRRGGBB$$.
 	tmph = CAlloc(sizeof(CHashGeneric));
 	tmph->user_data0	= DOCT_FOREGROUND | DOC_TC_CMD_FLAG;
 	tmph->str			= StrNew("FG24");

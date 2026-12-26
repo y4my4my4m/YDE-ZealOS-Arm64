@@ -4,16 +4,7 @@
 
 //Splash exits on input. A positive value adds a timeout in seconds for
 //unattended boots; 0 waits forever.
-#ifdef TARGET_HOST_A64
-//No input hardware on this target: QEMU virt has no PS/2 and USB HID is
-//behind the unmapped PCI ECAM, so waiting for a keypress hides a desktop
-//that is already up. Measured from kernel handover, not from
-//yde_boot_done, so it has to clear the whole boot; YDE_SPLASH_STUCK not
-//firing puts that under 90s.
-#define YDE_SPLASH_SECS		120.0
-#else
 #define YDE_SPLASH_SECS		0.0
-#endif
 #define YDE_SPLASH_STUCK	90.0	//boot did not finish; drop the overlay
 #define YDE_SPLASH_SETTLE	2.0		//settle after boot, see YDESplashDismissTask
 #define YDE_SPLASH_NUDGE	8		//pixels of cursor travel counted as input

@@ -1,82 +1,47 @@
 Cd(__DIR__);;
 
 #include "GrInitA"
-YDEBootMark("gr:GrInitA");
 #include "Gr.HH"
-YDEBootMark("gr:Gr.HH");
 #include "GrExterns"
-YDEBootMark("gr:GrExterns");
 #include "GrGlobals"
-YDEBootMark("gr:GrGlobals");
 #ifdef TARGET_HOST_A64
 #include "GrTextBaseA64"
-YDEBootMark("gr:GrTextBaseA64");
 #include "GrAsmA64"
-YDEBootMark("gr:GrAsmA64");
 #else
 #include "GrTextBase"
-YDEBootMark("gr:GrTextBase");
 #include "GrAsm"
-YDEBootMark("gr:GrAsm");
 #endif
 #include "GrPalette"
-YDEBootMark("gr:GrPalette");
 #include "GrDC"
-YDEBootMark("gr:GrDC");
 #include "GrInitB"
-YDEBootMark("gr:GrInitB");
 #include "GrMath"
-YDEBootMark("gr:GrMath");
 #include "GrScreen"
-YDEBootMark("gr:GrScreen");
 #include "GrBitMap"
-YDEBootMark("gr:GrBitMap");
 #include "GrPrimatives"
-YDEBootMark("gr:GrPrimatives");
 #include "GrComposites"
-YDEBootMark("gr:GrComposites");
 #include "Inflate"
-YDEBootMark("gr:Inflate");
 #include "Deflate"
-YDEBootMark("gr:Deflate");
 #include "GrPNG"
-YDEBootMark("gr:GrPNG");
 #include "GrJPG"
-YDEBootMark("gr:GrJPG");
 #include "GrGIF"
-YDEBootMark("gr:GrGIF");
 #include "GrTGA"
-YDEBootMark("gr:GrTGA");
 #include "GrWEBPTables"
-YDEBootMark("gr:GrWEBPTables");
 #include "GrWEBP"
-YDEBootMark("gr:GrWEBP");
 #include "GrFont"
-YDEBootMark("gr:GrFont");
 #include "ScreenCast"
-YDEBootMark("gr:ScreenCast");
 
 #define SPE_ABORT 	(-1)
 #define SPE_EXIT	0
 #define SPE_CONT	1
 #include "SpriteNew"
-YDEBootMark("gr:SpriteNew");
 #include "GrSpritePlot"
-YDEBootMark("gr:GrSpritePlot");
 #include "SpriteMesh"
-YDEBootMark("gr:SpriteMesh");
 #include "SpriteBitMap"
-YDEBootMark("gr:SpriteBitMap");
 #include "SpriteCode"
-YDEBootMark("gr:SpriteCode");
 #include "SpriteSideBar"
-YDEBootMark("gr:SpriteSideBar");
 #include "SpriteEd"
-YDEBootMark("gr:SpriteEd");
 #include "SpriteMain"
-YDEBootMark("gr:SpriteMain");
 
 #include "GrEnd"
-YDEBootMark("gr:GrEnd");
 
 Cd("..");;

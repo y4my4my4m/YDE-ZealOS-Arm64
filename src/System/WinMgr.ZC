@@ -247,9 +247,24 @@ U0 WinCalcIdles()
 	}
 }
 
+Bool WinMgrOthersReady()
+{//A task on this core can run and is not only waiting for a refresh.
+	CTask *task = Fs->next_task;
+
+	while (task != Fs)
+	{
+		if (task != Gs->idle_task && task->wake_jiffy <= counts.jiffies &&
+			!(task->task_flags & (1 << TASKf_SUSPENDED | 1 << TASKf_AWAITING_MESSAGE | 1 << TASKf_IDLE)))
+			return TRUE;
+		task = task->next_task;
+	}
+
+	return FALSE;
+}
+
 I64 WinMgrSleep(Bool flush_messages = FALSE)
 {
-	I64 timeout_val, message_code=0;
+	I64 timeout_val, message_code=0, start = counts.jiffies;
 	CCtrl	*c;
 	Bool	 que;
 	F64		 t, t_delta;
@@ -352,7 +367,16 @@ I64 WinMgrSleep(Bool flush_messages = FALSE)
 		winmgr.updates++;
 		if (mouse_hard.install_attempts) //Don't call before boot mouse install attempt
 			KbdMouseHandler(FALSE, TRUE);
-		SleepUntil(timeout_val);
+		if (counts.jiffies < timeout_val)
+			SleepUntil(timeout_val);
+		else
+		{//Late already. Tasks with work get as long as the frame took; one Yield
+		//a frame would cost every Print a frame.
+			timeout_val = 2 * counts.jiffies - start;
+			do
+				Yield;
+			while (counts.jiffies < timeout_val && WinMgrOthersReady);
+		}
 	}
 
 	return message_code;
