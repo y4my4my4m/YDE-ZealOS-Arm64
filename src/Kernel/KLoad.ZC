@@ -267,6 +267,9 @@ CZXE *Load(U8 *filename, I64 ld_flags=0, CZXE *zxe_addr=INVALID_PTR)
 		HashGenericAdd(fbuf + 2, HTT_MODULE | HTF_PUBLIC, zxe_addr);
 
 	LoadPass1(zxe_addr(U8 *) + zxe_addr->patch_table_offset, module_base, ld_flags);
+#ifdef TARGET_HOST_A64
+	CodeSync(zxe_addr, size);
+#endif
 	if (!(ld_flags & LDF_JUST_LOAD))
 		LoadPass2(zxe_addr(U8 *) + zxe_addr->patch_table_offset, module_base, ld_flags);
 

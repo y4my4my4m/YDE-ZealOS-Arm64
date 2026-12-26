@@ -53,6 +53,20 @@ public _intern IC_QUEUE_INSERT_REV	U0 QueueInsertRev(CQueue *entry, CQueue *succ
 public _intern IC_QUEUE_REMOVE		U0 QueueRemove(   CQueue *entry); //Remove item from queue.
 
 #help_index "I/O;Processor/IO Port"
+#ifdef TARGET_HOST_A64	//PCI I/O space is memory mapped; see A64PortIO.ZC.
+public extern U16	InU16( I64 port); //Read U16 from I/O port.
+public extern U32	InU32( I64 port); //Read U32 from I/O port.
+public extern U8	InU8(  I64 port); //Read U8 from I/O port.
+public extern U0	OutU16(I64 port,  I64 val); //Write U16 to I/O port.
+public extern U0	OutU32(I64 port,  I64 val); //Write U32 to I/O port.
+public extern U0	OutU8( I64 port,  I64 val); //Write U8 to I/O port.
+public extern U0	RepInU16( U8 *buf, I64 count, I64 port); //Repeated read U16 from I/O port.
+public extern U0	RepInU32( U8 *buf, I64 count, I64 port); //Repeated read U32 from I/O port.
+public extern U0	RepInU8(  U8 *buf, I64 count, I64 port); //Repeated read U8 from I/O port.
+public extern U0	RepOutU16(U8 *buf, I64 count, I64 port); //Repeated write U16 to I/O port.
+public extern U0	RepOutU32(U8 *buf, I64 count, I64 port); //Repeated write U32 to I/O port.
+public extern U0	RepOutU8( U8 *buf, I64 count, I64 port); //Repeated write U8 to I/O port.
+#else
 public _intern IC_IN_U16	U16 InU16( I64 port); //Read U16 from I/O port.
 public _intern IC_IN_U32	U32 InU32( I64 port); //Read U32 from I/O port.
 public _intern IC_IN_U8		U8  InU8(  I64 port); //Read U8 from I/O port.
@@ -65,6 +79,7 @@ public _extern _REP_IN_U8	U0  RepInU8(  U8 *buf, I64 count, I64 port); //Repeate
 public _extern _REP_OUT_U16 U0  RepOutU16(U8 *buf, I64 count, I64 port); //Repeated write U16 to I/O port.
 public _extern _REP_OUT_U32 U0  RepOutU32(U8 *buf, I64 count, I64 port); //Repeated write U32 to I/O port.
 public _extern _REP_OUT_U8	U0  RepOutU8( U8 *buf, I64 count, I64 port); //Repeated write U8 to I/O port.
+#endif
 
 #help_index "Math"
 public _intern IC_ATAN		F64		ATan(F64 d); //Arc Tan (Inverse Tan).
@@ -261,5 +276,6 @@ public _extern SYS_IS_UEFI_BOOTED	Bool	sys_is_uefi_booted;
 public _extern SYS_BOOTLOADER_ID	U8		sys_bootloader_id;
 _extern SYS_RAM_DISTRO_BASE		U64	sys_ram_distro_base;
 _extern SYS_RAM_DISTRO_SIZE		U64	sys_ram_distro_size;
+_extern SYS_BOOT_TIME			I64	sys_boot_time;
 
 #help_index ""

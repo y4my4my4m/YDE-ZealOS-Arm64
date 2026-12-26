@@ -25,10 +25,16 @@ public I64 SysRep(I64 type=SMBIOSt_ALL, I64 handle=0, Bool show_all_flags=FALSE,
 		"No SMBIOS data found.\n";
 		return 0;
 	}
-	header = entry->table_address;
+	header = SMBIOSTable(entry);
 
 	if (!handle && type == 0xFF)
-		"SMBIOS version %d.%d (%d entries)\n", entry->major_version, entry->minor_version, entry->structure_count;
+	{
+		if (!MemCompare(entry, "_SM3_", 5))
+			"SMBIOS version %d.%d\n", entry(CSMBIOS3EntryPoint *)->major_version,
+					entry(CSMBIOS3EntryPoint *)->minor_version;
+		else
+			"SMBIOS version %d.%d (%d entries)\n", entry->major_version, entry->minor_version, entry->structure_count;
+	}
 	while (header->type != 127)
 	{
 		if (handle && header->handle != handle)

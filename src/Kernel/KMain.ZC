@@ -185,6 +185,11 @@ U0 KMain()
 	"TimeCal;\n";
 	TimeCal;
 
+	//USB HID attach, inside BlkDevsInitAll, marks mouse_hard installed.
+	"KbdMouseInit;\n";
+	KbdMouseInit;
+	"MouseInit;\n";
+	MouseInit;
 	"BlkDevsInitAll;\n";
 	BlkDevsInitAll;
 	"\nDiskChange(':');\n";
@@ -216,14 +221,14 @@ U0 KMain()
 						"LBts(&sys_run_level, RLf_MP);");
 	};
 
-	"KbdMouseInit;\n";
-	KbdMouseInit;
-	"MouseInit;\n";
-	MouseInit;
+#ifdef TARGET_HOST_A64	//No 8042. WinMgrSleep drains the key FIFO once this is set.
+	mouse_hard.install_attempts = 1;
+#else
 	"KbdInit;\n";
 	KbdInit;
 	"Spawn(&MouseHardDriverInstall);\n\n";
 	Spawn(&MouseHardDriverInstall);
+#endif
 	"Spawn(&MouseRawWatcher,, \"MouseRawWatcher\");\n";
 	Spawn(&MouseRawWatcher,, "MouseRawWatcher");
 	"Spawn(&UsbTaskMain,, \"USB\");\n";

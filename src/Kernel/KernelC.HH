@@ -362,7 +362,7 @@ public extern I64	 FileWrite(U8 *filename, U8 *fbuf, I64 size, CDate cdt=0, I64 
 public extern CDirEntry *FilesFind(U8 *files_find_mask, I64 fuf_flags=0);
 
 #help_index "File/System"
-extern			CBlkDev			*ATAMount(U8 first_drive_let, I64 type, I64 base0, I64 base1, I64 unit);
+extern			CBlkDev			*ATAMount(U8 first_drive_let, I64 type, I64 port_num);
 extern			I64				 BlkDevAdd(   CBlkDev *bd, I64 prt_num=I64_MIN, Bool whole_drive, Bool make_free);
 extern			U0				 DiskCacheInit(I64 size_in_U8s);
 public extern	U0				 DiskCacheInvalidate(CDrive *drive);
@@ -376,7 +376,7 @@ extern			I64				 AHCIPortSignatureGet(I64 port_num);
 extern			I64				 AHCIAtaBlksRW(		CBlkDev *bd, U8 *buf, I64 blk, I64 count, Bool write);
 extern			I64				 AHCIAtaBlksRead(	CBlkDev *bd, U8 *buf, I64 blk, I64 count);
 extern 			I64				 AHCIAtaBlksWrite(	CBlkDev *bd, U8 *buf, I64 blk, I64 count);
-extern			I64				 AHCIAtapiBlksRead(	CBlkDev *bd, U8 *buf, I64 blk, I64 count);
+extern			I64				 AHCIAtapiBlksRead(	CBlkDev *bd, U8 *buf, I64 blk, I64 count, Bool lock=TRUE);
 extern			Bool			 AHCIAtapiStartStop(CBlkDev *bd, Bool start);
 extern			Bool			 AHCIAtapiBlank(CBlkDev *bd, Bool minimal=TRUE);
 extern			Bool			 DiscEject(U8 drv_let);
@@ -462,7 +462,7 @@ public extern   U0       SysLogToggle();
 public extern	I64		 ExeCmdLine(CCompCtrl *cc);
 public extern	U0		 JobDel(CJob *tmpc);
 public extern	I64		 JobsHandler(I64 run_flags, CTask *task=NULL);
-extern			U0		 ServerCmdLine();
+extern			U0		 ServerCmdLine(I64 dummy=0);
 public extern	U0		 ServerTaskCont();
 public extern	CJob	*TaskExe(CTask *server, CTask *master, U8 *data, I64 flags);
 public extern	U0		 TaskResetAwaitingMessage(CTask *task=NULL);
@@ -523,10 +523,10 @@ extern			U0					 KbdMouseHandler(Bool poll_kbd, Bool poll_mouse);
 extern			U0					 KbdMouseInit();
 extern			I64					 KbdMessagesQueue();
 public extern	U0					 KbdTypeMatic(U8 delay);
-extern			Bool				 MouseHardDriverInstall();
+extern			Bool				 MouseHardDriverInstall(I64 dummy=0);
 public extern	Bool				 MouseHardEnable(Bool val=TRUE);
 public extern	Bool				 MouseRaw(Bool val, CTask *task=NULL);
-public extern	U0	    			 MouseRawReset(Bool val=TRUE);
+public extern	U0	    			 MouseRawReset();
 extern			CMouseRawQueue		*MouseRawQueueFind(CTask *task);
 public extern	I64					 PressAKey();
 public extern	I64					 CharScan();
@@ -661,6 +661,10 @@ public extern U8 *IntEntryGet(I64 irq);
 public extern U8 *IntEntrySet(I64 irq, U0 (*fp_new_handler)(), I64 type=IDTET_IRQ);
 public extern I64 IntEntryAlloc();
 public extern I64 IntEntryFree(I64 irq);
+#ifdef TARGET_HOST_A64
+public extern U0 CodeSync(U8 *addr, I64 size); //Instruction fetch sees what was stored as data only after this.
+public extern U0 PCIIntRoute(I64 pin, I64 vector, I64 cpu_num); //Deliver PCI INTA (pin 0) to INTD to an IntEntrySet vector. 0 masks.
+#endif
 
 #help_index "ScreenCast;Cmd Line (Typically)"
 public extern Bool					ScreenCast(Bool val=ON, Bool just_audio=FALSE, U8 *print_format="B:/Tmp/%X.GR");
@@ -668,6 +672,7 @@ public extern CScreenCastGlobals	screencast;
 
 #help_index "SMBIOS"
 extern Bool SMBIOSEntryScan(CSMBIOSEntryPoint **entry);
+extern CSMBIOSHeader *SMBIOSTable(CSMBIOSEntryPoint *entry);
 extern U8 *SMBIOSStr(CSMBIOSHeader *header, I64 str_num, U8 *default="None");
 extern CSMBIOSHeader *SMBIOSStructGet(I64 type=0xFFFFF, I64 handle=0xFFFFF, CSMBIOSHeader *head=NULL);
 
@@ -696,16 +701,13 @@ public extern					Bool	Kill(       CTask *task, Bool wait=TRUE, Bool just_break=
 public extern					Bool	Suspend(    CTask *task=NULL, Bool state=TRUE);
 _extern _TASK_CONTEXT_RESTORE	U0		TaskContextRestore();
 _extern _TASK_END_NOW			U0		TaskEndNow();
-#ifdef TARGET_HOST_A64
-_extern _A64_TASK_ENTRY			U0		A64TaskEntry(); //Spawn entry thunk, SchedA64.
-#endif
 extern							U0		TaskKillDying();
 public extern					U0		TaskQueueIns(   CTask *task, CTask *pred=NULL);
 public extern					U0		TaskQueueRemove(CTask *task);
 public extern					Bool	TaskValidate(   CTask *task);
 public extern					U0		TaskWait(       CTask *task=NULL, Bool cmd_line_prompt=FALSE);
 public extern					CTask	*User(U8 *format=NULL, ...);
-public extern					U0		UserCmdLine();
+public extern					U0		UserCmdLine(I64 dummy=0);
 public _extern _YIELD			U0		Yield();
 public extern					CTask	*sys_task;
 public extern					I64		sys_num_spawned_tasks;

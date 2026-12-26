@@ -288,7 +288,7 @@ class CUsbEP
 				 xfer_evts;		//transfer events seen, any completion code
 //auto_kind selects the report handler (USB_AUTO_*), dispatched in XhciEventPoll;
 //the ZealC JIT class parser rejects a function-pointer member.
-	U8			*auto_buf;
+	U8			*auto_buf;		//of the transfer being delivered or queued
 	I64			 auto_len,
 				 auto_kind;
 	CXhciTRB	*pending_trb;

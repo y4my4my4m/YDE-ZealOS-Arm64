@@ -340,10 +340,14 @@ U0 RawDumpRegs(CTask *task=NULL)
 	for (j = 0; j < text.cols - RAWDR_COL - 1; j++)
 		'Í';
 
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < TASK_REGS_NUM; i++)
 	{
 		text.raw_col = (i + 1) * text.cols + RAWDR_COL;
+#ifdef TARGET_HOST_A64
+		"ºX%-2d: %016X\n", i, *TaskRegAddr(task, i);
+#else
 		"º%3Z: %016X\n", i, "ST_U64_REGS", *TaskRegAddr(task, i);
+#endif
 	}
 
 	i++;
@@ -390,8 +394,14 @@ U0 DumpRegs(CTask *task=NULL)
 
 	if (!task)
 		task = Fs;
-	for (i = 0; i < 16; i++)
+#ifdef TARGET_HOST_A64
+	for (i = 0; i < TASK_REGS_NUM; i++)
+		"X%-2d: %016X\n", i, *TaskRegAddr(task, i);
+	"RSP: %016X\n", task->rsp;
+#else
+	for (i = 0; i < TASK_REGS_NUM; i++)
 		"%3Z: %016X\n", i, "ST_U64_REGS", *TaskRegAddr(task, i);
+#endif
 	"RIP: %016X\n", task->rip;
 }
 
@@ -434,6 +444,26 @@ CBpt *BptFind(U8 *needle_addr, CTask *haystack_task=NULL, Bool rem=FALSE)
 	return res;
 }
 
+U0 BptIn(CBpt *tmpb)
+{
+#ifdef TARGET_HOST_A64
+	*tmpb->addr(U32 *) = OC_A64_BPT;
+	CodeSync(tmpb->addr, sizeof(U32));
+#else
+	*tmpb->addr = OC_BPT;
+#endif
+}
+
+U0 BptOut(CBpt *tmpb)
+{
+#ifdef TARGET_HOST_A64
+	*tmpb->addr(U32 *) = tmpb->val;
+	CodeSync(tmpb->addr, sizeof(U32));
+#else
+	*tmpb->addr = tmpb->val;
+#endif
+}
+
 Bool BptS(U8 *addr, CTask *task=NULL, Bool live=TRUE)
 {//Set breakpoint.
 	CBpt *tmpb;
@@ -447,13 +477,13 @@ Bool BptS(U8 *addr, CTask *task=NULL, Bool live=TRUE)
 	{
 		tmpb = CAlloc(sizeof(CBpt), task);
 		tmpb->addr	=  addr;
-		tmpb->val	= *addr;
+		tmpb->val	= *addr(U32 *);
 		res = FALSE;
 		tmpb->next	=  task->bpt_list;
 
 		task->bpt_list = tmpb;
 		if (task == Fs && live)
-			*addr = OC_BPT;
+			BptIn(tmpb);
 	}
 	POPFD
 
@@ -473,7 +503,7 @@ Bool BptR(U8 *addr, CTask *task=NULL, Bool live=TRUE, Bool rem=TRUE)
 	if (tmpb = BptFind(addr, task, rem))
 	{
 		if (task == Fs && live)
-			*tmpb->addr = tmpb->val;
+			BptOut(tmpb);
 		res = TRUE;
 		if (rem)
 			Free(tmpb);
@@ -519,7 +549,7 @@ I64 B2(CTask *task=NULL, Bool live=TRUE)
 	{
 		tmpb1 = tmpb->next;
 		if (task == Fs && live)
-			*tmpb->addr = tmpb->val;
+			BptOut(tmpb);
 		Free(tmpb);
 		tmpb = tmpb1;
 		res++;

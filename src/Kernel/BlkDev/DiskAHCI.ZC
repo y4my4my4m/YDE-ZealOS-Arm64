@@ -623,7 +623,7 @@ U8 *AHCIBufferAlign(CBlkDev *bd, U8 *user_buf, I64 buf_size, Bool write)
 
 		return bd->prd_buf;
 	}
-	PCIBtr(&bd->flags, BDF_INTERNAL_BUF);
+	PCIBtr(&bd->flags, BDf_INTERNAL_BUF);
 
 	return user_buf;
 }
@@ -1050,6 +1050,27 @@ U0 AHCIHbaReset()
 	PCIBts(&blkdev.ahci_hba->ghc, AHCI_GHCf_AHCI_ENABLE);
 }
 
+U0 AHCIPortProbe(I64 port_num)
+{//A device sends its signature in its first FIS, and the port takes that only with
+//a receive area. Firmware that boots from elsewhere sets none up.
+	CAHCIPort		*port = &blkdev.ahci_hba->ports[port_num];
+	CFisReceived	*fis;
+	F64				 timeout = tS + 1;
+
+	if (port->signature != AHCI_PxSIG_NONE || port->sata_status & 0xF != AHCI_PxSSTSF_DET_PRESENT)
+		return;
+
+	fis = CAllocAligned(sizeof(CFisReceived), 256, sys_task->code_heap);
+	port->fis_base		 = fis;
+	port->fis_base_upper = 0;
+	PCIBts(&port->command, AHCI_PxCMDf_FRE);
+	while (port->signature == AHCI_PxSIG_NONE && tS < timeout)
+		Sleep(1);
+	AHCIPortCmdStop(port_num);
+	port->fis_base = 0;
+	Free(fis);
+}
+
 U0 AHCIInit()
 {
 	CAHCIHba	*hba;
@@ -1070,6 +1091,9 @@ U0 AHCIInit()
 	hba = dev.uncached_alias + PCIReadU32(bdf.u8[2], bdf.u8[1], bdf.u8[0], PCIR_BASE5) & ~0x1F; //Last 4 bits not part of address.
 	blkdev.ahci_hba = hba;
 
+	//Memory space and bus master. Firmware leaves them off unless it uses the disks.
+	i = PCIReadU32(bdf.u8[2], bdf.u8[1], bdf.u8[0], PCIR_COMMAND);
+	PCIWriteU32(bdf.u8[2], bdf.u8[1], bdf.u8[0], PCIR_COMMAND, i | 6);
 
 	PCIBts(&blkdev.ahci_hba->ghc, AHCI_GHCf_AHCI_ENABLE);
 	"AHCI: GHC.AE set\n";
@@ -1095,6 +1119,7 @@ U0 AHCIInit()
 		if (PCIBt(&hba->ports_implemented, i))
 		{//$BK,1$Make ports idle?$BK,0$
 			port = &hba->ports[i];
+			AHCIPortProbe(i);
 			"AHCI: Port %2d signature 0x%08X ", i, port->signature;
 			if (port->signature == AHCI_PxSIG_ATA || port->signature == AHCI_PxSIG_ATAPI)
 			{
@@ -1191,23 +1216,30 @@ Bool AHCIAtapiRBlks(CDrive *drive, U8 *buf, I64 blk, I64 count)
 	{
 		dvd_buf	= MAlloc(l2 << BLK_SIZE_BITS);
 
-		if (blk <= bd->max_reads)
-			blk2 = 0;
-		else
-			blk2 = FloorU64(blk - bd->max_reads, spc);
+		while (count > 0)
+		{
+			if (blk <= bd->max_reads)
+				blk2 = 0;
+			else
+				blk2 = FloorU64(blk - bd->max_reads, spc);
 
-		if (blk2 + l2 > drive->size + drive->drv_offset)
-			l2 = drive->size + drive->drv_offset - blk2;
+			if (blk2 + l2 > drive->size + drive->drv_offset)
+				l2 = drive->size + drive->drv_offset - blk2;
 
-		n = (l2 + spc - 1) / spc;
+			n = (l2 + spc - 1) / spc;
 
-//		"AHCIAtapiBlksRead(bd, dvd_buf, %d, %d);", blk2 / spc, n;
-		AHCIAtapiBlksRead(bd, dvd_buf, blk2 / spc, n);
+//			"AHCIAtapiBlksRead(bd, dvd_buf, %d, %d);", blk2 / spc, n;
+			AHCIAtapiBlksRead(bd, dvd_buf, blk2 / spc, n);
 
-		if (bd->flags & BDF_READ_CACHE)
-			DiskCacheAdd(drive, dvd_buf, blk2, n * spc);
+			if (bd->flags & BDF_READ_CACHE)
+				DiskCacheAdd(drive, dvd_buf, blk2, n * spc);
 
-		MemCopy(buf, dvd_buf + (blk - blk2) << BLK_SIZE_BITS, count << BLK_SIZE_BITS);
+			n = MinI64(count, blk2 + l2 - blk);
+			MemCopy(buf, dvd_buf + (blk - blk2) << BLK_SIZE_BITS, n << BLK_SIZE_BITS);
+			buf	  += n << BLK_SIZE_BITS;
+			blk	  += n;
+			count -= n;
+		}
 		Free(dvd_buf);
 
 	}

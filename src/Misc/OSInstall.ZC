@@ -570,7 +570,10 @@ Bool DoInstall(Bool prompt_reboot)
 {
 	I64					 res = FALSE, vm_install = TRUE, ch;
 	CSMBIOSSystemInfo	*sys_info = SMBIOSStructGet(SMBIOSt_SYSTEM);
-	U8					*company = SMBIOSStr(sys_info, sys_info->manufacturer);
+	U8					*company = "None";
+
+	if (sys_info)
+		company = SMBIOSStr(sys_info, sys_info->manufacturer);
 
 	if (StrCompare(company, "VMware, Inc.") && StrCompare(company, "innotek GmbH") && StrCompare(company, "QEMU"))
 	{

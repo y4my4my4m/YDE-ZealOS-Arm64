@@ -7,6 +7,11 @@
 
 #define USB_HIDS_MAX		8
 
+//Transfers kept queued per device. Reports arrive while nothing polls; a frame
+//holds the CPU for longer than a key press takes.
+#define USB_HID_REPORTS		8
+#define USB_HID_REPORT_SIZE	16
+
 #define USB_HID_REPEAT_DELAY	0.400
 #define USB_HID_REPEAT_RATE		0.035
 
@@ -53,6 +58,7 @@ class CUsbHid
 	I64		 rep_bits;
 	I64		 last_x, last_y;
 	Bool	 have_last;
+	U8		*reports;		//USB_HID_REPORTS buffers, kept when the device goes
 };
 
 CUsbHid usb_hids[USB_HIDS_MAX];
@@ -80,16 +86,26 @@ I64 usb_hid_to_sc[0x66] = {
 //Modifier bit -> scancode: LCtrl LShift LAlt LGUI RCtrl RShift RAlt RGUI
 I64 usb_hid_mod_sc[8] = {0x1D, 0x2A, 0x38, 0x15B, 0x11D, 0x36, 0x138, 0x15C};
 
+U0 UsbKbdByte(U8 raw_byte)
+{//$LK,"KbdPacketRead",A="MN:KbdPacketRead"$ for a byte from USB. The <CTRL-ALT> callbacks flagged in_irq only run
+//from here; KbdHandler runs the others.
+	static U8  last_raw_byte = 0;
+	static I64 last_sc = 0;
+
+	KbdBuildSC(raw_byte, TRUE, &last_raw_byte, &last_sc);
+	FifoU8Insert(kbd.fifo2, raw_byte);
+}
+
 U0 UsbKbdEmit(I64 sc, I64 up)
 {
 	if (!sc)
 		return;
 	if (sc & 0x100)
-		FifoU8Insert(kbd.fifo2, 0xE0);
+		UsbKbdByte(0xE0);
 	if (up)
-		FifoU8Insert(kbd.fifo2, (sc & 0x7F) | 0x80);
+		UsbKbdByte((sc & 0x7F) | 0x80);
 	else
-		FifoU8Insert(kbd.fifo2, sc & 0x7F);
+		UsbKbdByte(sc & 0x7F);
 }
 
 CUsbHid *UsbHidByEP(CUsbEP *ep)
@@ -455,7 +471,7 @@ U0 UsbHidAttach(CUsbDev *dev, CUsbIf *uif)
 {
 	CUsbHid	*hid = NULL;
 	CUsbEP	*ep	 = NULL, *tmp;
-	U8		*desc;
+	U8		*desc, *reports;
 	I64		 i, n;
 	Bool	 boot;
 
@@ -478,7 +494,12 @@ U0 UsbHidAttach(CUsbDev *dev, CUsbIf *uif)
 		}
 	if (!hid)
 		return;
+	reports = hid->reports;
+	if (!reports)
+		reports = CAllocAligned(USB_HID_REPORTS * USB_HID_REPORT_SIZE,
+								USB_HID_REPORTS * USB_HID_REPORT_SIZE, sys_task->code_heap);
 	MemSet(hid, 0, sizeof(CUsbHid));
+	hid->reports = reports;
 	hid->dev   = dev;
 	hid->ep	   = ep;
 	hid->proto = uif->if_proto;
@@ -522,11 +543,9 @@ U0 UsbHidAttach(CUsbDev *dev, CUsbIf *uif)
 	UsbCtrl(dev, USB_RT_HOST_TO_DEV | USB_RT_CLASS | USB_RT_RECIP_IF,
 			USB_HID_RQ_SET_IDLE, 0, uif->if_num, NULL, 0);
 
-	if (!ep->auto_buf)
-		ep->auto_buf = CAlloc(16, sys_task->code_heap);
 	ep->auto_len = ep->max_packet;
-	if (ep->auto_len > 16)
-		ep->auto_len = 16;
+	if (ep->auto_len > USB_HID_REPORT_SIZE)
+		ep->auto_len = USB_HID_REPORT_SIZE;
 	if (ep->auto_len < 3)
 		ep->auto_len = 3;
 	if (hid->absolute)
@@ -537,6 +556,7 @@ U0 UsbHidAttach(CUsbDev *dev, CUsbIf *uif)
 		ep->auto_kind = USB_AUTO_TABLET;
 		mouse_hard.installed	= TRUE;
 		mouse_hard.irqs_working	= TRUE;
+		mouse_hard.event		= TRUE;	//Moves the pointer to mouse_hard.pos, the middle.
 		SysLog("USB: HID tablet on port %d, %d bits/report.\n", dev->port,
 			   hid->rep_bits);
 	}
@@ -552,11 +572,16 @@ U0 UsbHidAttach(CUsbDev *dev, CUsbIf *uif)
 //installed makes WinMouseUpdate consume these events; irqs_working stops WinMgr polling PS/2.
 		mouse_hard.installed	= TRUE;
 		mouse_hard.irqs_working	= TRUE;
+		mouse_hard.event		= TRUE;	//Moves the pointer to mouse_hard.pos, the middle.
 		usb_mouse_x = sys_framebuffer_width  >> 1;
 		usb_mouse_y = sys_framebuffer_height >> 1;
 		SysLog("USB: HID mouse on port %d.\n", dev->port);
 	}
-	XhciIntQueue(dev, ep);
+	for (i = 0; i < USB_HID_REPORTS; i++)
+	{
+		ep->auto_buf = reports + i * USB_HID_REPORT_SIZE;
+		XhciIntQueue(dev, ep);
+	}
 }
 
 U0 UsbHidDetach(CUsbDev *dev)

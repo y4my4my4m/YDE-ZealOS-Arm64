@@ -222,10 +222,11 @@ CUsbEP *UsbDevEPByDCI(CUsbDev *dev, I64 dci)
 
 U0 XhciIntQueue(CUsbDev *dev, CUsbEP *ep)
 {//Queue one interrupt IN TRB on ep; report dispatched via ep->auto_kind.
-	CXhciGlobals *hc = dev->hc;
+	CXhciGlobals	*hc = dev->hc;
+	I64				 addr = ep->auto_buf;
 
 	XhciLock(hc);
-	ep->pending_trb = XhciRingEnq(ep->ring, ep->auto_buf, 0, ep->auto_len,
+	ep->pending_trb = XhciRingEnq(ep->ring, addr & 0xFFFFFFFF, addr >> 32, ep->auto_len,
 								  (XHCI_TRB_NORMAL << 10) | XHCI_TRBF_IOC | XHCI_TRBF_ISP);
 	hc->db[dev->slot] = ep->dci;
 	XhciUnlock(hc);
@@ -244,26 +245,50 @@ U0 XhciIsocQueue(CUsbDev *dev, CUsbEP *ep, U8 *buf, I64 len)
 	XhciUnlock(hc);
 }
 
-U0 XhciEventPoll(CXhciGlobals *hc=NULL)
-{//Drain one controller's event ring. USB task, or an inline waiter.
-	CXhciTRB	*e;
+U0 XhciEventPoll(CXhciGlobals *hc=NULL, Bool can_wait=TRUE)
+{//Drain one controller's event ring. USB task, or an inline waiter. The debugger
+//and interrupts cannot wait: a ring in use is left alone, and so is anything
+//from an Ethernet frame on, whose delivery allocates.
+	CXhciTRB	*e, *trb;
 	CUsbDev		*dev;
 	CUsbEP		*ep;
 	I64			 type, code, slot, dci, addr, work = FALSE;
 	U64			*erdp;
 
 	if (!hc) hc = usb_xhci;
-	if (!hc->running)
+	if (!hc->running || !can_wait && hc->lock)
 		return;
 	while (LBts(&hc->poll_lock, 0))
+	{
+		if (!can_wait)
+			return;
 		Yield;
+	}
 	while (TRUE)
 	{
 		e = &hc->evt_ring[hc->evt_deq];
 		if ((e->control & 1) != hc->evt_cycle)
 			break;
-		work = TRUE;
 		type = (e->control >> 10) & 0x3F;
+		ep	 = NULL;
+		if (type == XHCI_TRB_EVT_TRANSFER)
+		{
+			slot = (e->control >> 24) & 0xFF;
+			dci  = (e->control >> 16) & 0x1F;
+			code = (e->status >> 24) & 0xFF;
+			if (dev = UsbDevBySlot(slot, hc))
+				ep = UsbDevEPByDCI(dev, dci);
+			if (ep && ep->auto_kind == USB_AUTO_ECM && !can_wait)
+				break;
+		}
+		work = TRUE;
+//Off the ring before delivery: a handler stopped in the debugger is polled past.
+		hc->evt_deq++;
+		if (hc->evt_deq == XHCI_EVT_RING_TRBS)
+		{
+			hc->evt_deq = 0;
+			hc->evt_cycle ^= 1;
+		}
 		switch (type)
 		{
 			case XHCI_TRB_EVT_CMD_DONE:
@@ -275,65 +300,54 @@ U0 XhciEventPoll(CXhciGlobals *hc=NULL)
 				break;
 
 			case XHCI_TRB_EVT_TRANSFER:
-				slot = (e->control >> 24) & 0xFF;
-				dci  = (e->control >> 16) & 0x1F;
-				code = (e->status >> 24) & 0xFF;
-				dev  = UsbDevBySlot(slot, hc);
-				if (dev)
-				{
-					ep = UsbDevEPByDCI(dev, dci);
-					if (ep)
+				if (!ep)
+					break;
+				if (ep->auto_kind)
+				{//Deliver + requeue. Residue lets ECM derive the length.
+					trb = e->lo | e->hi << 32;
+					if ((ep->attr & 3) != USB_EP_TYPE_ISOCH &&
+						ep->ring->trbs <= trb < ep->ring->trbs + XHCI_RING_TRBS)
+						ep->auto_buf = trb->lo | trb->hi << 32;
+					ep->xfer_residue = e->status & 0xFFFFFF;
+					ep->xfer_code	 = code;
+					ep->xfer_evts++;
+					if (code == XHCI_CC_SUCCESS || code == XHCI_CC_SHORT_PKT)
 					{
-						if (ep->auto_kind)
-						{//Deliver + requeue. Residue lets ECM derive the length.
-							ep->xfer_residue = e->status & 0xFFFFFF;
-							ep->xfer_code	 = code;
-							ep->xfer_evts++;
-							if (code == XHCI_CC_SUCCESS || code == XHCI_CC_SHORT_PKT)
-							{
-								switch (ep->auto_kind)
-								{
-									case USB_AUTO_KBD:
-										UsbKbdCB(dev, ep);
-										break;
-									case USB_AUTO_MOUSE:
-										UsbMouseCB(dev, ep);
-										break;
-									case USB_AUTO_TABLET:
-										UsbTabletCB(dev, ep);
-										break;
-									case USB_AUTO_ECM:
-										UsbEcmRxCB(dev, ep);
-										break;
-									case USB_AUTO_AUDIO:
-										UsbAudioTxCB(dev, ep);
-										break;
-								}
-							}
-							if ((ep->attr & 3) == USB_EP_TYPE_ISOCH)
-								XhciIsocQueue(dev, ep, ep->auto_buf, ep->auto_len);
-							else
-								XhciIntQueue(dev, ep);
-						}
-						else
+						switch (ep->auto_kind)
 						{
-							ep->xfer_code	 = code;
-							ep->xfer_residue = e->status & 0xFFFFFF;
-							ep->xfer_done	 = TRUE;
+							case USB_AUTO_KBD:
+								UsbKbdCB(dev, ep);
+								break;
+							case USB_AUTO_MOUSE:
+								UsbMouseCB(dev, ep);
+								break;
+							case USB_AUTO_TABLET:
+								UsbTabletCB(dev, ep);
+								break;
+							case USB_AUTO_ECM:
+								UsbEcmRxCB(dev, ep);
+								break;
+							case USB_AUTO_AUDIO:
+								UsbAudioTxCB(dev, ep);
+								break;
 						}
 					}
+					if ((ep->attr & 3) == USB_EP_TYPE_ISOCH)
+						XhciIsocQueue(dev, ep, ep->auto_buf, ep->auto_len);
+					else
+						XhciIntQueue(dev, ep);
+				}
+				else
+				{
+					ep->xfer_code	 = code;
+					ep->xfer_residue = e->status & 0xFFFFFF;
+					ep->xfer_done	 = TRUE;
 				}
 				break;
 
 			case XHCI_TRB_EVT_PORT_SC:
 				hc->port_change = TRUE;
 				break;
-		}
-		hc->evt_deq++;
-		if (hc->evt_deq == XHCI_EVT_RING_TRBS)
-		{
-			hc->evt_deq = 0;
-			hc->evt_cycle ^= 1;
 		}
 	}
 	if (work)
@@ -372,14 +386,16 @@ I64 XhciCmd(I64 lo, I64 hi, I64 status, I64 control, I64 *_slot=NULL,
 }
 
 I64 XhciXferWait(CUsbEP *ep, F64 timeout_s, CXhciGlobals *hc=NULL)
-{
-	F64 timeout = tS + timeout_s;
+{//A bulk transfer ends sooner than Yield returns: the first mS is polled.
+	F64 start = tS;
 
-	while (!ep->xfer_done && tS < timeout)
+	while (!ep->xfer_done && tS < start + timeout_s)
 	{
-		if (Fs == usb_task || !usb_task)
-			XhciEventPoll(hc);
-		Yield;
+		XhciEventPoll(hc, Fs == usb_task || !usb_task);
+		if (tS < start + 0.001)
+			PAUSE
+		else
+			Yield;
 	}
 	if (!ep->xfer_done)
 		return XHCI_CC_TIMEOUT;

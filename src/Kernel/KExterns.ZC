@@ -11,6 +11,7 @@ import Bool	 Ed(U8 *link_st=NULL, I64 edf_dof_flags=0);
 extern U0 SysErr(U8 *format, ...);
 extern U0 SysLog(U8 *format, ...);
 extern I64 UsbBootInit();
+extern U0 UsbPoll();
 extern U0 UsbBootDriveFallback();
 
 extern I64 MemBIOSTotal();
@@ -30,6 +31,10 @@ extern U8 *Caller(I64 num=1);
 extern U8 *CatPrint(U8 *_dst, U8 *format, ...);
 
 extern Bool Cd(U8 *dirname=NULL, Bool make_dirs=FALSE);
+
+#ifdef TARGET_HOST_A64
+extern U0 CodeSync(U8 *addr, I64 size);
+#endif
 
 extern U0 DebugHelp();
 

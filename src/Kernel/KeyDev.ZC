@@ -160,7 +160,7 @@ U0 CtrlAltD(I64)
 {
 	if (!IsDebugMode)
 	{
-		if (Fs == Gs->idle_task)
+		if (Fs == Gs->idle_task || !keydev.ctrl_alt_ret_addr) //NULL: a USB key, no interrupted task
 			BptS(sys_winmgr_task->rip, sys_winmgr_task);
 		else
 			BptS(*keydev.ctrl_alt_ret_addr);
@@ -184,7 +184,8 @@ U0 CtrlAltN(I64)
 
 U0 CtrlAltT(I64)
 {
-	User;
+	if (!IsDebugMode)
+		User;
 }
 
 U0 CtrlAltV(I64)
@@ -227,6 +228,7 @@ U0 KeyDevInit()
 	keydev.ctrl_alt_no_shift_descs	= CAlloc(26 * sizeof(U8 *));
 	keydev.ctrl_alt_shift_descs		= CAlloc(26 * sizeof(U8 *));
 	keydev.ctrl_alt_in_irq_flags	= 0;
+	keydev.ctrl_alt_ret_addr		= NULL;
 	MemSet(&keydev.put_key_head, 0, sizeof(CKeyDevEntry));
 	QueueInit(&keydev.put_key_head);
 	KeyDevAdd(&KDInputFilterPutKey, &KDInputFilterPutS, 0x40000000, FALSE);

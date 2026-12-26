@@ -578,6 +578,7 @@ class CKernel
 	CVideoInfo		sys_framebuffer_list[VBE_MODES_NUM];
 	U64				sys_ram_distro_base,
 					sys_ram_distro_size;
+	I64				sys_boot_time;
 };
 
 // Bootloader IDs
@@ -648,7 +649,13 @@ class CKernel
 #define PIC_EOI 	0x20 //End of interrupt
 
 //Local Advanced Programmable Interrupt Controller
+#ifdef TARGET_HOST_A64
+//No local APIC. The page under SYS_FIXED_AREA takes the LAPIC_EOI store an
+//interrupt handler ends with.
+#define LAPIC_BASE					0x407FF000
+#else
 #define LAPIC_BASE					0xFEE00000
+#endif
 #define LAPIC_APIC_ID 				(LAPIC_BASE + 0x020)
 #define LAPIC_APIC_VERSION			(LAPIC_BASE + 0x030)
 #define LAPIC_TASK_PRIORITY 		(LAPIC_BASE + 0x080)
@@ -1104,7 +1111,7 @@ public class CHashGlobalVar:CHashSrcSym
 
 #define DOCT_TYPES_NUM			43
 
-//OR'd into a doldoc.hash cmd's user_data0 for $FG24/$BG24. Doc entry stays
+//OR'd into a doldoc.hash cmd's user_data0 for $$FG24/$$BG24. Doc entry stays
 //DOCT_FOREGROUND/BACKGROUND; attr is $LK,"ROPF_TRUE_COLOR",A="MN:ROPF_TRUE_COLOR"$ and holds 0xRRGGBB. Above all DOCT_ values.
 #define DOC_TC_CMD_FLAG 		0x100
 
@@ -1786,6 +1793,7 @@ public class CAutoCompleteDictGlobals
 #define ICF_DEL_PREV_INS		0x040000000
 #define ICF_PREV_DELETED		0x080000000
 #define ICF_DONT_RESTORE		0x100000000
+#define ICF_CARRY				0x200000000 //IC_CARRY reads this one's carry. BackA64.ZC.
 #define ICG_NO_CONVERT_MASK 	0x1FFFFFF00
 
 #define IC_BODY_SIZE	0x83
@@ -1929,6 +1937,7 @@ class CInst
 #define OC_LOCK_PREFIX			0xF0
 #define OC_NOP					0x90
 #define OC_BPT					0xCC
+#define OC_A64_BPT				0xD43E0060	//BRK 0xF003
 #define OC_CALL 				0xE8
 #define OC_JMP_REL8 			0xEB
 #define OC_NOP2 				(OC_NOP << 8 + OC_OP_SIZE_PREFIX)
@@ -1951,6 +1960,13 @@ class CInst
 #define REG_RDI 		7
 #define REG_R8			8
 #define REG_REGS_NUM	16
+#ifdef TARGET_HOST_A64
+#define TASK_REGS_NUM	31			//TaskRegAddr() has x0-x30.
+#define TASK_REGS_NAMES "ST_A64_REGS"
+#else
+#define TASK_REGS_NUM	REG_REGS_NUM
+#define TASK_REGS_NAMES "ST_U64_REGS"
+#endif
 
 #define REG_RIP 		16			//Used by compiler, not really it's num
 //Be careful: RBPu8, RSPu8, RSIu8, RDIu8 are 20-24
@@ -2454,6 +2470,20 @@ class CSMBIOSEntryPoint
 	U8	bcd_revision;
 };
 
+class CSMBIOS3EntryPoint
+{//Section 5.2.2
+	U8	anchor_str[5], // '_SM3_'
+		checksum,
+		length,
+		major_version,
+		minor_version,
+		docrev,
+		entry_point_revision,
+		reserved;
+	U32	table_max_size;
+	U64	table_address;
+};
+
 class CSMBIOSBIOSInfo
 {//Section 7.1 line 922
 	CSMBIOSHeader header;
@@ -2779,6 +2809,7 @@ class CPCIDev
 #define AHCI_PxTFDf_STS_ERR	0 // Error Bit of Status register
 
 //Signature types
+#define AHCI_PxSIG_NONE		0xFFFFFFFF //Reset value: no FIS received yet.
 #define AHCI_PxSIG_ATA		0x00000101
 #define AHCI_PxSIG_ATAPI	0xEB140101
 #define AHCI_PxSIG_SEMB		0xC33C0101 //Enclosure Management Bridge... rare to encounter in wild.
@@ -3981,8 +4012,8 @@ public class CMenu
 class CBpt
 {
 	CBpt	*next;
-	U8		*addr,
-			 val, pad[7];
+	U8		*addr;
+	U32		 val, pad;	//Code replaced at addr: one byte on x86, four on AArch64.
 };
 
 class CExcept
@@ -4221,13 +4252,8 @@ public class CTask //The Fs segment register points to current CTask.
 					*debug_task;
 	CWinScroll		 horz_scroll, vert_scroll;
 
-	//AArch64 task context. That target keeps the resume address in .rip, the
-	//stack in .rsp and the DAIF interrupt mask in .rflags, as x86 keeps RIP,
-	//RSP and RFLAGS, and the ten register variables plus the frame pointer and
-	//the link register here. Its switch is cooperative, so only the registers
-	//a call is allowed to keep are saved and the .rax-.r15 block above is
-	//unused. Present on both targets: sizing it out would need a preprocessor
-	//symbol naming the target, and the x86 cost is 96 bytes a task.
+	//AArch64 task context: the registers a call keeps, with the resume address in
+	//.rip, SP in .rsp and DAIF in .rflags.
 	I64				 a64_x19, a64_x20, a64_x21, a64_x22, a64_x23, a64_x24,
 					 a64_x25, a64_x26, a64_x27, a64_x28, a64_x29, a64_x30;
 
@@ -4293,10 +4319,11 @@ public class CCPU //The Gs segment register points to current CCPU.
 #help_index "Memory/Page Tables"
 #define MEM_MIN_MEG 			256 //256 Meg minimum.
 
-//0x100000 is x86 low memory. AArch64 has none: on QEMU virt the lowest usable
-//region starts at 0x40000000, so the A64 project overrides this before including
-//this header.
-#ifndef SYS_FIXED_AREA
+#ifdef TARGET_HOST_A64
+//QEMU virt's RAM starts at 0x40000000, where the kernel image sits. 8MB in is
+//clear of it.
+#define SYS_FIXED_AREA			0x40800000
+#else
 #define SYS_FIXED_AREA			0x100000
 #endif
 #define SYS_16MEG_AREA_LIMIT	0x1000000

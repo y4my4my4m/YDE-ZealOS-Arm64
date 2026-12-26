@@ -481,6 +481,7 @@ interrupt U0 IRQKbd()
 	}
 	keydev.ctrl_alt_ret_addr = RBPGet()(I64) + 8;
 	KbdPacketRead;
+	keydev.ctrl_alt_ret_addr = NULL;
 }
 
 U0 KbdInit()

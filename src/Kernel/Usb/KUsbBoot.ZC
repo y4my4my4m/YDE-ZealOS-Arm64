@@ -197,6 +197,22 @@ next_hub:;
 
 }
 
+U0 UsbPoll()
+{//Input where the USB task cannot run: the debugger, or an interrupt over a task
+//that does not Yield.
+	I64 n;
+
+	for (n = 0; n < usb_hc_count; n++)
+	{
+		if (IsDebugMode)
+		{//The holders are stopped.
+			LBtr(&usb_hcs[n].poll_lock, 0);
+			LBtr(&usb_hcs[n].lock, 0);
+		}
+		XhciEventPoll(&usb_hcs[n], FALSE);
+	}
+}
+
 U0 UsbTaskMain(I64 dummy=0)
 {//Spawned from $LK,"KMain",A="FF:::/Kernel/KMain.ZC,UsbTaskMain"$.
 	I64 tick = 0, n;
@@ -230,13 +246,6 @@ I64 UsbBootInit()
 {//Called from $LK,"BlkDevsInitAll",A="FF:::/Kernel/BlkDev/DiskAddDev.ZC,UsbBootInit"$ before the kernel config's mount code.
 	I64 i, count = 0;
 
-#ifdef TARGET_HOST_A64
-//Parked. The controller enumerates -- "XHCI #0 at 00:02:0: 8 ports, 64 slots"
-//-- and then device enumeration never completes, leaving the boot task blocked
-//in the scheduler with no fault.
-	no_warn i;
-	return 0;
-#endif
 	if (!XhciInitAll)
 		return 0;
 	Sleep(100);	//let root port connect status settle

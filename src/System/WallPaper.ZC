@@ -245,7 +245,10 @@ CCtrl *TermBttnNew()
 U0 WallPaperInit()
 {
 	CSMBIOSSystemInfo	*sys_info = SMBIOSStructGet(SMBIOSt_SYSTEM);
-	U8					*company = SMBIOSStr(sys_info, sys_info->manufacturer);
+	U8					*company = "None";
+
+	if (sys_info)
+		company = SMBIOSStr(sys_info, sys_info->manufacturer);
 
 	wall->c_bg  = ColorRGB(0x0C, 0x10, 0x18);
 	wall->c_fg  = ColorRGB(0xC8, 0xD4, 0xE8);

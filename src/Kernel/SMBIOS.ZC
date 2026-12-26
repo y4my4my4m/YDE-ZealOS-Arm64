@@ -30,6 +30,14 @@ Bool SMBIOSEntryScan(CSMBIOSEntryPoint **entry)
 	return mem != 0x100000;
 }
 
+CSMBIOSHeader *SMBIOSTable(CSMBIOSEntryPoint *entry)
+{//First structure. entry is either revision of the entry point.
+	if (!MemCompare(entry, "_SM3_", 5))
+		return entry(CSMBIOS3EntryPoint *)->table_address;
+
+	return entry->table_address;
+}
+
 U8 *SMBIOSStr(CSMBIOSHeader *header, I64 str_num, U8 *default="None")
 {//Get string str_num from end of structure (string section).
 	I64 i;
@@ -57,7 +65,7 @@ CSMBIOSHeader *SMBIOSStructGet(I64 type=0xFFFFF, I64 handle=0xFFFFF, CSMBIOSHead
 	{
 		if (!SMBIOSEntryScan(&entry))
 			return NULL;
-		head = entry->table_address;
+		head = SMBIOSTable(entry);
 	}
 	while (head->type != 127)
 	{

@@ -138,7 +138,7 @@ public Bool MouseRaw(Bool val, CTask *task=NULL)
 		old_val = TRUE;
 		if (!MouseRawQueueFind(task))
 		{
-			entry = CAlloc(sizeof(CMouseRawQueue));
+			entry = CAlloc(sizeof(CMouseRawQueue), sys_task); //MouseRawWatcher frees it after task dies
 			entry->task = task;
 			QueueInsertRev(entry, mouse_hard.raw_queue);
 			old_val = FALSE;
