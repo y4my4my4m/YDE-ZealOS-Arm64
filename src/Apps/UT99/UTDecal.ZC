@@ -27,6 +27,11 @@ Bool		ut_decal_scorch_ok	= FALSE;
 U0 UTDecalInit()
 {
 	MemSet(ut_decals, 0, sizeof(ut_decals));
+	if (!ut_decal_ready)
+	{
+		UTTexInit(&ut_decal_blood);
+		UTTexInit(&ut_decal_scorch);
+	}
 	ut_decal_ready = TRUE;
 	ut_decal_blood_ok = UTTexLoadNamed("::/Apps/UT99/System/Botpack.u",
 		"BloodSplat", &ut_decal_blood);

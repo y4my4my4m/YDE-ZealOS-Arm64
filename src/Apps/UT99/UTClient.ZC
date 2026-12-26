@@ -41,49 +41,25 @@ U0 UTClientSetErr(U8 *msg)
 
 U0 UTClientBuildGapNote()
 {
-	U8 *p;
-	I64 n;
-
 	ut_client_gap_note[0] = 0;
 	if (!ut_client_gap_mask)
 	{
 		StrPrint(ut_client_gap_note, "gaps=none");
 		return;
 	}
-	p = ut_client_gap_note;
-	n = 0;
-	p += StrPrint(p, "need:");
+	StrPrint(ut_client_gap_note, "need:");
 	if (ut_client_gap_mask & UT_CLIENT_GAP_LEVEL)
-	{
-		p += StrPrint(p, " Level");
-		n++;
-	}
+		CatPrint(ut_client_gap_note, " Level");
 	if (ut_client_gap_mask & UT_CLIENT_GAP_PLAYER)
-	{
-		p += StrPrint(p, " PlayerPawn");
-		n++;
-	}
+		CatPrint(ut_client_gap_note, " PlayerPawn");
 	if (ut_client_gap_mask & UT_CLIENT_GAP_GAMEINFO)
-	{
-		p += StrPrint(p, " GameInfo");
-		n++;
-	}
+		CatPrint(ut_client_gap_note, " GameInfo");
 	if (ut_client_gap_mask & UT_CLIENT_GAP_HUD)
-	{
-		p += StrPrint(p, " ChallengeHUD");
-		n++;
-	}
+		CatPrint(ut_client_gap_note, " ChallengeHUD");
 	if (ut_client_gap_mask & UT_CLIENT_GAP_UWINDOW)
-	{
-		p += StrPrint(p, " UWindow");
-		n++;
-	}
+		CatPrint(ut_client_gap_note, " UWindow");
 	if (ut_client_gap_mask & UT_CLIENT_GAP_VM)
-	{
-		p += StrPrint(p, " VM");
-		n++;
-	}
-	no_warn n;
+		CatPrint(ut_client_gap_note, " VM");
 }
 
 U0 UTClientProbeGaps()

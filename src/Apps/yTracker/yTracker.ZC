@@ -60,7 +60,7 @@ public U0 yTracker()
 	Fs->draw_it = &TrDrawIt;
 	TrMenuPush;
 
-	tr.play_task = Spawn(&TrPlayTask, , "yTracker Mixer", 1);
+	tr.play_task = Spawn(&TrPlayTask, , "yTracker Mixer", AudioCPU);
 
 	while (!tr.quit)
 	{

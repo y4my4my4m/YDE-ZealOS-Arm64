@@ -453,6 +453,11 @@ U0 ZAMediaSet(U32 *pcm, I64 frames, I64 channels, I64 src_khz, U8 *title)
 	zamp.media.paused = FALSE;
 }
 
+I64 ZADecodeCPU()
+{//Core 0 draws and core 1 mixes.
+	return MinI64(2, mp_count - 1);
+}
+
 U0 ZADecodeTask()
 {//Decode-ahead: pull MP3 frames, linear-resample to 48kHz, append to pcm_data.
 	F64	 phase = 0.0, step;
@@ -513,8 +518,7 @@ U0 ZADecodeTask()
 		phase -= 1152.0;
 		last_l = frame_pcm[1151 * 2];
 		last_r = frame_pcm[1151 * 2 + 1];
-		if (!(zamp.media.pcm_frames & 0x3FFF))
-			Sleep(1);
+		Yield;
 	}
 	Free(frame_pcm);
 	zamp.media.decoding = FALSE;
@@ -702,8 +706,7 @@ U0 ZAOggDecodeTask()
 		last_r = pcm_r[got - 1];
 
 zaog_next:
-		if (!(zamp.media.pcm_frames & 0x3FFF))
-			Sleep(1);
+		Yield;
 	}
 
 	Free(pcm_l);
@@ -792,7 +795,7 @@ Bool ZAOggOpen(U8 *raw, I64 size, U8 *filename)
 	zamp.media.paused  = FALSE;
 
 	zamp.media.decoding = TRUE;
-	zamp.decode_task = Spawn(&ZAOggDecodeTask, NULL, "ZealAmp Ogg Decode", 2);
+	zamp.decode_task = Spawn(&ZAOggDecodeTask, NULL, "ZealAmp Ogg Decode", ZADecodeCPU);
 
 	return TRUE;
 }
@@ -836,7 +839,7 @@ Bool ZAMp3Open(U8 *raw, I64 size, U8 *filename)
 	zamp.media.paused = FALSE;
 	MP3StreamInit(raw, size);
 	zamp.media.decoding = TRUE;
-	zamp.decode_task = Spawn(&ZADecodeTask, NULL, "ZealAmp Decode", 2);
+	zamp.decode_task = Spawn(&ZADecodeTask, NULL, "ZealAmp Decode", ZADecodeCPU);
 
 	return TRUE;
 }
@@ -940,7 +943,7 @@ public U0 ZealAmp()
 		ZAMarqueeSet("No AC97 device - UI demo mode. Add -device AC97,audiodev=snd0 to QEMU *** ");
 
 	Fs->draw_it = &ZADrawPlayer;
-	zamp.feed_task = Spawn(&ZAFeedTask, , "ZealAmp Feed", 1);
+	zamp.feed_task = Spawn(&ZAFeedTask, , "ZealAmp Feed", AudioCPU);
 
 	while (!zamp.quit)
 	{

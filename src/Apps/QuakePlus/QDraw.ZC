@@ -3495,6 +3495,43 @@ class CQSpanK
 	U32	 step4[4];	//112 4*d_izi in every lane
 };
 
+#ifdef TARGET_HOST_A64	//The assembler has no vector instructions.
+U0 QSpanRGBSimd(CQSpanK *k)
+{
+	U32	*crow = k->crow, *tex = k->tex, argb;
+	I32	*zrow = k->zrow, izi[4];
+	I64	 i, j, tx, ty, tw = k->tw, ufx = k->ufx, vfx = k->vfx;
+
+	MemCopy(izi, k->ramp, sizeof(I32) * 4);
+	for (i = 0; i < k->iters; i++)
+	{
+		for (j = 0; j < 4; j++)
+		{
+			tx = ufx >> 16 >> k->mip;
+			if (tx < 0)
+				tx = 0;
+			if (tx > k->tw1)
+				tx = k->tw1;
+			ty = vfx >> 16 >> k->mip;
+			if (ty < 0)
+				ty = 0;
+			if (ty > k->th1)
+				ty = k->th1;
+			argb = tex[ty * tw + tx];
+			if (izi[j] > *zrow && argb)
+			{
+				*crow = argb;
+				*zrow = izi[j];
+			}
+			crow++;
+			zrow++;
+			izi[j] += k->step4[j];
+			ufx += k->dufx;
+			vfx += k->dvfx;
+		}
+	}
+}
+#else
 asm {
 
 _QSPANRGBSIMD::
@@ -3658,6 +3695,7 @@ _QSPANRGBSIMD::
 }
 
 _extern _QSPANRGBSIMD U0 QSpanRGBSimd(CQSpanK *k);
+#endif
 
 //v3: registers only for the gather-to-vector step, branchless CMOV clamps,
 Bool q_opt_simd = FALSE;
