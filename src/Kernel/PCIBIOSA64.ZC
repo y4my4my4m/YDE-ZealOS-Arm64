@@ -1,41 +1,37 @@
-//AArch64 stub. The x86 in PCIBIOS.ZC has no counterpart yet;
-//each export traps with its own immediate.
+//BRK 0xA000 up: no AArch64 version. See utils/arm64host/stubmap.txt.
 asm {
 SYS_PCIBIOS_SERVICE_DIR::
-				BRK			0xA08B
+DU32	0;
 SYS_PCI_SERVICES::
-//The PCI BIOS entry point, read as a U32 by sys_pci_services. QEMU virt has no
-//PCI BIOS and AArch64 has no FarCall32 to reach one, so this stays zero and
-//PCI.ZC takes its direct configuration-space scan instead of the PCIBIOS path.
-//A trapping stub here reads back as the BRK opcode, which is not zero, and every
-//caller then believes a BIOS is present.
+//The PCI BIOS entry point as a U32. Zero, no PCI BIOS, sends PCI.ZC to its scan
+//of configuration space.
 			DU32		0;
 SYS_FIND_PCIBIOS_SERVICE_DIR::
-				BRK			0xA08C
+				BRK			0xA031
 SYS_FIND_PCI_SERVICES::
-				BRK			0xA08D
+				BRK			0xA032
 SYS_PCIBIOS_SERVICE_CALL::
-				BRK			0xA08E
+				BRK			0xA033
 C32_EAX::
-				BRK			0xA08F
+DU32		0;
 C32_EBX::
-				BRK			0xA090
+DU32		0;
 C32_ECX::
-				BRK			0xA091
+DU32		0;
 C32_EDX::
-				BRK			0xA092
+DU32		0;
 C32_ESI::
-				BRK			0xA093
+DU32		0;
 C32_EDI::
-				BRK			0xA094
+DU32		0;
 C32_EFLAGS::
-				BRK			0xA095
+DU32		0;
 C32_RSP::
-				BRK			0xA096
+DU64		0;
 _FAR_CALL32::
-				BRK			0xA097
+				BRK			0xA034
 C32_ADD::
-				BRK			0xA098
+				BRK			0xA035
 }
 
 _extern C32_EAX		U32 c32_eax;
@@ -159,13 +155,7 @@ U0 PCIBIOSWriteU32(I64 bus, I64 dev, I64 fun, I64 rg, I64 val)
 }
 
 I64 PCIBIOSClassFind(I64 class_code, I64 n)
-{//Always -1, which the callers read as "no such device".
-//
-//The x86 version reaches the PCI BIOS through FarCall32, a 32-bit far call into
-//real-mode firmware. AArch64 has no such call and QEMU virt has no PCI BIOS at
-//all: configuration space is ECAM, memory mapped at 0x4010000000. Until that is
-//read here, no PCI device is found, so AHCI, NVMe and xHCI all report nothing
-//and the boot carries on without a disk.
+{//No PCI BIOS. PCIClassFind scans configuration space.
 	no_warn class_code;
 	no_warn n;
 	return -1;

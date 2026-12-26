@@ -1,0 +1,20 @@
+#define A64_CPUS_MAX		8			//GICv2 has 8 target bits.
+#define A64_GICD_SGIR		0x08000F00
+#define A64_SGIRF_OTHERS	0x01000000	//Every core but this one.
+
+//GICv2 has 16 software interrupts for 256 vectors. Number 0 stands for all of
+//them, and the bits set here say which.
+I64 a64_vectors[A64_CPUS_MAX][4];
+
+U0 MPInt(U8 num, I64 cpu_num=1)
+{//Generate interrupt for specified core.
+	if (cpu_num >= mp_count)
+	{
+		if (!Bt(&sys_run_level, RLf_MP))
+			return;
+		else
+			throw('MultCore');
+	}
+	LBts(a64_vectors[cpu_num], num);
+	*A64_GICD_SGIR(U32 *) = 0x10000 << cpu_num;
+}

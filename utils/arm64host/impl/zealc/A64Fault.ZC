@@ -1,0 +1,171 @@
+//Exceptions and the debugger. SYS_A64_FAULT in KStartA64.ZC is INT_FAULT's
+//counterpart and calls into here.
+
+class CA64Regs
+{//Interrupted registers. The first two words make it a frame record.
+//KStartA64.ZC has these offsets as numbers.
+	I64	fp, lr,		//0x000
+		x[31],		//0x010
+		sp,			//0x108
+		pc, spsr,	//0x110
+		esr, far,	//0x120
+		vec, pad;	//0x130
+	F64	d[32];		//0x140
+};
+#assert sizeof(CA64Regs) == 0x240
+#assert A64_FAULT_AREA == 0x4000
+
+#define A64_SPSRf_INT_MASK		7
+#define A64_SPSRf_DEBUG_MASK	9
+#define A64_SPSRf_STEP			21
+
+#define A64_FAULT_ROOM			0x1000	//Least stack Fault2 is started with.
+
+I64 A64FaultNum(CA64Regs *r)
+{//ESR_EL1.EC to an x86 vector: Fault2 and ST_INT_NAMES go by those.
+	if (r->vec & 3)
+		return 0x12;		//SError: Machine Check
+	switch (r->esr >> 26 & 0x3F)
+	{
+		case 0x07:			//FP access
+			return 0x07;
+		case 0x20...0x21:	//Instruction abort
+		case 0x24...0x25:	//Data abort
+			if (r->esr & 0x3F == 0x21)
+				return 0x11;	//Alignment Check
+			return I_PAGE_FAULT;
+		case 0x22:			//PC alignment
+			return 0x11;
+		case 0x26:			//SP alignment
+			return 0x0C;
+		case 0x2C:			//FP exception
+			return 0x10;
+		case 0x30...0x35:	//Breakpoint, step, watchpoint
+			return I_SINGLE_STEP;
+		case 0x3C:			//BRK 0xF000 + n is INT n.
+			if (r->esr & 0xFF00 == 0xF000)
+				return r->esr & 0xFF;
+	}
+
+	return 0x06;			//Invalid Opcode
+}
+
+CA64Regs *A64FaultFrame(CA64Regs *r)
+{//Copy r to the faulting task's stack, below its SP. NULL if the debugger
+//cannot run there. Runs on the core's fault stack.
+	CTask		*task = Fs;
+	U8			*base;
+	CA64Regs	*res = (r->sp - sizeof(CA64Regs)) & ~15;
+
+	if (!TaskValidate(task))
+		return NULL;
+	base = &task->stack->stack_base;
+	if (Bt(&sys_run_level, RLf_COMPILER) && base + A64_FAULT_ROOM <= res &&
+			r->sp <= base + task->stack->stack_size)
+	{
+		MemCopy(res, r, sizeof(CA64Regs));
+		return res;
+	}
+	if (Bt(&sys_run_level, RLf_RAW))
+	{
+		Raw(ON);
+		"\nFault:      0x%02X %Z\nErr Code:   %08X\nRIP:        %08X\nFault Addr: %08X\n",
+			A64FaultNum(r), A64FaultNum(r), "ST_INT_NAMES", r->esr, r->pc, r->far;
+	}
+
+	return NULL;
+}
+
+U0 A64StepSet(Bool val)
+{//MDSCR_EL1.SS and .KDE. OSLAR_EL1 comes out of reset locked, which masks
+//every debug exception but BRK.
+	no_warn val;
+	asm {	LDRB		W9, [X29, 0x10]
+			CMP			W9, 0
+			MOVZ		X10, 0x2001
+			CSEL		X9, X10, XZR, NE
+			MSR			OSLAR_EL1, XZR
+			MSR			MDSCR_EL1, X9
+			ISB
+	}
+}
+
+U0 A64BptsIn(CTask *task)
+{
+	CBpt *tmpb = task->bpt_list;
+
+	if (!Bt(&task->task_flags, TASKf_DISABLE_BPTS))
+		while (tmpb)
+		{
+			BptIn(tmpb);
+			tmpb = tmpb->next;
+		}
+}
+
+U0 A64BptsOut(CTask *task)
+{
+	CBpt *tmpb = task->bpt_list;
+
+	while (tmpb)
+	{
+		BptOut(tmpb);
+		tmpb = tmpb->next;
+	}
+}
+
+U0 A64FaultTask(CA64Regs *r)
+{//Debug the fault r describes, on the faulting task's stack, and leave in r what
+//to resume with. CTask's register block is the debugger's view of r. A command
+//typed there can fault too, so the block goes back to what it was.
+	CTask	*task = Fs;
+	I64		 i, num = A64FaultNum(r), old_x[31], old[3], old_num = task->fault_num;
+	Bool	 serror_mask;
+	U0	   (*fp)();
+
+	if (num >= I_TIMER && num != I_DEBUG)
+	{//INT n
+		fp = IntEntryGet(num);
+		(*fp)();
+		r->pc += 4;
+		return;
+	}
+	serror_mask = Btr(&r->spsr, RFLAGf_TRAP);	//DAIF.A shares bit 8.
+	MemCopy(old, &task->rip, sizeof(old));
+	for (i = 0; i < 31; i++)
+	{
+		old_x[i] = *TaskRegAddr(task, i);
+		*TaskRegAddr(task, i) = r->x[i];
+	}
+	task->rip			 = r->pc;
+	task->rflags		 = r->spsr;
+	task->rsp			 = r->sp;
+	task->fault_num		 = num;
+	task->fault_err_code = r->esr;
+	if (num == I_DEBUG)
+		task->rip += 4;		//INT leaves RIP past itself.
+	else if (num == I_BPT)
+		task->rip++;		//Fault2 steps back over INT3's one byte.
+
+	A64StepSet(FALSE);
+	A64BptsOut(task);
+	Fault2(num, r->esr);
+	A64BptsIn(task);
+
+	r->pc	= task->rip;
+	r->spsr	= task->rflags;
+	r->sp	= task->rsp;
+	if (Btr(&r->spsr, RFLAGf_TRAP))
+	{
+		Btr(&r->spsr, A64_SPSRf_DEBUG_MASK);
+		Bts(&r->spsr, A64_SPSRf_STEP);
+		A64StepSet(TRUE);
+	}
+	BEqual(&r->spsr, RFLAGf_TRAP, serror_mask);
+	for (i = 0; i < 31; i++)
+	{
+		r->x[i] = *TaskRegAddr(task, i);
+		*TaskRegAddr(task, i) = old_x[i];
+	}
+	MemCopy(&task->rip, old, sizeof(old));
+	task->fault_num = old_num;
+}

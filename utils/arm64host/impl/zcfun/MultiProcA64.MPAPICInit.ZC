@@ -1,7 +1,5 @@
 U0 MPAPICInit()
-{//Nothing. Every line of the x86 version is local-APIC: enabling it through
-//LAPIC_SVR, reading its id, programming LDR and DFR, then LTR for the task
-//register. AArch64 has no LAPIC and no task register; the interrupt controller
-//is the GIC, which this kernel does not drive yet, so there is nothing to
-//initialise and nothing that reads what it would have set.
+{//This core's interrupt controller interface and timer. KMain sets up core 0's.
+	if (Gs->num)
+		LapicTimerInit;
 }

@@ -1,0 +1,4 @@
+Bool CMOSIsBcd()
+{//TimeSet takes plain numbers.
+	return FALSE;
+}

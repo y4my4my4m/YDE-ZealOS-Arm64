@@ -1,105 +1,210 @@
 //Generated from utils/arm64host/impl/zealc/ by regen.sh.
 
-//Printf for the AArch64 bring-up, to the serial line and the screen.
-//
-//PL011 on QEMU virt has its data register at 0x09000000 and the firmware has
-//already initialised it, so a byte written there appears on the serial line. A
-//constant address, not a module one, so the MOVZ/MOVK the backend emits for it
-//is correct.
-//
-//The screen half draws into the linear framebuffer Limine leaves behind, using
-//the kernel's own sys_font_std: 256 glyphs, one U64 each, 8x8, row 0 in the low
-//byte and bit 0 leftmost. That is far short of the kernel's text, window and
-//compositor stack, and deliberately so -- it needs nothing but the framebuffer
-//fields ZealBooter fills in, so it works before any of that is up.
-//
-//Definition order matters: ZealC resolves a call at the point it is parsed, so
-//each of these has to come before its caller.
-I64 a64_con_x;
-I64 a64_con_y;
-
-U0 A64FbGlyph(I64 ch, I64 px, I64 py)
-{
-	U8	*fb = sys_framebuffer_addr;
-	U64	 bits = sys_font_std[ch & 0xFF];
-	I64	 x, y, pitch = sys_framebuffer_pitch;
-
-	for (y = 0; y < 8; y++)
-		for (x = 0; x < 8; x++)
-			if (Bt(&bits, y << 3 + x))
-				*(fb + (py + y) * pitch + (px + x) << 2)(U32 *) = 0x00C0C0C0;
+U0 CodeSync(U8 *addr, I64 size)
+{//Clean the D-cache to the point of unification, then invalidate the I-cache.
+//CTR_EL0 has log2 of the line sizes in words: IminLine in 3:0, DminLine in 19:16.
+	asm {	LDR			X9, [X29, 0x10]
+			LDR			X10, [X29, 0x18]
+			ADD			X10, X10, X9			//end
+			MRS			X11, CTR_EL0
+			MOVZ		X12, 4
+			LSR			X13, X11, 16
+			AND			X13, X13, 15
+			LSL			X13, X12, X13			//D line
+			AND			X14, X11, 15
+			LSL			X14, X12, X14			//I line
+			SUB			X15, X13, 1
+			BIC			X15, X9, X15
+@@05:		DC			CVAU, X15
+			ADD			X15, X15, X13
+			CMP			X15, X10
+			BLO			@@05
+			DSB			0xB
+			SUB			X15, X14, 1
+			BIC			X15, X9, X15
+@@10:		IC			IVAU, X15
+			ADD			X15, X15, X14
+			CMP			X15, X10
+			BLO			@@10
+			DSB			0xB
+			ISB
+	}
+	no_warn addr, size;
 }
 
-U0 A64FbPutChar(I64 ch)
-{
-	I64 w = sys_framebuffer_width, h = sys_framebuffer_height;
+//Exceptions and the debugger. SYS_A64_FAULT in KStartA64.ZC is INT_FAULT's
+//counterpart and calls into here.
 
-	if (!sys_framebuffer_addr)
+class CA64Regs
+{//Interrupted registers. The first two words make it a frame record.
+//KStartA64.ZC has these offsets as numbers.
+	I64	fp, lr,		//0x000
+		x[31],		//0x010
+		sp,			//0x108
+		pc, spsr,	//0x110
+		esr, far,	//0x120
+		vec, pad;	//0x130
+	F64	d[32];		//0x140
+};
+#assert sizeof(CA64Regs) == 0x240
+#assert A64_FAULT_AREA == 0x4000
+
+#define A64_SPSRf_INT_MASK		7
+#define A64_SPSRf_DEBUG_MASK	9
+#define A64_SPSRf_STEP			21
+
+#define A64_FAULT_ROOM			0x1000	//Least stack Fault2 is started with.
+
+I64 A64FaultNum(CA64Regs *r)
+{//ESR_EL1.EC to an x86 vector: Fault2 and ST_INT_NAMES go by those.
+	if (r->vec & 3)
+		return 0x12;		//SError: Machine Check
+	switch (r->esr >> 26 & 0x3F)
+	{
+		case 0x07:			//FP access
+			return 0x07;
+		case 0x20...0x21:	//Instruction abort
+		case 0x24...0x25:	//Data abort
+			if (r->esr & 0x3F == 0x21)
+				return 0x11;	//Alignment Check
+			return I_PAGE_FAULT;
+		case 0x22:			//PC alignment
+			return 0x11;
+		case 0x26:			//SP alignment
+			return 0x0C;
+		case 0x2C:			//FP exception
+			return 0x10;
+		case 0x30...0x35:	//Breakpoint, step, watchpoint
+			return I_SINGLE_STEP;
+		case 0x3C:			//BRK 0xF000 + n is INT n.
+			if (r->esr & 0xFF00 == 0xF000)
+				return r->esr & 0xFF;
+	}
+
+	return 0x06;			//Invalid Opcode
+}
+
+CA64Regs *A64FaultFrame(CA64Regs *r)
+{//Copy r to the faulting task's stack, below its SP. NULL if the debugger
+//cannot run there. Runs on the core's fault stack.
+	CTask		*task = Fs;
+	U8			*base;
+	CA64Regs	*res = (r->sp - sizeof(CA64Regs)) & ~15;
+
+	if (!TaskValidate(task))
+		return NULL;
+	base = &task->stack->stack_base;
+	if (Bt(&sys_run_level, RLf_COMPILER) && base + A64_FAULT_ROOM <= res &&
+			r->sp <= base + task->stack->stack_size)
+	{
+		MemCopy(res, r, sizeof(CA64Regs));
+		return res;
+	}
+	if (Bt(&sys_run_level, RLf_RAW))
+	{
+		Raw(ON);
+		"\nFault:      0x%02X %Z\nErr Code:   %08X\nRIP:        %08X\nFault Addr: %08X\n",
+			A64FaultNum(r), A64FaultNum(r), "ST_INT_NAMES", r->esr, r->pc, r->far;
+	}
+
+	return NULL;
+}
+
+U0 A64StepSet(Bool val)
+{//MDSCR_EL1.SS and .KDE. OSLAR_EL1 comes out of reset locked, which masks
+//every debug exception but BRK.
+	no_warn val;
+	asm {	LDRB		W9, [X29, 0x10]
+			CMP			W9, 0
+			MOVZ		X10, 0x2001
+			CSEL		X9, X10, XZR, NE
+			MSR			OSLAR_EL1, XZR
+			MSR			MDSCR_EL1, X9
+			ISB
+	}
+}
+
+U0 A64BptsIn(CTask *task)
+{
+	CBpt *tmpb = task->bpt_list;
+
+	if (!Bt(&task->task_flags, TASKf_DISABLE_BPTS))
+		while (tmpb)
+		{
+			BptIn(tmpb);
+			tmpb = tmpb->next;
+		}
+}
+
+U0 A64BptsOut(CTask *task)
+{
+	CBpt *tmpb = task->bpt_list;
+
+	while (tmpb)
+	{
+		BptOut(tmpb);
+		tmpb = tmpb->next;
+	}
+}
+
+U0 A64FaultTask(CA64Regs *r)
+{//Debug the fault r describes, on the faulting task's stack, and leave in r what
+//to resume with. CTask's register block is the debugger's view of r. A command
+//typed there can fault too, so the block goes back to what it was.
+	CTask	*task = Fs;
+	I64		 i, num = A64FaultNum(r), old_x[31], old[3], old_num = task->fault_num;
+	Bool	 serror_mask;
+	U0	   (*fp)();
+
+	if (num >= I_TIMER && num != I_DEBUG)
+	{//INT n
+		fp = IntEntryGet(num);
+		(*fp)();
+		r->pc += 4;
 		return;
-	if (ch == 10)
-	{
-		a64_con_x = 0;
-		a64_con_y += 8;
 	}
-	else if (ch >= 32)
+	serror_mask = Btr(&r->spsr, RFLAGf_TRAP);	//DAIF.A shares bit 8.
+	MemCopy(old, &task->rip, sizeof(old));
+	for (i = 0; i < 31; i++)
 	{
-		A64FbGlyph(ch, a64_con_x, a64_con_y);
-		a64_con_x += 8;
-		if (a64_con_x + 8 > w)
-		{
-			a64_con_x = 0;
-			a64_con_y += 8;
-		}
+		old_x[i] = *TaskRegAddr(task, i);
+		*TaskRegAddr(task, i) = r->x[i];
 	}
-	//Wraps to the top rather than scrolling: moving a screen of pixels costs
-	//more than it is worth here.
-	if (a64_con_y + 8 > h)
-		a64_con_y = 0;
-}
+	task->rip			 = r->pc;
+	task->rflags		 = r->spsr;
+	task->rsp			 = r->sp;
+	task->fault_num		 = num;
+	task->fault_err_code = r->esr;
+	if (num == I_DEBUG)
+		task->rip += 4;		//INT leaves RIP past itself.
+	else if (num == I_BPT)
+		task->rip++;		//Fault2 steps back over INT3's one byte.
 
-U0 A64PutChar(I64 ch)
-{
-	U8 *uart = 0x09000000;
+	A64StepSet(FALSE);
+	A64BptsOut(task);
+	Fault2(num, r->esr);
+	A64BptsIn(task);
 
-	*uart = ch;
-	A64FbPutChar(ch);
-}
-
-U0 A64PutHex(I64 v)
-{
-	I64 i, d;
-
-	i = 60;
-	while (i >= 0)
+	r->pc	= task->rip;
+	r->spsr	= task->rflags;
+	r->sp	= task->rsp;
+	if (Btr(&r->spsr, RFLAGf_TRAP))
 	{
-		d = (v >> i) & 15;
-		if (d < 10)
-		{
-			A64PutChar('0' + d);
-		}
-		else
-		{
-			A64PutChar('a' + d - 10);
-		}
-		i -= 4;
+		Btr(&r->spsr, A64_SPSRf_DEBUG_MASK);
+		Bts(&r->spsr, A64_SPSRf_STEP);
+		A64StepSet(TRUE);
 	}
+	BEqual(&r->spsr, RFLAGf_TRAP, serror_mask);
+	for (i = 0; i < 31; i++)
+	{
+		r->x[i] = *TaskRegAddr(task, i);
+		*TaskRegAddr(task, i) = old_x[i];
+	}
+	MemCopy(&task->rip, old, sizeof(old));
+	task->fault_num = old_num;
 }
 
-U0 A64Say(I64 tag, I64 v)
-{//One-character tag, value, newline. A character rather than a string because a
-//string constant's address arrives unrelocated and faults on the first read.
-	A64PutChar(tag);
-	A64PutChar('=');
-	A64PutHex(v);
-	A64PutChar(13);
-	A64PutChar(10);
-}
-
-//The hash family, mirroring SYS_HASH_* and _HASH_* in KHashA.ZC.
-//
-//The x86 originals are assembly for the register ABI and for LODSB/LOOP, not
-//for anything the algorithm needs, so this is ZealC and the exported labels are
-//trampolines that move the stack arguments across.
+//The hash family of KHashA.ZC. The exported labels are in KHashAA64.ZC.
 
 I64 A64HashStr(U8 *st)
 {//h = (h << 1) + ch + carry_out_of_bit63, then folded with its own high half.
@@ -130,18 +235,14 @@ Bool A64HashStrEqual(U8 *a, U8 *b)
 CHash *A64HashSTF(U8 *needle_str, CHashTable *table, I64 mask, I64 *instance)
 {//instance counts down across tables, so it is by reference.
 	CHash *tmph;
-	I64	   h, guard;
+	I64	   h;
 
 	if (!*instance)
 		return NULL;
 	h = A64HashStr(needle_str) & table->mask;
 	tmph = table->body[h];
-	guard = 0;
 	while (tmph)
 	{
-		guard++;
-		if (guard > 1 << 16)
-			return NULL;
 		if (tmph->type & mask && A64HashStrEqual(tmph->str, needle_str))
 		{
 			*instance = *instance - 1;
@@ -177,22 +278,12 @@ CHash *A64HashSingleTableFind(U8 *needle_str, CHashTable *table, I64 mask,
 }
 
 CHash **A64HashBucketFind(U8 *needle_str, CHashTable *table)
-{//DEBUG: a mask wider than any table this kernel builds means the CHashTable
-//itself is not what the caller thinks it is. Report it once and stop rather
-//than index off the end of memory.
-	if (table->mask > 0xFFFF)
-	{
-		A64Say('T', table);
-		A64Say('M', table->mask);
-		A64Say('B', table->body);
-		while (TRUE)
-			;
-	}
+{
 	return &table->body[A64HashStr(needle_str) & table->mask];
 }
 
 U0 A64HashAdd(CHash *tmph, CHashTable *table)
-{//No CLI: interrupts are not enabled during AArch64 bring-up.
+{//x86 has interrupts off here. An interrupt finds the list whole at every step.
 	CHash **pp = A64HashBucketFind(tmph->str, table);
 
 	tmph->next = *pp;
@@ -229,16 +320,895 @@ Bool A64HashRemDel(CHash *tmph, CHashTable *table, I64 instance)
 	return FALSE;
 }
 
-//The scheduler's decision half, called from _YIELD in SchedA64.ZC.
+//The heap primitives of Memory/MAllocFree.ZC, which are assembly there.
+
+#assert offset(CMemUsed.size) == offset(CMemUsed.start) - sizeof(I64)
+#assert !offset(CMemUnused.next)
+
+CMemUsed *A64MemUsed(U8 *addr)
+{//MAllocAligned stores a negative size: the offset back to the object it carved.
+	I64 n = addr(I64 *)[-1];
+
+	if (n < 0)
+		addr += n;
+	return addr - offset(CMemUsed.start);
+}
+
+CMemUnused *A64HeapCarve(CHeapCtrl *hc, I64 size)
+{//Cut size bytes off the top of a free list chunk. hc must be locked.
+	CMemUnused	*uum, **prev = &hc->malloc_free_list;
+	CMemBlk		*m, *m1;
+
+	while (uum = *prev)
+	{
+		if (uum->size == size)
+		{
+			*prev = uum->next;
+			return uum;
+		}
+		if (uum->size >= size + sizeof(CMemUnused))
+		{
+			uum->size -= size;
+			return uum(U8 *) + uum->size;
+		}
+		prev = &uum->next;
+	}
+
+	if (!(m = MemPagTaskAlloc((size + 16 * MEM_PAG_SIZE - 1) >> MEM_PAG_BITS, hc)))
+		return NULL;
+	uum = m(U8 *) + sizeof(CMemBlk);
+	uum->size = m->pags << MEM_PAG_BITS - sizeof(CMemBlk) - size;
+
+	//A block that ends where the last one starts absorbs it.
+	m1 = hc->last_mergable;
+	if (m(U8 *) + m->pags << MEM_PAG_BITS == m1(U8 *))
+	{
+		m->pags += m1->pags;
+		QueueRemove(m1);
+	}
+	hc->last_mergable = m;
+
+	uum->next = hc->malloc_free_list;
+	hc->malloc_free_list = uum;
+	return uum(U8 *) + uum->size;
+}
+
+U8 *A64MAlloc(I64 size, CTask *mem_task)
+{//mem_task is a CTask, a CHeapCtrl or NULL for the current task.
+	CHeapCtrl	*hc;
+	CMemUsed	*um = NULL;
+	CMemUnused	*uum;
+	CMemBlk		*m;
+	U8			*res;
+
+	if (!mem_task)
+		mem_task = Fs;
+	if (mem_task->task_signature == TASK_SIGNATURE_VAL)
+		hc = mem_task->data_heap;
+	else
+		hc = mem_task;
+	if (hc->hc_signature != HEAP_CTRL_SIGNATURE_VAL)
+		SysBadMAlloc(hc);
+
+	size = (size + offset(CMemUsed.start) + 7) & ~7;
+	if (0 <= size && size < offset(CMemUsed.start))
+		size = offset(CMemUsed.start);
+
+	PUSHFD
+	CLI
+	while (LBts(&hc->locked_flags, HClf_LOCKED))
+		PAUSE
+	if (size(U64) < MEM_HEAP_HASH_SIZE)
+	{
+		if (uum = hc->heap_hash[size >> 3])
+		{
+			hc->heap_hash[size >> 3] = uum->next;
+			um = uum;
+		}
+		else
+			um = A64HeapCarve(hc, size);
+	}
+	else if (m = MemPagTaskAlloc((size + sizeof(CMemBlk) + MEM_PAG_SIZE - 1)(U64) >> MEM_PAG_BITS, hc))
+	{
+		size = m->pags << MEM_PAG_BITS - sizeof(CMemBlk);
+		um   = m(U8 *) + sizeof(CMemBlk);
+	}
+	if (um)
+	{
+		hc->used_u8s += size;
+#if _CONFIG_HEAP_DEBUG
+		um->next		= (&hc->next_um)(U8 *) - offset(CMemUsed.next);
+		um->last		= hc->last_um;
+		um->last->next	= um;
+		hc->last_um		= um;
+		um->caller1		= Caller(2);
+		um->caller2		= Caller(3);
+#endif
+	}
+	LBtr(&hc->locked_flags, HClf_LOCKED);
+	POPFD
+	if (!um)
+		throw('OutMem', TRUE);
+
+	um->size = size;
+	um->hc   = hc;
+	res = &um->start;
+	if (Bt(&sys_semas[SEMA_HEAPLOG_ACTIVE], 0) && ext[EXT_HEAPLOG_MALLOC])
+		CallExtNum(EXT_HEAPLOG_MALLOC, res);
+	if (sys_heap_init_flag)
+		MemSet(res, sys_heap_init_val, size - offset(CMemUsed.start));
+	return res;
+}
+
+U0 A64Free(U8 *addr)
+{
+	CMemUsed	*um = NULL;
+	CMemUnused	*uum;
+	CHeapCtrl	*hc;
+	I64			 size;
+
+	if (addr)
+		um = A64MemUsed(addr);
+	if (Bt(&sys_semas[SEMA_HEAPLOG_ACTIVE], 0) && ext[EXT_HEAPLOG_FREE])
+	{
+		if (um)
+			CallExtNum(EXT_HEAPLOG_FREE, &um->start);
+		else
+			CallExtNum(EXT_HEAPLOG_FREE, NULL);
+	}
+	if (!um)
+		return;
+
+	hc = um->hc;
+	if (hc->hc_signature != HEAP_CTRL_SIGNATURE_VAL)
+		SysBadFree(addr);
+
+	size = um->size;
+	PUSHFD
+	CLI
+	while (LBts(&hc->locked_flags, HClf_LOCKED))
+		PAUSE
+	hc->used_u8s -= size;
+#if _CONFIG_HEAP_DEBUG
+	um->next->last = um->last;
+	um->last->next = um->next;
+#endif
+	if (size(U64) < MEM_HEAP_HASH_SIZE)
+	{
+		uum = um;
+#if _CONFIG_HEAP_DEBUG
+		uum->caller1 = Caller(2);
+		uum->caller2 = Caller(3);
+#endif
+		uum->next = hc->heap_hash[size >> 3];
+		hc->heap_hash[size >> 3] = uum;
+	}
+	else
+		MemPagTaskFree(um(U8 *) - sizeof(CMemBlk), hc);
+	LBtr(&hc->locked_flags, HClf_LOCKED);
+	POPFD
+}
+
+I64 A64MSize2(U8 *src)
+{
+	if (!src)
+		return 0;
+	return A64MemUsed(src)->size;
+}
+
+I64 A64MSize(U8 *src)
+{
+	if (!src)
+		return 0;
+	return A64MemUsed(src)->size - offset(CMemUsed.start);
+}
+
+CHeapCtrl *A64MHeapCtrl(U8 *src)
+{
+	if (!src)
+		return NULL;
+	return A64MemUsed(src)->hc;
+}
+
+//The x87 routines of KMathA.ZC. AArch64 has square root and the four operations;
+//the rest are Taylor series on an argument reduced far enough that the first
+//omitted term is below half a unit in the last place.
 //
-//x86 keeps all of this in assembly at the tail of _YIELD (Sched.ZC:163-267)
-//because it shares that code with the timer interrupt's context switch. The
-//AArch64 switch is cooperative -- the IRQ vector only advances jiffies -- so
-//nothing here runs at interrupt time and it can be ordinary ZealC.
-//
-//Not ported from that tail: the CTRL-ALT-DEL/N/X/C handling, which needs the
-//keyboard, and the CPUf_RAN_A_TASK accounting, which exists to leave the other
-//cores' interrupts a chance and this single-core port has no use for.
+//_HI and _LO are a constant and what its rounding to an F64 left off.
+
+#define A64M_LN2_HI		0x3FE62E42FEE00000(F64)	//32 bits, so k * A64M_LN2_HI is exact
+#define A64M_LN2_LO		0x3DEA39EF35793C76(F64)
+#define A64M_LN10_HI	0x40026BB1BBB55516(F64)
+#define A64M_LN10_LO	0xBCAF48AD494EA3E9(F64)
+#define A64M_1_LN2_HI	0x3FF71547652B82FE(F64)
+#define A64M_1_LN2_LO	0x3C7777D0FFDA0D24(F64)
+#define A64M_1_LN10_HI	0x3FDBCB7B1526E50E(F64)
+#define A64M_1_LN10_LO	0x3C695355BAAAFAD3(F64)
+#define A64M_2_3_HI		0x3FE5555555555555(F64)
+#define A64M_2_3_LO		0x3C85555555555555(F64)
+#define A64M_SQRT2		0x3FF6A09E667F3BCD(F64)
+#define A64M_2_PI		0x3FE45F306DC9C883(F64)
+#define A64M_PI2_HI		0x3FF921FB54442D18(F64)
+#define A64M_PI2_LO		0x3C91A62633145C07(F64)
+//pi/2 again in 33, 33 and 53 bits. The first two times a k below 2^20 are exact.
+#define A64M_PI2_A		0x3FF921FB54400000(F64)
+#define A64M_PI2_B		0x3DD0B4611A600000(F64)
+#define A64M_PI2_C		0x3BA3198A2E037073(F64)
+#define A64M_NAN		0x7FF8000000000000(F64)
+
+//ATan(i / 8.0)
+F64 a64_atan[9] = {
+	0x0000000000000000(F64), 0x3FBFD5BA9AAC2F6E(F64), 0x3FCF5B75F92C80DD(F64),
+	0x3FD6F61941E4DEF1(F64), 0x3FDDAC670561BB4F(F64), 0x3FE1E00BABDEFEB4(F64),
+	0x3FE4978FA3269EE1(F64), 0x3FE700A7C5784634(F64), 0x3FE921FB54442D18(F64)
+};
+
+F64 A64FltBits(I64 i)
+{
+	return *(&i)(F64 *);
+}
+
+I64 A64BitsFlt(F64 d)
+{
+	return *(&d)(I64 *);
+}
+
+F64 A64Mul2(F64 a, F64 b, F64 *_lo)
+{//a * b exactly, by Dekker's splitting: the rounded product, and its error in *_lo.
+	F64 p = a * b, t, ah, al, bh, bl;
+
+	t  = 134217729.0 * a;	//2^27 + 1
+	ah = t - (t - a);
+	al = a - ah;
+	t  = 134217729.0 * b;
+	bh = t - (t - b);
+	bl = b - bh;
+	*_lo = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+
+	return p;
+}
+
+Bool A64IsNaN(F64 d)
+{
+	return A64BitsFlt(d) & I64_MAX > 0x7FF0000000000000;
+}
+
+F64 A64FMod(F64 a, F64 b)
+{//FPREM. The quotient truncates, so the result has the sign of a.
+//a = m * 2^(em - 1075) and b = n * 2^(en - 1075), m and n integers below 2^53.
+	I64 m = A64BitsFlt(a) & I64_MAX, n = A64BitsFlt(b) & I64_MAX, em = m >> 52, en = n >> 52, k;
+	F64 r;
+
+	if (em == 0x7FF || !n || n > 0x7FF0000000000000)
+		return A64M_NAN;
+	if (m < n)
+		return a;
+	if (em)
+		m = m & 0xFFFFFFFFFFFFF | 0x10000000000000;
+	else
+		em = 1;
+	if (en)
+		n = n & 0xFFFFFFFFFFFFF | 0x10000000000000;
+	else
+		en = 1;
+	m %= n;
+	while (em > en)
+	{
+		k = MinI64(em - en, 10);
+		m = (m << k) % n;
+		em -= k;
+	}
+	if (en > 52)
+		r = A64FltBits((en - 52) << 52);
+	else
+		r = A64FltBits(1 << (en - 1));
+	r *= m;
+	if (a < 0)
+		return -r;
+
+	return r;
+}
+
+F64 A64ExpHL(F64 hi, F64 lo)
+{//e^(hi + lo) = 2^k * e^x, |x| <= ln(2) / 2.
+	I64 k;
+	F64 r, x, c, q;
+
+	if (A64IsNaN(hi))
+		return hi;
+	if (hi > 709.79)
+		return inf;
+	if (hi < -745.14)
+		return 0;
+
+	k = ToI64(Floor(hi * A64M_1_LN2_HI + 0.5));
+	r = hi - k * A64M_LN2_HI;
+	c = lo - k * A64M_LN2_LO;
+	x = r + c;
+	c += r - x;
+
+	q = 1.0 / 6227020800;	//13!
+	q = q * x + 1.0 / 479001600;
+	q = q * x + 1.0 / 39916800;
+	q = q * x + 1.0 / 3628800;
+	q = q * x + 1.0 / 362880;
+	q = q * x + 1.0 / 40320;
+	q = q * x + 1.0 / 5040;
+	q = q * x + 1.0 / 720;
+	q = q * x + 1.0 / 120;
+	q = q * x + 1.0 / 24;
+	q = q * x + 1.0 / 6;
+	q = q * x + 0.5;
+	q = x * x * q + c;
+	r = 1.0 + x;
+	x = r + (((1.0 - r) + x) + q);
+
+	//In two factors: 2^k alone leaves the exponent range before the result does.
+	r = A64FltBits((k / 2 + 1023) << 52);
+	c = A64FltBits((k - k / 2 + 1023) << 52);
+
+	return x * r * c;
+}
+
+F64 A64LnHL(F64 d, F64 *_lo)
+{//ln(d) to about 2^-65, as the sum of the result and *_lo. d is above zero.
+//d = m * 2^k, m in [sqrt(1/2), sqrt(2)); ln(m) = 2 * (s + s^3/3 + s^5/5 + ...),
+//s = (m - 1) / (m + 1), |s| < 0.172.
+	I64 i, k = -1023;
+	F64 m, f, u, ulo, s, slo, z, zlo, p, plo, q, qlo, r, hi;
+
+	if (d == inf)
+	{
+		*_lo = 0;
+		return inf;
+	}
+	if (A64BitsFlt(d) >> 52 == 0)
+	{//Subnormal.
+		d *= 0x4350000000000000(F64);	//2^54
+		k -= 54;
+	}
+	i = A64BitsFlt(d);
+	k += i >> 52;
+	m = A64FltBits(i & 0xFFFFFFFFFFFFF | 0x3FF0000000000000);
+	if (m >= A64M_SQRT2)
+	{
+		m *= 0.5;
+		k++;
+	}
+
+	f	= m - 1.0;
+	u	= m + 1.0;
+	ulo	= m - (u - 1.0);
+	s	= f / u;
+	p	= A64Mul2(s, u, &plo);
+	slo	= (f - p - plo - s * ulo) / u;
+
+	z	= A64Mul2(s, s, &zlo);
+	zlo	+= 2.0 * s * slo;
+	r	= 2.0 / 21;
+	r	= r * z + 2.0 / 19;
+	r	= r * z + 2.0 / 17;
+	r	= r * z + 2.0 / 15;
+	r	= r * z + 2.0 / 13;
+	r	= r * z + 2.0 / 11;
+	r	= r * z + 2.0 / 9;
+	r	= r * z + 2.0 / 7;
+	r	= r * z + 2.0 / 5;
+	r	*= z * z;
+
+	//The cubic term carries both halves; the rest is small enough for one.
+	p	= A64Mul2(z, A64M_2_3_HI, &plo);
+	plo	+= z * A64M_2_3_LO + zlo * A64M_2_3_HI;
+	q	= p + r;
+	plo	+= (p - q) + r;
+	p	= A64Mul2(q, s, &qlo);
+	qlo	+= q * slo + plo * s;
+
+	s	*= 2.0;
+	hi	= s + p;
+	r	= (s - hi) + p + 2.0 * slo + qlo;
+	if (k)
+	{
+		s	= hi;
+		p	= k * A64M_LN2_HI;
+		hi	= p + s;
+		r	+= (p - hi) + s + k * A64M_LN2_LO;
+	}
+	s = hi + r;
+	*_lo = (hi - s) + r;
+
+	return s;
+}
+
+F64 A64LnScale(F64 d, F64 scale_hi, F64 scale_lo)
+{//ln(d) * scale. FYL2X gives -inf for zero and faults to NaN below it.
+	F64 hi, lo, p, plo;
+
+	if (Abs(d) == 0.0)	//== compares bits, and -0.0 has one.
+		return -inf;
+	if (!(d > 0) || A64IsNaN(d))
+		return A64M_NAN;
+	hi = A64LnHL(d, &lo);
+	if (hi == inf)
+		return inf;
+	p = A64Mul2(hi, scale_hi, &plo);
+
+	return p + (plo + lo * scale_hi + hi * scale_lo);
+}
+
+F64 A64Ln(F64 d)
+{
+	return A64LnScale(d, 1.0, 0.0);
+}
+
+F64 A64Log2(F64 d)
+{
+	return A64LnScale(d, A64M_1_LN2_HI, A64M_1_LN2_LO);
+}
+
+F64 A64Log10(F64 d)
+{
+	return A64LnScale(d, A64M_1_LN10_HI, A64M_1_LN10_LO);
+}
+
+F64 A64Exp(F64 d)
+{
+	return A64ExpHL(d, 0.0);
+}
+
+F64 A64Pow10(F64 d)
+{
+	F64 p, lo;
+
+	p = A64Mul2(d, A64M_LN10_HI, &lo);
+
+	return A64ExpHL(p, lo + d * A64M_LN10_LO);
+}
+
+F64 A64Pow(F64 base, F64 power)
+{//SYS_POW: x^0 is 1, 0^y is 0, and a base below zero gives the sign of its odd powers.
+	F64 hi, lo, p, plo;
+
+	if (Abs(power) == 0.0)
+		return 1.0;
+	if (Abs(base) == 0.0)
+		return 0.0;
+	if (A64IsNaN(base) || A64IsNaN(power))
+		return A64M_NAN;
+	hi = A64LnHL(Abs(base), &lo);
+	p  = A64Mul2(hi, power, &plo);
+	p  = A64ExpHL(p, plo + lo * power);
+	if (base < 0 && ToI64(power) & 1)
+		return -p;
+
+	return p;
+}
+
+I64 A64PI2Reduce(F64 *_x, F64 *_lo)
+{//Takes k * pi/2 off *_x and returns k. |*_x + *_lo| <= pi/4 is left.
+	F64 x = *_x, k, r, w, e;
+
+	if (Abs(x) > 9.0e15)	//2^53: k is a whole number below it.
+		x = A64FMod(x, 4.0 * A64M_PI2_HI);
+	k = Floor(x * A64M_2_PI + 0.5);
+	if (Abs(k) < 1048576.0)
+	{
+		e = x - k * A64M_PI2_A;
+		w = k * A64M_PI2_B;
+		r = e - w;
+		w = k * A64M_PI2_C - ((e - r) - w);
+	}
+	else
+	{
+		r = x - A64Mul2(k, A64M_PI2_HI, &e);
+		w = e + k * A64M_PI2_LO;
+	}
+	x = r - w;
+	*_x	 = x;
+	*_lo = (r - x) - w;
+
+	return ToI64(k);
+}
+
+F64 A64SinPoly(F64 x, F64 lo)
+{//sin(x + lo), |x| <= pi/4.
+	F64 z = x * x, v = x * z, r;
+
+	r = 1.0 / 355687428096000;	//17!
+	r = r * z - 1.0 / 1307674368000;
+	r = r * z + 1.0 / 6227020800;
+	r = r * z - 1.0 / 39916800;
+	r = r * z + 1.0 / 362880;
+	r = r * z - 1.0 / 5040;
+	r = r * z + 1.0 / 120;
+
+	return x - ((z * (0.5 * lo - v * r) - lo) + v / 6.0);
+}
+
+F64 A64CosPoly(F64 x, F64 lo)
+{//cos(x + lo), |x| <= pi/4.
+	F64 z = x * x, h = 0.5 * z, w = 1.0 - h, r;
+
+	r = -1.0 / 6402373705728000;	//18!
+	r = r * z + 1.0 / 20922789888000;
+	r = r * z - 1.0 / 87178291200;
+	r = r * z + 1.0 / 479001600;
+	r = r * z - 1.0 / 3628800;
+	r = r * z + 1.0 / 40320;
+	r = r * z - 1.0 / 720;
+	r = r * z + 1.0 / 24;
+
+	return w + (((1.0 - w) - h) + (z * z * r - x * lo));
+}
+
+F64 A64SinQ(F64 d, I64 q)
+{//sin(d + q * pi/2)
+	F64 lo;
+
+	q += A64PI2Reduce(&d, &lo);
+	if (q & 1)
+		d = A64CosPoly(d, lo);
+	else
+		d = A64SinPoly(d, lo);
+	if (q & 2)
+		return -d;
+
+	return d;
+}
+
+F64 A64Tan(F64 d)
+{
+	F64 lo;
+	I64 q = A64PI2Reduce(&d, &lo);
+
+	if (q & 1)
+		return -A64CosPoly(d, lo) / A64SinPoly(d, lo);
+
+	return A64SinPoly(d, lo) / A64CosPoly(d, lo);
+}
+
+F64 A64ATan(F64 d)
+{//atan(a) = atan(c) + atan((a - c) / (1 + a * c)), c the nearest eighth.
+	F64	 a = Abs(d), t, z, r;
+	I64	 i;
+	Bool recip = a > 1.0;
+
+	if (A64IsNaN(d))
+		return d;
+	if (recip)
+		a = 1.0 / a;
+	i = ToI64(a * 8.0 + 0.5);
+	t = i / 8.0;
+	t = (a - t) / (1.0 + a * t);
+	z = t * t;
+	r = 1.0 / 15;
+	r = r * z - 1.0 / 13;
+	r = r * z + 1.0 / 11;
+	r = r * z - 1.0 / 9;
+	r = r * z + 1.0 / 7;
+	r = r * z - 1.0 / 5;
+	r = r * z + 1.0 / 3;
+	r = a64_atan[i] + (t - t * z * r);
+	if (recip)
+		r = A64M_PI2_HI - (r - A64M_PI2_LO);
+	if (d < 0)
+		return -r;
+
+	return r;
+}
+
+F64 A64Arg(F64 x, F64 y)
+{//FPATAN: the angle of (x, y), -pi to pi. -0.0 is on the negative side.
+	F64 r;
+
+	if (Abs(x) == inf && Abs(y) == inf)
+	{
+		x = Sign(x);
+		y = Sign(y);
+	}
+	if (Abs(y) > Abs(x))
+	{
+		r = A64M_PI2_HI;
+		if (y < 0)
+			r = -r;
+		return r - A64ATan(x / y);
+	}
+	if (Abs(x) == 0.0)
+		r = 0.0;
+	else
+		r = A64ATan(y / x);
+	if (x < 0)
+	{
+		if (y < 0)
+			return r - 2.0 * A64M_PI2_HI;
+		return r + 2.0 * A64M_PI2_HI;
+	}
+	if (Abs(x) == 0.0)
+		return y;
+
+	return r;
+}
+
+F64 A64Sign(F64 d)
+{//0 for NaN and both zeros, as FTST. A comparison with 0.0 looks at the bits.
+	I64 i = d(I64) & I64_MAX;
+
+	if (!i || i > 0x7FF0000000000000)
+		return 0.0;
+	if (d(I64) < 0)
+		return -1.0;
+
+	return 1.0;
+}
+
+F64 A64FltOp(I64 ic_code, F64 a, F64 b)
+{//The F64 opcodes with no instruction of their own. Reached through SYS_A64_FLT.
+	switch (ic_code)
+	{
+		case IC_POWER:	return A64Pow(a, b);
+		case IC_MOD:	return A64FMod(a, b);
+		case IC_SIN:	return A64SinQ(a, 0);
+		case IC_COS:	return A64SinQ(a, 1);
+		case IC_TAN:	return A64Tan(a);
+		case IC_ATAN:	return A64ATan(a);
+	}
+
+	return A64M_NAN;
+}
+
+F64 A64D3Dot(CD3 *d1, CD3 *d2)
+{
+	return d1->x * d2->x + d1->y * d2->y + d1->z * d2->z;
+}
+
+F64 A64D3NormSqr(CD3 *d)
+{
+	return A64D3Dot(d, d);
+}
+
+F64 A64D3Norm(CD3 *d)
+{
+	return Sqrt(A64D3Dot(d, d));
+}
+
+CD3 *A64D3Equ(CD3 *dst, F64 x, F64 y, F64 z)
+{
+	dst->x = x;
+	dst->y = y;
+	dst->z = z;
+
+	return dst;
+}
+
+CD3 *A64D3Zero(CD3 *dst)
+{
+	return A64D3Equ(dst, 0.0, 0.0, 0.0);
+}
+
+CD3 *A64D3Copy(CD3 *dst, CD3 *src)
+{
+	return A64D3Equ(dst, src->x, src->y, src->z);
+}
+
+CD3 *A64D3Add(CD3 *sum, CD3 *d1, CD3 *d2)
+{
+	return A64D3Equ(sum, d1->x + d2->x, d1->y + d2->y, d1->z + d2->z);
+}
+
+CD3 *A64D3Sub(CD3 *dif, CD3 *d1, CD3 *d2)
+{
+	return A64D3Equ(dif, d1->x - d2->x, d1->y - d2->y, d1->z - d2->z);
+}
+
+CD3 *A64D3Mul(CD3 *prod, F64 s, CD3 *d)
+{
+	return A64D3Equ(prod, s * d->x, s * d->y, s * d->z);
+}
+
+CD3 *A64D3Div(CD3 *quot, CD3 *d, F64 s)
+{
+	return A64D3Equ(quot, d->x / s, d->y / s, d->z / s);
+}
+
+CD3 *A64D3AddEqu(CD3 *sum, CD3 *d)
+{
+	return A64D3Add(sum, sum, d);
+}
+
+CD3 *A64D3SubEqu(CD3 *dif, CD3 *d)
+{
+	return A64D3Sub(dif, dif, d);
+}
+
+CD3 *A64D3MulEqu(CD3 *prod, F64 s)
+{
+	return A64D3Mul(prod, s, prod);
+}
+
+CD3 *A64D3DivEqu(CD3 *quot, F64 s)
+{
+	return A64D3Div(quot, quot, s);
+}
+
+CD3 *A64D3Cross(CD3 *prod, CD3 *d1, CD3 *d2)
+{
+	return A64D3Equ(prod, d1->y * d2->z - d1->z * d2->y,
+						  d1->z * d2->x - d1->x * d2->z,
+						  d1->x * d2->y - d1->y * d2->x);
+}
+
+F64 A64D3DistSqr(CD3 *d1, CD3 *d2)
+{
+	CD3 d;
+
+	return A64D3NormSqr(A64D3Sub(&d, d1, d2));
+}
+
+F64 A64D3Dist(CD3 *d1, CD3 *d2)
+{
+	return Sqrt(A64D3DistSqr(d1, d2));
+}
+
+CD3 *A64D3Unit(CD3 *d)
+{//A zero vector is left alone.
+	F64 n = A64D3Norm(d);
+
+	if (n != 0.0)
+		A64D3DivEqu(d, n);
+
+	return d;
+}
+
+#define A64_NULL_PAGE	0x407FE000		//RAM, under LAPIC_BASE.
+#define A64_PTE_ADDR	0xFFFFFFFFF000	//Bits 12 to 47 of a descriptor.
+
+I64 *A64PageEntry(U8 *a, I64 *_level)
+{//The TTBR0 descriptor that maps a, or the invalid one that ends the walk.
+//4 KiB granule, 48-bit addresses.
+	I64 level, *res, *table;
+
+	asm {	MRS			X0, TTBR0_EL1 }
+	table = RAXGet & A64_PTE_ADDR;
+	for (level = 0; level < 4; level++)
+	{
+		res = &table[a(I64) >> (39 - 9 * level) & 511];
+		if (level == 3 || *res & 3 != 3)
+			break;
+		table = *res & A64_PTE_ADDR;
+	}
+	*_level = level;
+
+	return res;
+}
+
+U0 A64NullPageMap()
+{//x86 has page 0 mapped with zeros at address 0, so a NULL string is empty there.
+	I64 level, *ram = A64PageEntry(A64_NULL_PAGE, &level), *null = A64PageEntry(NULL, &level);
+
+	if (level != 3)
+		return;
+	MemSet(A64_NULL_PAGE, 0, 0x1000);
+	*null = *ram & ~(A64_PTE_ADDR | 3) | A64_NULL_PAGE | 3;
+	asm {	DSB			0xF
+			TLBI		VMALLE1
+			DSB			0xF
+			ISB }
+}
+
+
+//hw/arm/virt.c VIRT_PCIE_PIO: PCI I/O space as 64K of device memory. ZealBooter
+//assigns BARs from 0x1000 up. Ports below that belong to PC chipset devices,
+//which are absent: they read 0 and drop writes.
+#define A64_PCI_IO_BASE		0x3EFF0000
+#define A64_PCI_IO_FIRST	0x1000
+#define A64_PCI_IO_SIZE		0x10000
+
+U8 *A64Port(I64 port)
+{
+	port &= 0xFFFF;
+	if (port < A64_PCI_IO_FIRST)
+		return NULL;
+
+	return A64_PCI_IO_BASE + port;
+}
+
+U8 InU8(I64 port)
+{
+	U8 *p = A64Port(port);
+
+	if (p)
+		return *p;
+	return 0;
+}
+
+U16 InU16(I64 port)
+{
+	U16 *p = A64Port(port);
+
+	if (p)
+		return *p;
+	return 0;
+}
+
+U32 InU32(I64 port)
+{
+	U32 *p = A64Port(port);
+
+	if (p)
+		return *p;
+	return 0;
+}
+
+U0 OutU8(I64 port, I64 val)
+{//The barrier orders ring and buffer writes ahead of the doorbell.
+	U8 *p = A64Port(port);
+
+	if (p)
+	{
+		asm {	DSB		0xF }
+		*p = val;
+	}
+}
+
+U0 OutU16(I64 port, I64 val)
+{
+	U16 *p = A64Port(port);
+
+	if (p)
+	{
+		asm {	DSB		0xF }
+		*p = val;
+	}
+}
+
+U0 OutU32(I64 port, I64 val)
+{
+	U32 *p = A64Port(port);
+
+	if (p)
+	{
+		asm {	DSB		0xF }
+		*p = val;
+	}
+}
+
+U0 RepInU8(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		*buf++ = InU8(port);
+}
+
+U0 RepInU16(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		*buf(U16 *)++ = InU16(port);
+}
+
+U0 RepInU32(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		*buf(U32 *)++ = InU32(port);
+}
+
+U0 RepOutU8(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		OutU8(port, *buf++);
+}
+
+U0 RepOutU16(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		OutU16(port, *buf(U16 *)++);
+}
+
+U0 RepOutU32(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		OutU32(port, *buf(U32 *)++);
+}
+
+//The tail of _YIELD in Sched.ZC. SchedA64.ZC has the context switch.
 
 U0 A64FsSet(CTask *task)
 {//Fs is TPIDR_EL1 on this target, and ZealC has no syntax for assigning it.
@@ -248,10 +1218,10 @@ U0 A64FsSet(CTask *task)
 }
 
 Bool A64TaskRunnable(CTask *task)
-{//The three tests the x86 walk makes at RESTORE_RSI_TASK2, plus the idle task.
-//Spawn(0) creates that one with a null entry address and only x86's HLT path
-//ever gives it a resume point, so picking it here would branch to zero.
-	if (Bt(&task->task_flags, TASKf_IDLE))
+{//The three tests the x86 walk makes at RESTORE_RSI_TASK2, plus the idle task,
+//whose entry address is NULL. TASKf_IDLE does not identify it: SleepUntil sets
+//that flag on any task for the length of a sleep.
+	if (task == Gs->idle_task)
 		return FALSE;
 	if (Bt(&task->task_flags, TASKf_SUSPENDED))
 		return FALSE;
@@ -262,61 +1232,231 @@ Bool A64TaskRunnable(CTask *task)
 	return TRUE;
 }
 
-CTask *A64SchedNext()
-{//Pick the task Yield switches to. Runs on the outgoing task's stack with
-//interrupts masked and returns with them still masked.
-//
-//The lap starts at the task after the current one, so the caller is considered
-//last and an equal-priority queue goes round.
-	CTask *start = Fs->next_task, *task;
-	Bool   killed;
+#define A64_CTRL_ALT_FLAGS	(1 << CTRL_ALT_DEL | 1 << CTRL_ALT_N | 1 << CTRL_ALT_X | 1 << CTRL_ALT_C)
 
-	//SEMA_SINGLE_USER holds the queue still while one task owns the machine;
-	//x86 tests it at the top of Yield and returns without switching.
-	if (Bt(&sys_semas[SEMA_SINGLE_USER], 0))
-		return Fs;
+CTask *A64CtrlAlt(CTask *next)
+{//HANDLE_SYSF_KEY_EVENT. Returns the task the lap starts at.
+	CTask *task = sys_focus_task;
+
+	if (LBtr(sys_ctrl_alt_flags, CTRL_ALT_DEL))
+		Reboot;
+	if (LBtr(sys_ctrl_alt_flags, CTRL_ALT_N))
+	{
+		TaskFocusNext;
+		return next;
+	}
+	if (LBtr(sys_ctrl_alt_flags, CTRL_ALT_X))
+	{
+		TaskFocusNext;
+		if (!task)
+			return next;
+		if (!Bt(&task->win_inhibit, WIf_SELF_FOCUS))
+			LBts(&task->task_flags, TASKf_KILL_TASK);
+		return task;
+	}
+	if (!LBtr(sys_ctrl_alt_flags, CTRL_ALT_C) || !task)
+		return next;
+	if (Bt(&task->win_inhibit, WIf_SELF_FOCUS))
+		return task;
+	if (LBtr(&task->task_flags, TASKf_BREAK_LOCKED))
+	{
+		LBts(&task->task_flags, TASKf_PENDING_BREAK);
+		return task;
+	}
+	task->rip = &Break;
+	if (!Bt(&task->task_flags, TASKf_BREAK_TO_SHIFT_ESC))
+	{
+		task->wake_jiffy = 0;
+		TaskResetAwaitingMessage(task);
+	}
+
+	return task;
+}
+
+I64 a64_run_jiffy;	//When core 0 switched to the task it runs.
+
+CTask *A64SchedFrom(CTask *start)
+{//First runnable task from start on. Runs on the outgoing task's stack with
+//interrupts masked and returns with them still masked.
+	CTask *task;
+	Bool   killed, waited = FALSE;
 
 	while (TRUE)
 	{
+		if (!Gs->num && *sys_ctrl_alt_flags & A64_CTRL_ALT_FLAGS)
+			start = A64CtrlAlt(start);
 		task	= start;
 		killed	= FALSE;
 		do
 		{
+			if (task == Gs->executive_task && !LBtr(&Gs->cpu_flags, CPUf_RAN_A_TASK) && !waited)
+				break;
 			if (Bt(&task->task_flags, TASKf_KILL_TASK))
-			{//TaskEnd tears Fs down and names its successor, so Fs moves to
-			//the dying task across the call. The queue has changed, so the lap
-			//restarts at that successor rather than carrying on through links
-			//that no longer exist.
+			{//TaskEnd tears Fs down and names its successor. The queue has
+			//changed, so the lap restarts there.
 				A64FsSet(task);
-				task = TaskEnd();
+				task = TaskEnd;
 				A64FsSet(task);
 				start	= task;
 				killed	= TRUE;
 				break;
 			}
 			if (A64TaskRunnable(task))
+			{
+				if (!Gs->num)
+					a64_run_jiffy = counts.jiffies;
+				if (!Bt(&task->rflags, A64_SPSRf_INT_MASK))
+					LBts(&Gs->cpu_flags, CPUf_RAN_A_TASK);
+				task->swap_counter++;
+				Gs->swap_counter++;
+				if (task->bpt_list)
+					A64BptsIn(task);
 				return task;
+			}
 			task = task->next_task;
 		}
 		while (task != start);
 		if (!killed)
-		{//A whole lap and nothing ready: every task is asleep or waiting on a
-		//message, and only the timer or a device can change that. Unmask, wait,
-		//mask again. A busy loop would work too, and would keep the core at
-		//full tilt for the whole of every Sleep.
+		{//Nothing is ready, or all that ran since the last lap has interrupts off,
+		//as TaskWait does. Fs names the idle task meanwhile, which is how A64Irq
+		//tells a wait from work.
+			if (Gs->idle_task)
+				A64FsSet(Gs->idle_task);
 			asm {	STI
 					WFI
 					CLI }
+			waited = TRUE;
 		}
 	}
 }
 
-//The string comparisons StrA.ZC writes in x86 assembly.
-//
-//The originals are assembly for LODSB/SCASB and the flag-carrying compares, not
-//for anything the algorithms need, so these are ZealC and the exported labels
-//in StrAA64.ZC branch straight here. All four return the sign of st1 - st2:
-//positive when st1 sorts after st2, as _STRCOMPARE already does.
+CTask *A64SchedNext()
+{//Pick the task Yield switches to. The caller itself is considered last, so an
+//equal-priority queue goes round.
+	if (Fs->bpt_list)
+		A64BptsOut(Fs);
+	return A64SchedFrom(Fs->next_task);
+}
+
+CTask *A64TaskEnd()
+{//END_RSI_TASK. The rest of the queue is considered from the
+//successor TaskEnd names.
+	A64BptsOut(Fs);
+	A64FsSet(TaskEnd);
+	return A64SchedFrom(Fs);
+}
+
+//A task this long without a Yield has <CTRL-ALT> keys handled over its head.
+#define A64_HOG_JIFFIES		(JIFFY_FREQ / 4)
+
+#define A64_GICC_IAR		0x0C
+#define A64_GICC_EOIR		0x10
+#define A64_IRQ_VECTORS		0		//The software interrupt $LK,"MPInt",A="MN:MPInt"$ raises.
+#define A64_IRQ_TIMER		27		//CNTV's PPI
+
+U0 A64VectorsRun()
+{//Call the handler of each vector left for this core. A handler is an ordinary
+//function here, run with interrupts off.
+	I64	 num, *vectors = a64_vectors[Gs->num];
+	U0 (*fp)();
+
+	for (num = 0; num < 256; num++)
+		if (!(num & 63) && !vectors[num >> 6])
+			num += 63;
+		else if (LBtr(vectors, num))
+		{
+			fp = IntEntryGet(num);
+			(*fp)();
+		}
+}
+
+#define A64_IRQ_PCI			35		//hw/arm/virt.c: INTA to INTD, level triggered.
+
+U8 a64_pci_vectors[4];
+
+U0 PCIIntRoute(I64 pin, I64 vector, I64 cpu_num)
+{//What an I/O APIC redirection entry does on a PC. vector 0 masks the pin.
+	U8	*gicd = 0x08000000;
+	I64	 irq = A64_IRQ_PCI + pin;
+
+	a64_pci_vectors[pin] = vector;
+	*(gicd + 0x800 + irq) = 1 << cpu_num;			//GICD_ITARGETSR
+	if (vector)
+		gicd += 0x100;								//GICD_ISENABLER
+	else
+		gicd += 0x180;								//GICD_ICENABLER
+	*(gicd + irq >> 5 << 2)(U32 *) = 1 << (irq & 31);
+}
+
+U0 A64Irq(CA64Regs *r)
+{//SYS_A64_IRQ in KStartA64.ZC, the counterpart of IRQ_TIMER in KInterrupts.ZC.
+//The interrupted task resumes from r.
+	U8		*gicc = 0x08010000;
+	I64		 irq = *(gicc + A64_GICC_IAR)(U32 *);
+	CTask	*task = Fs;
+	CCPU	*c = Gs;
+	U0	   (*fp)();
+
+	if (A64_IRQ_PCI <= irq & 0x3FF < A64_IRQ_PCI + 4)
+	{
+		fp = IntEntryGet(a64_pci_vectors[irq & 0x3FF - A64_IRQ_PCI]);
+		(*fp)();
+		*(gicc + A64_GICC_EOIR)(U32 *) = irq;
+		return;
+	}
+	if (irq & 0x3FF != A64_IRQ_TIMER)
+	{
+		if (irq & 0x3FF < 1020)		//1020 up are spurious.
+			*(gicc + A64_GICC_EOIR)(U32 *) = irq;
+		if (irq & 0x3FF == A64_IRQ_VECTORS)
+			A64VectorsRun;
+		return;
+	}
+	if (c->num)
+		A64TimerNext;
+	else
+		IntCore0TimerHandler(task);
+	*(gicc + A64_GICC_EOIR)(U32 *) = irq;
+
+	task->rip		= r->pc;
+	task->rflags	= r->spsr;
+	c->total_jiffies++;
+	if (Bt(&task->task_flags, TASKf_IDLE))
+		c->idle_pt_hits++;	//SP is in the stack of the last task that yielded.
+	else
+	{
+		task->rsp = r->sp;
+		task->rbp = r->x[29];
+	}
+	if (c->profiler_timer_irq)
+		(*c->profiler_timer_irq)(task);
+
+	if (c->num || task == c->idle_task || !usb_task || counts.jiffies - a64_run_jiffy < A64_HOG_JIFFIES)
+		return;
+//The USB task is starved as well.
+	keydev.ctrl_alt_ret_addr = &r->pc;
+	UsbPoll;
+	keydev.ctrl_alt_ret_addr = NULL;
+
+//Break returns to its caller under TASKf_BREAK_TO_SHIFT_ESC, and here it has
+//none. The flag waits for a Yield.
+	irq = *sys_ctrl_alt_flags & A64_CTRL_ALT_FLAGS;
+	if (Bt(&task->task_flags, TASKf_BREAK_TO_SHIFT_ESC))
+		Btr(&irq, CTRL_ALT_C);
+	if (irq)
+	{
+		A64CtrlAlt(task);
+		r->pc = task->rip;
+		if (Bt(&task->task_flags, TASKf_KILL_TASK))
+		{
+			r->pc = &TaskEndNow;
+			Bts(&r->spsr, A64_SPSRf_INT_MASK);
+		}
+	}
+}
+
+//The string comparisons of StrA.ZC. The exported labels in StrAA64.ZC branch
+//here. A comparison returns -1, 0 or 1, positive when st1 sorts after st2.
 
 I64 A64ToUpper(I64 ch)
 {

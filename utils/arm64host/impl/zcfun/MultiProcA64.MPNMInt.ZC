@@ -1,0 +1,4 @@
+U0 MPNMInt()
+{//GICv2 has no nonmaskable interrupt: a core with interrupts off runs on.
+	MPIntAll(I_NMI);
+}

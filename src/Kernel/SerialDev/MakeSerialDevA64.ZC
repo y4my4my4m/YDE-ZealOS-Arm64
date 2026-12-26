@@ -1,5 +1,0 @@
-#exe {Cd(__DIR__);};
-#include "KeyboardA64"
-#include "Mouse"
-#include "Message"
-#exe {Cd("..");};

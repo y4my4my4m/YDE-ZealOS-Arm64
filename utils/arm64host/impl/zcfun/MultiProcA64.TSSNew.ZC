@@ -1,25 +1,13 @@
-U0 TSSBusy(I64 tr, Bool val=OFF)
-{//See $LK,"::/Demo/Lectures/Ring3.ZC"$.
-//No TSS on AArch64: nothing marks a task busy, so this is a no-op kept for
-//the x86 callers.
-}
+#define A64_FAULT_AREA	0x4000	//See KStartA64.ZC.
 
 CTSS *TSSNew(I64 cpu_num)
-{//AArch64 has no GDT, no task register and no privilege-stack switch on
-//exception entry -- the vector stubs run on the interrupted task's SP and
-//switch stacks in software. The CTSS survives only as a home for the three
-//interrupt stacks the x86 layout expects; every GDT descriptor write is gone.
+{//No task register on AArch64. st0 is the core's fault area; core 0 uses the one
+//in KStartA64.ZC.
 	CTSS *tss = CAlloc(sizeof(CTSS));
 
-	tss->io_map_offset = offset(CTSS.io_map);
-	MemSet(tss->io_map, 0xFF, 0x10000 / 8);
-
-	tss->st0	= MAlloc(MEM_INTERRUPT_STACK);
-	tss->rsp0	= tss->st0(U8 *) + MSize(tss->st0);
-	tss->st1	= MAlloc(MEM_INTERRUPT_STACK);
-	tss->rsp1	= tss->st1(U8 *) + MSize(tss->st1);
-	tss->st2	= MAlloc(MEM_INTERRUPT_STACK);
-	tss->rsp2	= tss->st2(U8 *) + MSize(tss->st2);
+	no_warn cpu_num;
+	tss->st0	= CAlloc(A64_FAULT_AREA);
+	tss->rsp0	= tss->st0(U8 *) + A64_FAULT_AREA;
 
 	return tss;
 }

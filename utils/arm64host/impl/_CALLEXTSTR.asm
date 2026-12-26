@@ -1,13 +1,6 @@
-//CallExtStr(str, argc, ...). SF_ARG3 onward is the varargs block; it is copied
-//onto the stack so the target sees an ordinary ZealC frame, then the symbol is
-//looked up by name and called.
-//
-//The lookup is HashFind(str, Fs->hash_table, HTT_FUN | HTT_EXPORT_SYS_SYM, 1)
-//through the stack ABI, where x86 uses SYS_HASH_FIND's register ABI. HashFind
-//pops its own arguments, leaving SP back on the copied varargs block.
-//
-//SP arithmetic goes through a general register: the assembler has no
-//SUB SP, SP, Xm form, only the immediate one.
+//CallExtStr(str, ...). Copies the arguments, looks the symbol up with
+//HashFind(str, Fs->hash_table, HTT_FUN | HTT_EXPORT_SYS_SYM, 1) and calls it.
+//HashFind pops its own arguments, which leaves SP on the copied ones.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				STP			X19, X20, [SP, -16]!

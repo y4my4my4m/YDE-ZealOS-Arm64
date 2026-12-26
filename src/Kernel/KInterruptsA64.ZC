@@ -1,16 +1,17 @@
-//AArch64 stub. The x86 in KInterrupts.ZC has no counterpart yet;
-//each export traps with its own immediate.
+//BRK 0xA000 up: no AArch64 version. See utils/arm64host/stubmap.txt.
 asm {
 INT_MP_CRASH_ADDR::
-				BRK			0xA00A
+//Forward reference to work around compiler
+		DU32	&IntMPCrash;
 INT_WAKE::
-				BRK			0xA00B
+				BRK			0xA008
 IRQ_TIMER::
-				BRK			0xA00C
+				BRK			0xA009
 INT_FAULT::
-				BRK			0xA00D
+				BRK			0xA00A
 INT_FAULT_ERR_CODE_BITMAP::
-				BRK			0xA00E
+
+		DU32	0x00027D00, 0, 0, 0, 0, 0, 0, 0;
 }
 
 U8 *IntEntryGet(I64 irq)
@@ -65,11 +66,7 @@ I64 IntEntryAlloc()
 }
 
 U0 IntPICInit()
-{//Nothing. The first half programs the pair of 8259 PICs through port I/O, which
-//AArch64 does not have, and the second writes the local APIC's LVT registers
-//through dev.uncached_alias, which on this target is not mapped to an APIC at
-//all -- the read faults at 0xFEE00000. QEMU virt routes interrupts through a
-//GIC, which this kernel does not drive.
+{//No 8259 and no local APIC. LapicTimerInit sets up the GIC.
 }
 
 U16 PitCh2Read()
@@ -79,31 +76,17 @@ U16 PitCh2Read()
 }
 
 U0 LapicTimerInit()
-{//Arm the generic timer and hand its interrupt to the GICv2 that QEMU virt
-//provides with gic-version=2.
-//
-//The x86 version calibrates the local APIC timer against the PIT; here the
-//counter frequency CNTFRQ_EL0 reports outright (62.5MHz under TCG), so no
-//calibration exists. The virtual counter CNTV counts up from zero; setting
-//CNTV_TVAL_EL0 makes the hardware fire IRQ 27 when it hits zero, then wrap
-//and keep counting -- one shot per write, so the tick handler re-arms it.
-//
-//GICv2 register map on QEMU virt: distributor 0x08000000, CPU interface
-//0x08010000.
+{//The virtual timer raises INTID 27, a private interrupt, once per CNTV_CVAL_EL0
+//or CNTV_TVAL_EL0 write. GICv2 on QEMU virt: distributor 0x08000000, CPU
+//interface 0x08010000.
 	U32 *gicd = 0x08000000;
 	U32 *gicc = 0x08010000;
 
-	//Both groups, distributor and interface. GICD_IGROUPR0 reads back zero
-	//whether the write landed or the register is RAZ/WI, so the group an
-	//interrupt ends up in cannot be told apart here; enabling Group 0 alone
-	//left IRQ 27 pending in GICD_ISPENDR0 and never delivered.
-	gicd[0x000/4] = 3;				//GICD_CTLR: enable Group 0 and Group 1
-	gicc[0x004/4] = 0xFF;			//GICC_PMR: mask off nothing
-	gicc[0x000/4] = 3;				//GICC_CTLR: signal both groups
-	//GICD_ISENABLER: bit 27 enables the virtual timer interrupt (PPI).
-	gicd[0x100/4 + 27/32] = 1 << (27 % 32);
+	gicd[0x000/4] = 3;				//GICD_CTLR: groups 0 and 1. With 0 alone INTID 27 stays pending.
+	gicc[0x004/4] = 0xFF;			//GICC_PMR: every priority
+	gicc[0x000/4] = 3;				//GICC_CTLR: groups 0 and 1
+	gicd[0x100/4] = 1 << 27;		//GICD_ISENABLER0
 
-	//One jiffy from now, forever re-armed by the tick handler.
 	asm {	ISB
 			MRS			X9, CNTFRQ_EL0
 			MOVZ		X10, JIFFY_FREQ
@@ -115,14 +98,7 @@ U0 LapicTimerInit()
 }
 
 U0 IntNop()
-{//Make unplanned IRQs stop by all means!
-//
-//The vector-5 stub in KStartA64 already acknowledged through GICC_IAR and
-//retires exactly what it read by writing GICC_EOIR, so an unplanned interrupt
-//is dropped right there. Nothing to do: the x86 PIC EOIs are gone and the
-//local-APIC EOI store would abort -- dev.uncached_alias maps nothing on this
-//target. Keep it a plain return so the IntEntrySet bookkeeping table can point
-//here safely.
+{//The interrupt is acknowledged and retired before its handler runs.
 }
 
 I64 IntEntryFree(I64 irq)
@@ -143,7 +119,7 @@ interrupt U0 IntDivZero()
 		mp_count = 1;
 		debug.mp_crash->cpu_num = Gs->num;
 		debug.mp_crash->task = Fs;
-		asm { BRK 0xA00F }	//was: MOV RAX, U64 8[RBP]
+		asm { LDR X0, [X29, 8] }
 		debug.mp_crash->rip = RAXGet;
 		debug.mp_crash->message = "Div Zero";
 		debug.mp_crash->message_num = 0;
@@ -154,20 +130,13 @@ interrupt U0 IntDivZero()
 }
 
 U8 *IntFaultHandlersNew()
-{//AArch64 dispatches faults through VBAR_EL1, so there is no per-vector
-//trampoline to build. The x86 version writes 256 PUSH imm8 / JMP rel32 stubs
-//and hands back the block.
+{//VBAR_EL1 points at SYS_A64_VECTORS; there are no per-vector trampolines.
 	return NULL;
 }
 
 U0 IntInit1()
-{//Interrupt handler table.
-//
-//No LIDT: AArch64 vectors through VBAR_EL1, which KStartA64 points at
-//SYS_A64_VECTORS before anything else runs, and that table is 16 fixed entries
-//rather than one descriptor per vector. dev.idt stays as the handler array the
-//IntEntryGet/IntEntrySet bookkeeping uses; without it IntEntrySet writes
-//through null, which is where KbdInit's IntEntrySet(0x21) landed.
+{//dev.idt is only the handler array behind IntEntryGet and IntEntrySet. The CPU
+//vectors through VBAR_EL1.
 	I64 i;
 
 	if (!Gs->num)
@@ -179,8 +148,6 @@ U0 IntInit1()
 }
 
 U0 IntInit2()
-{//Nothing. Every entry it sets is an x86 IDT slot, and the fault handlers it
-//installs come from debug.int_fault_code, the 256 PUSH imm8 / JMP rel32
-//trampolines IntFaultHandlersNew no longer builds. AArch64 faults reach
-//SYS_A64_VECTORS, which reports and halts; dispatching them is not done.
+{//Faults reach Fault2 through SYS_A64_VECTORS.
+	IntEntrySet(I_MP_CRASH, *INT_MP_CRASH_ADDR(U32 *));
 }

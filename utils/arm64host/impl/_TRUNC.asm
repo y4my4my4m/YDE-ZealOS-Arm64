@@ -1,8 +1,5 @@
-//F64 Trunc(F64 d) -- KernelB.HH. FRINTZ rounds toward zero, which is the
-//mode the x86 version selects in the x87 control word before FRNDINT.
-//
-//ZealC carries an F64 in the integer register as its raw bits, so the value
-//moves across to the FP side and back.
+//F64 Trunc(F64 d). FRINTZ rounds toward zero. An F64 is raw bits in the integer
+//registers.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]

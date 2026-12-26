@@ -1,8 +1,5 @@
-//F64 Ceil(F64 d) -- KernelB.HH. FRINTP rounds toward plus infinity, which is the
-//mode the x86 version selects in the x87 control word before FRNDINT.
-//
-//ZealC carries an F64 in the integer register as its raw bits, so the value
-//moves across to the FP side and back.
+//F64 Ceil(F64 d). FRINTP rounds toward plus infinity. An F64 is raw bits in the
+//integer registers.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]

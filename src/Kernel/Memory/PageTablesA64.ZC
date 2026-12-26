@@ -1,31 +1,31 @@
-//AArch64 stub. The x86 in Memory/PageTables.ZC has no counterpart yet;
-//each export traps with its own immediate.
+//BRK 0xA000 up: no AArch64 version. See utils/arm64host/stubmap.txt.
 asm {
 SYS_INIT_PAGE_TABLES::
-				BRK			0xA0A0
+				BRK			0xA036
 SYS_INIT_16MEG_SYS_CODE_BP::
-				BRK			0xA0A1
+				BRK			0xA037
 }
 
 I64 mem_pte_scratch;
 
 I64 *MemPageTable(U8 *a)
-{//No page table walk. AArch64 translation uses TTBR0/TTBR1 and a descriptor
-//format with none of x86's PML layout, and the kernel does not own the tables
-//Limine leaves in place. Callers read a PTE, set cache bits and write it back,
-//so they get a scratch word: the memory type they ask for is whatever the
-//bootloader mapped.
+{//No table walk: Limine owns the tables, and their format is not x86's. Callers
+//read an entry, set cache bits and write it back. They get a scratch word whose
+//present bit says whether a translates; what they store in it goes nowhere.
 	no_warn a;
+	asm {	LDR			X0, [X29, 0x10]
+			AT			S1E1R, X0
+			ISB
+			MRS			X0, PAR_EL1
+	}
+	mem_pte_scratch = ~RAXGet & 1;
 	return &mem_pte_scratch;
 }
 
 #define MSR_IA32_PAT	0x277
 
 U0 PATInit()
-{//Nothing. IA32_PAT selects the cache type each page table entry's PAT/PCD/PWT
-//bits name; AArch64 carries the memory type in MAIR_EL1 and the descriptor's
-//AttrIndx, which Limine has already programmed. The kernel does not own those
-//tables, so there is nothing here to set.
+{//Memory types are in MAIR_EL1 and the descriptors' AttrIndx.
 }
 
 U0 MemWriteCombineSet(U8 *base, I64 size)

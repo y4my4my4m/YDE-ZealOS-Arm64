@@ -1,5 +1,4 @@
-//StrA.ZC:101. Takes the character in AL and returns it there, so on this target
-//it is the low byte of x0. Called only from assembly.
+//The character is in AL on x86: the low byte of X0, in and out.
 				AND			X1, X0, 0xFF
 				SUB			X2, X1, 'a'
 				CMP			X2, 'z' - 'a'

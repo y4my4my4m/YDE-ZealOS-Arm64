@@ -1,5 +1,5 @@
-//I64 MemCompare(U8 *ptr1, U8 *ptr2, I64 count) -- KernelB.HH:134. Returns the
-//difference of the first bytes that differ, zero when the runs match.
+//I64 MemCompare(U8 *ptr1, U8 *ptr2, I64 count). The difference of the first
+//bytes that differ, zero when the runs match.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X1, [X29, 0x10]

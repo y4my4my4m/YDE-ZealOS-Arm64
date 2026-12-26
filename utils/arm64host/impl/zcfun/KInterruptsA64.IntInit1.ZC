@@ -1,11 +1,6 @@
 U0 IntInit1()
-{//Interrupt handler table.
-//
-//No LIDT: AArch64 vectors through VBAR_EL1, which KStartA64 points at
-//SYS_A64_VECTORS before anything else runs, and that table is 16 fixed entries
-//rather than one descriptor per vector. dev.idt stays as the handler array the
-//IntEntryGet/IntEntrySet bookkeeping uses; without it IntEntrySet writes
-//through null, which is where KbdInit's IntEntrySet(0x21) landed.
+{//dev.idt is only the handler array behind IntEntryGet and IntEntrySet. The CPU
+//vectors through VBAR_EL1.
 	I64 i;
 
 	if (!Gs->num)

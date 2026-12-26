@@ -1,5 +1,4 @@
-//U8 *MemSet(U8 *dst, I64 val, I64 count) -- KernelB.HH:136.
-//Returns dst advanced past the fill, as the x86 REP_STOSB form does.
+//U8 *MemSet(U8 *dst, I64 val, I64 count). Returns dst past the fill.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]

@@ -1,54 +1,54 @@
-//AArch64 stub. The x86 in KMathA.ZC has no counterpart yet;
-//each export traps with its own immediate.
+//BRK 0xA000 up: no AArch64 version. See utils/arm64host/stubmap.txt.
 asm {
 _D3_NORM::
-				BRK			0xA011
+				B			A64D3Norm
 _D3_NORM_SQR::
-				BRK			0xA012
+				B			A64D3NormSqr
 _D3_DIST::
-				BRK			0xA013
+				B			A64D3Dist
 _D3_DIST_SQR::
-				BRK			0xA014
+				B			A64D3DistSqr
 _D3_CROSS::
-				BRK			0xA015
+				B			A64D3Cross
 _D3_DOT::
-				BRK			0xA016
+				B			A64D3Dot
 _D3_ADD::
-				BRK			0xA017
+				B			A64D3Add
 _D3_SUB::
-				BRK			0xA018
+				B			A64D3Sub
 _D3_MUL::
-				BRK			0xA019
+				B			A64D3Mul
 _D3_DIV::
-				BRK			0xA01A
+				B			A64D3Div
 _D3_ZERO::
-				BRK			0xA01B
+				B			A64D3Zero
 _D3_COPY::
-				BRK			0xA01C
+				B			A64D3Copy
 _D3_EQU::
-				BRK			0xA01D
+				B			A64D3Equ
 _D3_ADD_EQU::
-				BRK			0xA01E
+				B			A64D3AddEqu
 _D3_SUB_EQU::
-				BRK			0xA01F
+				B			A64D3SubEqu
 _D3_MUL_EQU::
-				BRK			0xA020
+				B			A64D3MulEqu
 _D3_DIV_EQU::
-				BRK			0xA021
+				B			A64D3DivEqu
 _D3_UNIT::
-				BRK			0xA022
+				B			A64D3Unit
 _SQR::
-				BRK			0xA023
+				LDR			X0, [SP], 8
+				FMOV		D0, X0
+				FMUL		D0, D0, D0
+				FMOV		X0, D0
+				RET			X30
 _SIGN::
-				BRK			0xA024
+				B			A64Sign
 _ARG::
-				BRK			0xA025
+				B			A64Arg
 _ROUND::
-//F64 Round(F64 d) -- KernelB.HH. FRINTN rounds to nearest, ties to even, which is the
-//mode the x86 version selects in the x87 control word before FRNDINT.
-//
-//ZealC carries an F64 in the integer register as its raw bits, so the value
-//moves across to the FP side and back.
+//F64 Round(F64 d). FRINTN rounds to nearest, ties to even. An F64 is raw bits in
+//the integer registers.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -60,11 +60,8 @@ _ROUND::
 				ADD			SP, SP, 8
 				RET			X30
 _TRUNC::
-//F64 Trunc(F64 d) -- KernelB.HH. FRINTZ rounds toward zero, which is the
-//mode the x86 version selects in the x87 control word before FRNDINT.
-//
-//ZealC carries an F64 in the integer register as its raw bits, so the value
-//moves across to the FP side and back.
+//F64 Trunc(F64 d). FRINTZ rounds toward zero. An F64 is raw bits in the integer
+//registers.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -76,11 +73,8 @@ _TRUNC::
 				ADD			SP, SP, 8
 				RET			X30
 _FLOOR::
-//F64 Floor(F64 d) -- KernelB.HH. FRINTM rounds toward minus infinity, which is the
-//mode the x86 version selects in the x87 control word before FRNDINT.
-//
-//ZealC carries an F64 in the integer register as its raw bits, so the value
-//moves across to the FP side and back.
+//F64 Floor(F64 d). FRINTM rounds toward minus infinity. An F64 is raw bits in
+//the integer registers.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -92,11 +86,8 @@ _FLOOR::
 				ADD			SP, SP, 8
 				RET			X30
 _CEIL::
-//F64 Ceil(F64 d) -- KernelB.HH. FRINTP rounds toward plus infinity, which is the
-//mode the x86 version selects in the x87 control word before FRNDINT.
-//
-//ZealC carries an F64 in the integer register as its raw bits, so the value
-//moves across to the FP side and back.
+//F64 Ceil(F64 d). FRINTP rounds toward plus infinity. An F64 is raw bits in the
+//integer registers.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -108,49 +99,38 @@ _CEIL::
 				ADD			SP, SP, 8
 				RET			X30
 SYS_POW::
-				BRK			0xA026
+				BRK			0xA00D
 _POW::
-				BRK			0xA027
+				B			A64Pow
 _POW10::
-//F64 Pow10(F64 d) -- KernelB.HH:107. Returns 1.0 regardless of d.
-//
-//A placeholder, not an implementation. The F64 group is not lowered at all yet,
-//so nothing that reaches here can produce a correct number anyway; returning 1.0
-//keeps the caller running instead of trapping. Pow10 is used to scale digits
-//when formatting floats, so float output will be wrong until F64 lands. Nothing
-//on the boot path depends on the value.
-//
-//ZealC carries an F64 in the integer return register as its raw bits, so this is
-//just the bit pattern of 1.0.
-				MOVZ		X0, 0x3FF0, LSL 48
-				ADD			SP, SP, 8
-				RET			X30
+				B			A64Pow10
 _EXP::
-				BRK			0xA028
+				B			A64Exp
 _LOG10::
-//F64 Log10(F64 d) -- KernelB.HH:104. Returns 0.0 regardless of d.
-//
-//A placeholder, like _POW10. AArch64 has no logarithm instruction, so a real
-//one is a polynomial and its own piece of work. StrPrintJoin uses this only to
-//pick the decimal exponent for %f -- n = Floor(Log10(d)) -- so float output
-//carries the wrong exponent until it lands. The digit loops are bounded by the
-//requested precision, so zero does not spin them.
-//
-//ZealC carries an F64 in the integer return register as its raw bits, and 0.0
-//is all zeroes.
-				MOVZ		X0, 0
+				B			A64Log10
+_LOG2::
+				B			A64Log2
+_LN::
+				B			A64Ln
+_FLDCW::
+//U0 Fldcw(U16 w). No x87 control word: F64 rounds to nearest at 53 bits.
 				ADD			SP, SP, 8
 				RET			X30
-_LOG2::
-				BRK			0xA029
-_LN::
-				BRK			0xA02A
-_FLDCW::
-				BRK			0xA02B
 _FSTCW::
-				BRK			0xA02C
+//U16 Fstcw(). 0x27F: 53-bit precision, round to nearest, exceptions masked.
+				MOVZ		X0, 0x27F
+				RET			X30
 _FSTSW::
-				BRK			0xA02D
+//U16 Fstsw(). FPSR bits 0 to 4 are the x87's invalid, zero divide, overflow,
+//underflow and precision flags, which sit at 0, 2, 3, 4 and 5 there.
+				MRS			X1, FPSR
+				AND			X0, X1, 1
+				AND			X1, X1, 0x1E
+				LSL			X1, X1, 1
+				ORR			X0, X0, X1
+				RET			X30
 _FCLEX::
-				BRK			0xA02E
+//U0 Fclex(). FPSR holds the cumulative exception flags.
+				MSR			FPSR, XZR
+				RET			X30
 }

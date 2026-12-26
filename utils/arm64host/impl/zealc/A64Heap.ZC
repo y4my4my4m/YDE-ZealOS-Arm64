@@ -1,0 +1,189 @@
+//The heap primitives of Memory/MAllocFree.ZC, which are assembly there.
+
+#assert offset(CMemUsed.size) == offset(CMemUsed.start) - sizeof(I64)
+#assert !offset(CMemUnused.next)
+
+CMemUsed *A64MemUsed(U8 *addr)
+{//MAllocAligned stores a negative size: the offset back to the object it carved.
+	I64 n = addr(I64 *)[-1];
+
+	if (n < 0)
+		addr += n;
+	return addr - offset(CMemUsed.start);
+}
+
+CMemUnused *A64HeapCarve(CHeapCtrl *hc, I64 size)
+{//Cut size bytes off the top of a free list chunk. hc must be locked.
+	CMemUnused	*uum, **prev = &hc->malloc_free_list;
+	CMemBlk		*m, *m1;
+
+	while (uum = *prev)
+	{
+		if (uum->size == size)
+		{
+			*prev = uum->next;
+			return uum;
+		}
+		if (uum->size >= size + sizeof(CMemUnused))
+		{
+			uum->size -= size;
+			return uum(U8 *) + uum->size;
+		}
+		prev = &uum->next;
+	}
+
+	if (!(m = MemPagTaskAlloc((size + 16 * MEM_PAG_SIZE - 1) >> MEM_PAG_BITS, hc)))
+		return NULL;
+	uum = m(U8 *) + sizeof(CMemBlk);
+	uum->size = m->pags << MEM_PAG_BITS - sizeof(CMemBlk) - size;
+
+	//A block that ends where the last one starts absorbs it.
+	m1 = hc->last_mergable;
+	if (m(U8 *) + m->pags << MEM_PAG_BITS == m1(U8 *))
+	{
+		m->pags += m1->pags;
+		QueueRemove(m1);
+	}
+	hc->last_mergable = m;
+
+	uum->next = hc->malloc_free_list;
+	hc->malloc_free_list = uum;
+	return uum(U8 *) + uum->size;
+}
+
+U8 *A64MAlloc(I64 size, CTask *mem_task)
+{//mem_task is a CTask, a CHeapCtrl or NULL for the current task.
+	CHeapCtrl	*hc;
+	CMemUsed	*um = NULL;
+	CMemUnused	*uum;
+	CMemBlk		*m;
+	U8			*res;
+
+	if (!mem_task)
+		mem_task = Fs;
+	if (mem_task->task_signature == TASK_SIGNATURE_VAL)
+		hc = mem_task->data_heap;
+	else
+		hc = mem_task;
+	if (hc->hc_signature != HEAP_CTRL_SIGNATURE_VAL)
+		SysBadMAlloc(hc);
+
+	size = (size + offset(CMemUsed.start) + 7) & ~7;
+	if (0 <= size && size < offset(CMemUsed.start))
+		size = offset(CMemUsed.start);
+
+	PUSHFD
+	CLI
+	while (LBts(&hc->locked_flags, HClf_LOCKED))
+		PAUSE
+	if (size(U64) < MEM_HEAP_HASH_SIZE)
+	{
+		if (uum = hc->heap_hash[size >> 3])
+		{
+			hc->heap_hash[size >> 3] = uum->next;
+			um = uum;
+		}
+		else
+			um = A64HeapCarve(hc, size);
+	}
+	else if (m = MemPagTaskAlloc((size + sizeof(CMemBlk) + MEM_PAG_SIZE - 1)(U64) >> MEM_PAG_BITS, hc))
+	{
+		size = m->pags << MEM_PAG_BITS - sizeof(CMemBlk);
+		um   = m(U8 *) + sizeof(CMemBlk);
+	}
+	if (um)
+	{
+		hc->used_u8s += size;
+#if _CONFIG_HEAP_DEBUG
+		um->next		= (&hc->next_um)(U8 *) - offset(CMemUsed.next);
+		um->last		= hc->last_um;
+		um->last->next	= um;
+		hc->last_um		= um;
+		um->caller1		= Caller(2);
+		um->caller2		= Caller(3);
+#endif
+	}
+	LBtr(&hc->locked_flags, HClf_LOCKED);
+	POPFD
+	if (!um)
+		throw('OutMem', TRUE);
+
+	um->size = size;
+	um->hc   = hc;
+	res = &um->start;
+	if (Bt(&sys_semas[SEMA_HEAPLOG_ACTIVE], 0) && ext[EXT_HEAPLOG_MALLOC])
+		CallExtNum(EXT_HEAPLOG_MALLOC, res);
+	if (sys_heap_init_flag)
+		MemSet(res, sys_heap_init_val, size - offset(CMemUsed.start));
+	return res;
+}
+
+U0 A64Free(U8 *addr)
+{
+	CMemUsed	*um = NULL;
+	CMemUnused	*uum;
+	CHeapCtrl	*hc;
+	I64			 size;
+
+	if (addr)
+		um = A64MemUsed(addr);
+	if (Bt(&sys_semas[SEMA_HEAPLOG_ACTIVE], 0) && ext[EXT_HEAPLOG_FREE])
+	{
+		if (um)
+			CallExtNum(EXT_HEAPLOG_FREE, &um->start);
+		else
+			CallExtNum(EXT_HEAPLOG_FREE, NULL);
+	}
+	if (!um)
+		return;
+
+	hc = um->hc;
+	if (hc->hc_signature != HEAP_CTRL_SIGNATURE_VAL)
+		SysBadFree(addr);
+
+	size = um->size;
+	PUSHFD
+	CLI
+	while (LBts(&hc->locked_flags, HClf_LOCKED))
+		PAUSE
+	hc->used_u8s -= size;
+#if _CONFIG_HEAP_DEBUG
+	um->next->last = um->last;
+	um->last->next = um->next;
+#endif
+	if (size(U64) < MEM_HEAP_HASH_SIZE)
+	{
+		uum = um;
+#if _CONFIG_HEAP_DEBUG
+		uum->caller1 = Caller(2);
+		uum->caller2 = Caller(3);
+#endif
+		uum->next = hc->heap_hash[size >> 3];
+		hc->heap_hash[size >> 3] = uum;
+	}
+	else
+		MemPagTaskFree(um(U8 *) - sizeof(CMemBlk), hc);
+	LBtr(&hc->locked_flags, HClf_LOCKED);
+	POPFD
+}
+
+I64 A64MSize2(U8 *src)
+{
+	if (!src)
+		return 0;
+	return A64MemUsed(src)->size;
+}
+
+I64 A64MSize(U8 *src)
+{
+	if (!src)
+		return 0;
+	return A64MemUsed(src)->size - offset(CMemUsed.start);
+}
+
+CHeapCtrl *A64MHeapCtrl(U8 *src)
+{
+	if (!src)
+		return NULL;
+	return A64MemUsed(src)->hc;
+}

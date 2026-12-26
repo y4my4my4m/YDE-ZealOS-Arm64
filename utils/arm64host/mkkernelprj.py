@@ -17,16 +17,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '../..'))
 KERNEL = os.path.join(ROOT, 'src/Kernel')
 
-# KStartA64.ZC replaces all three x86 boot stages at once, so KStart16 maps to it
-# and the other two are dropped rather than stubbed; keeping their stubs too would
-# define the same labels twice.
+# KStartA64.ZC replaces all three x86 boot stages: KStart16 maps to it and the other
+# two are dropped, since they define the same labels.
 BOOT = {'KStart16': 'KStartA64', 'KStart32': None, 'KStart64': None}
-
-# SYS_FIXED_AREA holds the system task, boot CPU, system HeapCtrl and code block
-# pool. Its x86 value 0x100000 is not RAM on AArch64: QEMU virt's lowest usable
-# region starts at 0x40000000. Sited 8MB in, clear of the kernel image, which
-# Limine places at the base of that same region.
-A64_FIXED_AREA = 0x40800000
 
 
 def base(inc):
@@ -86,15 +79,15 @@ def main():
             prj = prj.replace('#include "%s"' % i, '#include "%s"' % (i + 'A64'), 1)
             swapped.append(i)
     # the init half calls KMain, so it goes in after it; ZealC is single-pass
-    prj = prj.replace('#include "KMain"',
-                      '#include "KMain"\n#include "A64Impl"\n#include "KStartA64B"', 1)
+    prj, n = re.subn(r'(#include "KMain(A64)?"\n)',
+                     r'\1#include "A64Impl"\n#include "KStartA64B"\n', prj, count=1)
+    if not n:
+        raise SystemExit('Kernel.PRJ: no KMain include to put A64Impl after')
     prj = prj.replace('#include "KernelA.HH"',
-                      '#define SYS_FIXED_AREA\t\t\t0x%X\n'
                       '//This compiler runs on AArch64, so the code it emits for\n'
                       '//itself -- JIT, #exe blocks, folded constants -- is AArch64.\n'
                       '#define TARGET_HOST_A64\n'
-                      '#include "KernelA.HH"'
-                      % A64_FIXED_AREA, 1)
+                      '#include "KernelA.HH"', 1)
     prj = prj.replace('//Compile this by calling',
                       '//AArch64 kernel. Sources carrying hand-written x86 are replaced by\n'
                       '//A64 counterparts whose exports trap; see utils/arm64host/stubmap.txt.\n'

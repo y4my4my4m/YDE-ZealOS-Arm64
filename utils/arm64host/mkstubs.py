@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""Generate AArch64 counterparts for the kernel files that carry x86 asm.
+"""Generate the AArch64 counterparts of the kernel files that carry x86 asm.
 
-Fifteen kernel files hold hand-written x86 that the AArch64 assembler cannot
-parse, so Kernel.PRJ cannot be compiled for A64 at all. Each generated file keeps
-its ZealC verbatim and replaces the asm block with one that defines the same
-exported labels, each a BRK. That makes the kernel compile so the rest of the
-backend can be measured; every stubbed routine traps if it is reached.
+X.ZC becomes XA64.ZC. The ZealC stays as it is. Of each asm block only the exported
+labels are kept, each with the body in impl/LABEL.asm. Tables of DU8 to DU64 are
+copied. Single x86 statements between ZealC lines go through BARE_SUBST. What has
+no AArch64 version is BRK 0xA000 + n and traps when reached; stubmap.txt names
+the routine of each n.
 
-BRK immediates are 0xA000 + an index, unique across the tree, so a trap names the
-routine. The mapping is written to stubmap.txt.
-
-Usage: mkstubs.py [--check]
+Usage: mkstubs.py
 """
 import os
 import re
@@ -21,16 +18,19 @@ ROOT = os.path.normpath(os.path.join(HERE, '../..'))
 KERNEL = os.path.join(ROOT, 'src/Kernel')
 IMPL = os.path.join(HERE, 'impl')   # per-symbol AArch64 replacements
 
-# x86 mnemonics that take operands. The zero-operand ones (CLI, STI, PAUSE, HLT,
-# IRET, PUSHFD, POPFD) are aliased in a64_form_table and must not match here.
 # Bare x86 statements with a direct AArch64 equivalent. ZealOS keeps the current
 # task in FS and the CPU-local struct in GS; TPIDR_EL1 and TPIDR_EL0 hold those
 # pointers outright, and both routines take the base in RAX, which is x0.
 BARE_SUBST = {
+    'MOV RAX, U64 8[RBP]': 'LDR X0, [X29, 8]',
     'CALL SET_GS_BASE': 'MSR\t\t\tTPIDR_EL0, X0',
     'CALL SET_FS_BASE': 'MSR\t\t\tTPIDR_EL1, X0',
+    # A64FaultNum reads BRK 0xF000 + n as INT n.
+    'INT I_DEBUG': 'BRK\t\t\t0xF032',
 }
 
+# x86 mnemonics that take operands. The zero-operand ones (CLI, STI, PAUSE, HLT,
+# IRET, PUSHFD, POPFD) are aliased in a64_form_table and must not match here.
 X86_STMT = (r'(MOV|LEA|PUSH|POP|CALL|JMP|ADD|SUB|XOR|AND|OR|CMP|TEST|SHL|SHR|'
             r'INC|DEC|MUL|DIV|IMUL|IDIV|NOT|NEG|MOVZX|MOVSX|XCHG|OUT|IN|INT|'
             r'RET1|LGDT|LIDT|LTR|LLDT|SGDT|SIDT|WRMSR|RDMSR|LODSB|STOSB|'
@@ -98,13 +98,30 @@ def asm_blocks(text):
     return out
 
 
+def data_body(block, lab):
+    """Lines of lab's body if it holds data directives only, else None.
+
+    Tables are the same bytes on either target."""
+    m = re.search(r'^[ \t]*%s::[ \t]*(.*?)(?=^[ \t]*[A-Z_][A-Z_0-9]*::|\Z)' % lab,
+                  block, re.M | re.S)
+    if not m:
+        return None
+    body = m.group(1).rstrip()
+    if body.endswith('}'):
+        body = body[:-1].rstrip()
+    stmts = [x.strip() for x in strip_noncode(body).split(';') if x.strip()]
+    if stmts and all(re.match(r'DU(8|16|32|64)\b', x) for x in stmts):
+        return body.split('\n')
+    return None
+
+
 def main():
     # a file qualifies on an asm block OR a bare x86 statement; KDebug.ZC has
     # only the latter
     files = []
     for dp, _, fs in sorted(os.walk(KERNEL)):
         for f in sorted(fs):
-            if not f.endswith('.ZC') or f.endswith('A64.ZC'):
+            if not f.endswith('.ZC') or f.endswith('A64.ZC') or f == 'A64Impl.ZC':
                 continue
             t = open(os.path.join(dp, f), encoding='latin1').read()
             if re.search(r'\basm\s*\{', t) or re.search(
@@ -138,18 +155,16 @@ def main():
                 # to go, and the statement position has to keep its indentation.
                 idx += 1
                 mapping.append('%04X %s inline@%d' % (0xA000 + idx, rel, a + 1))
-                out.append('%s//AArch64 stub for the x86 block at %s:%d.' % (pad, rel, a + 1))
+                out.append('%s//x86 only. Traps.' % pad)
                 out.append('%sasm { BRK 0x%04X }' % (pad, 0xA000 + idx))
                 protected.update(range(blk_start, len(out)))
             else:
-                out.append('%s//AArch64 stub. The x86 in %s has no counterpart yet;' % (pad, rel))
-                out.append('%s//each export traps with its own immediate.' % pad)
+                if any(not os.path.exists(os.path.join(IMPL, l + '.asm')) and
+                       not data_body(body, l) for l in labels):
+                    out.append('%s//BRK 0xA000 up: no AArch64 version. See '
+                               'utils/arm64host/stubmap.txt.' % pad)
                 out.append('%sasm {' % pad)
                 for lab in labels:
-                    # A hand-written AArch64 replacement wins over the stub. This
-                    # is how routines get ported one at a time: the boot loop
-                    # names the trap, the routine lands here, the next boot names
-                    # the next one.
                     impl = os.path.join(IMPL, lab + '.asm')
                     if os.path.exists(impl):
                         out.append('%s::' % lab)
@@ -157,6 +172,11 @@ def main():
                                    .rstrip('\n').split('\n'))
                         ported.append(lab)
                         ported_here.append(lab)
+                        continue
+                    data = data_body(body, lab)
+                    if data:
+                        out.append('%s::' % lab)
+                        out.extend(data)
                         continue
                     idx += 1
                     out.append('%s::' % lab)
@@ -187,10 +207,11 @@ def main():
                 was = re.sub(r'//.*', '', l).strip()
                 sub = BARE_SUBST.get(re.sub(r'\s+', ' ', was))
                 if sub:
-                    out[k] = '%sasm { %s }\t//was: %s' % (pad, sub, was)
+                    out[k] = '%sasm { %s }' % (pad, sub)
+                    ported_here.append(was)
                     continue
                 mapping.append('%04X %s bare:%s' % (0xA000 + idx, rel, was[:40]))
-                out[k] = '%sasm { BRK 0x%04X }\t//was: %s' % (pad, 0xA000 + idx, was)
+                out[k] = '%sasm { BRK 0x%04X }\t//x86: %s' % (pad, 0xA000 + idx, was)
 
         dst = path[:-3] + 'A64.ZC'
         open(dst, 'w', encoding='latin1').write('\n'.join(out))

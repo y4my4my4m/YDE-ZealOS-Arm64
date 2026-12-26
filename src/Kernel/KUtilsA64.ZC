@@ -1,9 +1,7 @@
-//AArch64 stub. The x86 in KUtils.ZC has no counterpart yet;
-//each export traps with its own immediate.
+//BRK 0xA000 up: no AArch64 version. See utils/arm64host/stubmap.txt.
 asm {
 _MEMSET::
-//U8 *MemSet(U8 *dst, I64 val, I64 count) -- KernelB.HH:136.
-//Returns dst advanced past the fill, as the x86 REP_STOSB form does.
+//U8 *MemSet(U8 *dst, I64 val, I64 count). Returns dst past the fill.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -36,8 +34,8 @@ _MEMSET::
 				ADD			SP, SP, 24
 				RET			X30
 _MEMSET_U16::
-//MemSetU16(dst, val, count) -- KernelB.HH. Writes count elements of 2 bytes and
-//returns dst advanced past them, as the x86 REP_STOS form does.
+//MemSetU16(dst, val, count). Writes count elements of 2 bytes and returns dst
+//past them.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -55,8 +53,8 @@ _MEMSET_U16::
 				ADD			SP, SP, 24
 				RET			X30
 _MEMSET_U32::
-//MemSetU32(dst, val, count) -- KernelB.HH. Writes count elements of 4 bytes and
-//returns dst advanced past them, as the x86 REP_STOS form does.
+//MemSetU32(dst, val, count). Writes count elements of 4 bytes and returns dst
+//past them.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -74,8 +72,8 @@ _MEMSET_U32::
 				ADD			SP, SP, 24
 				RET			X30
 _MEMSET_I64::
-//MemSetI64(dst, val, count) -- KernelB.HH. Writes count elements of 8 bytes and
-//returns dst advanced past them, as the x86 REP_STOS form does.
+//MemSetI64(dst, val, count). Writes count elements of 8 bytes and returns dst
+//past them.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -93,16 +91,8 @@ _MEMSET_I64::
 				ADD			SP, SP, 24
 				RET			X30
 _MEMCOPY::
-//U8 *MemCopy(U8 *dst, U8 *src, I64 count) -- KernelB.HH:135. Forward only, as
-//the x86 form is. Returns dst advanced past the copy.
-//
-//Eight bytes per iteration while at least eight remain, then the tail a byte at
-//a time. The x86 version moves 16 through SSE. A byte loop is too slow to be
-//usable: BlkRead copies whole filesystem blocks out of the RAM distro, and
-//under TCG that reads as a hang rather than as slow progress.
-//
-//No alignment handling. SCTLR_EL1.A is clear, so an unaligned LDR or STR to
-//normal memory is allowed.
+//U8 *MemCopy(U8 *dst, U8 *src, I64 count). Forward only, as on x86. Returns dst
+//past the copy. Unaligned accesses are allowed with SCTLR_EL1.A clear.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -131,8 +121,8 @@ _MEMCOPY::
 				ADD			SP, SP, 24
 				RET			X30
 _MEMCOMPARE::
-//I64 MemCompare(U8 *ptr1, U8 *ptr2, I64 count) -- KernelB.HH:134. Returns the
-//difference of the first bytes that differ, zero when the runs match.
+//I64 MemCompare(U8 *ptr1, U8 *ptr2, I64 count). The difference of the first
+//bytes that differ, zero when the runs match.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X1, [X29, 0x10]
@@ -155,18 +145,7 @@ _MEMCOMPARE::
 				ADD			SP, SP, 24
 				RET			X30
 _BEQUAL::
-//Bool BEqual(U8 *bit_field, I64 bit, Bool val) -- KernelB.HH:19. Sets the bit
-//to val atomically and returns its previous value.
-//
-//Unlocked in the interface, but the exclusive pair costs nothing here and is
-//harmless, so it shares LBEqual's body.
-//
-//64-bit granularity, matching x86's BTS U64 [RBX], RCX: bit >> 6 picks the
-//doubleword, bit & 63 the bit within it.
-//
-//LDAXR faults on an address that is not 8-byte aligned, and x86's BTS does not
-//care, so the base's low three bits move into the bit index instead: an offset
-//of n bytes is 8n bits.
+//Bool BEqual(U8 *bit_field, I64 bit, Bool val). LBEqual's body.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X1, [X29, 0x10]
@@ -198,15 +177,11 @@ _BEQUAL::
 				ADD			SP, SP, 24
 				RET			X30
 _LBEQUAL::
-//Bool LBEqual(U8 *bit_field, I64 bit, Bool val) -- KernelB.HH:20. Sets the bit
-//to val atomically and returns its previous value.
+//Bool LBEqual(U8 *bit_field, I64 bit, Bool val). Sets the bit to val and returns
+//its previous value.
 //
-//64-bit granularity, matching x86's BTS U64 [RBX], RCX: bit >> 6 picks the
-//doubleword, bit & 63 the bit within it.
-//
-//LDAXR faults on an address that is not 8-byte aligned, and x86's BTS does not
-//care, so the base's low three bits move into the bit index instead: an offset
-//of n bytes is 8n bits.
+//LDAXR faults on an address that is not 8-byte aligned, so the base's low three
+//bits move into the bit index: an offset of n bytes is 8n bits.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X1, [X29, 0x10]
@@ -238,7 +213,7 @@ _LBEQUAL::
 				ADD			SP, SP, 24
 				RET			X30
 _CLAMP_I64::
-//ClampI64(num, lo, hi) -- KernelB.HH. I64 comparison, so the conditions are LT/GT.
+//ClampI64(num, lo, hi). I64 comparison, so the conditions are LT/GT.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -253,7 +228,7 @@ _CLAMP_I64::
 				ADD			SP, SP, 24
 				RET			X30
 _CLAMP_U64::
-//ClampU64(num, lo, hi) -- KernelB.HH. U64 comparison, so the conditions are LO/HI.
+//ClampU64(num, lo, hi). U64 comparison, so the conditions are LO/HI.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -268,35 +243,30 @@ _CLAMP_U64::
 				ADD			SP, SP, 24
 				RET			X30
 _CALL::
-//I64 Call(U8 *machine_code) -- KernelB.HH:32. Calls the address with no
-//arguments and returns what it returns. A null address returns 0.
+//I64 Call(U8 *machine_code). Calls the address with no arguments and returns
+//what it returns. A null address returns 0.
 //
-//The target is always a block COCCompile produced, and such a block ends with
-//IC_RET, which returns to an address on the stack rather than through X30. x86
-//gets that from CALL; here the address is pushed by hand. X30 cannot carry it:
-//the block is ordinary code and any call inside it overwrites the link
-//register.
+//A block COCCompile produced ends with IC_RET, which returns to an address on
+//the stack; an assembly routine returns through X30. Both get the address.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
 				CBZ			X0, @@05
 				ADR			X16, @@05
 				STR			X16, [SP, -16]!
-				BR			X0
+				BLR			X0
 @@05:
 				MOV			SP, X29
 				LDP			X29, X30, [SP], 16
 				ADD			SP, SP, 8
 				RET			X30
 _BIT_FIELD_OR_U32::
-//U0 BFieldOrU32(U8 *bit_field, I64 bit, U32 pattern) -- KernelB.HH:22.
+//U0 BFieldOrU32(U8 *bit_field, I64 bit, U32 pattern).
 //
-//A leaf: ZealC leaves the arguments at SP on entry, so no frame is built and
-//the three of them are popped before the return, which is what the callee-pop
-//convention (A64EmitEpilogue) expects. Same shape for every routine below.
+//A leaf: the arguments are at SP on entry, and the routine pops them.
 //
-//The x86 form reads and writes eight bytes at a byte address, which the pattern
-//can straddle; AArch64 allows the unaligned access with SCTLR_EL1.A clear.
+//The pattern can straddle eight bytes at an unaligned address, which is allowed
+//with SCTLR_EL1.A clear.
 				LDR			X1, [SP]			//bit_field
 				LDR			X2, [SP, 8]			//bit
 				LDR			X3, [SP, 16]		//pattern
@@ -310,8 +280,8 @@ _BIT_FIELD_OR_U32::
 				ADD			SP, SP, 24
 				RET			X30
 _BIT_FIELD_EXT_U32::
-//U32 BFieldExtU32(U8 *bit_field, I64 bit, I64 size) -- KernelB.HH:21. The low
-//size bits starting at bit. Leaf; see _BIT_FIELD_OR_U32.asm.
+//U32 BFieldExtU32(U8 *bit_field, I64 bit, I64 size). The low size bits starting
+//at bit. Leaf; see _BIT_FIELD_OR_U32.asm.
 				LDR			X1, [SP]			//bit_field
 				LDR			X2, [SP, 8]			//bit
 				LDR			X3, [SP, 16]		//size
@@ -327,130 +297,125 @@ _BIT_FIELD_EXT_U32::
 				ADD			SP, SP, 24
 				RET			X30
 _XCHG_I64::
-//I64 XchgI64(I64 *dst, I64 d) -- KernelB.HH:225. Leaf; see
-//_BIT_FIELD_OR_U32.asm.
+//I64 XchgI64(I64 *dst, I64 d). Leaf; see _BIT_FIELD_OR_U32.asm.
+//The exclusive pair faults on an unaligned address, where XCHG does not.
 				LDR			X1, [SP]			//dst
 				LDR			X2, [SP, 8]			//d
-				LDR			X0, [X1]
-				STR			X2, [X1]
+@@05:			LDAXR		X0, [X1]
+				STLXR		W3, X2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30
 _XCHG_U32::
-//U32 XchgU32(U32 *dst, U32 d) -- KernelB.HH:227. Leaf; see
-//_BIT_FIELD_OR_U32.asm.
+//U32 XchgU32(U32 *dst, U32 d). Leaf; see _BIT_FIELD_OR_U32.asm.
+//The exclusive pair faults on an unaligned address, where XCHG does not.
 				LDR			X1, [SP]			//dst
-				LDR			W2, [SP, 8]			//d, low word of the slot
-				LDR			W0, [X1]
-				STR			W2, [X1]
+				LDR			W2, [SP, 8]			//d
+@@05:			LDAXR		W0, [X1]
+				STLXR		W3, W2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30
 _XCHG_U16::
-//U16 XchgU16(U16 *dst, U16 d) -- KernelB.HH:226. Leaf; see
-//_BIT_FIELD_OR_U32.asm.
+//U16 XchgU16(U16 *dst, U16 d). Leaf; see _BIT_FIELD_OR_U32.asm.
+//The exclusive pair faults on an unaligned address, where XCHG does not.
 				LDR			X1, [SP]			//dst
-				LDRH		W2, [SP, 8]			//d, low halfword of the slot
-				LDRH		W0, [X1]
-				STRH		W2, [X1]
+				LDRH			W2, [SP, 8]			//d
+@@05:			LDAXRH		W0, [X1]
+				STLXRH		W3, W2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30
 _XCHG_U8::
-//U8 XchgU8(U8 *dst, U8 d) -- KernelB.HH:228. Leaf; see _BIT_FIELD_OR_U32.asm.
+//U8 XchgU8(U8 *dst, U8 d). Leaf; see _BIT_FIELD_OR_U32.asm.
 				LDR			X1, [SP]			//dst
-				LDRB		W2, [SP, 8]			//d, low byte of the slot
-				LDRB		W0, [X1]
-				STRB		W2, [X1]
+				LDRB			W2, [SP, 8]			//d
+@@05:			LDAXRB		W0, [X1]
+				STLXRB		W3, W2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30
 _LXCHG_I64::
-//I64 LXchgI64(I64 *dst, I64 d) -- KernelB.HH:218. Leaf; see
-//_BIT_FIELD_OR_U32.asm.
-//
-//x86 makes this one bus-locked XCHG. There is no single-instruction swap
-//without FEAT_LSE, which cortex-a72 does not have, and the exclusive monitor
-//pair would need a retry loop. This port runs one core and its only interrupt
-//handler advances jiffies, so masking interrupts across the load and the store
-//is enough to make the pair indivisible. It stops being enough the day a second
-//core runs, and then LDXR/STXR is the answer. Same for the three below.
-				MRS			X3, DAIF
-				DAIFSET		2
+//I64 LXchgI64(I64 *dst, I64 d). Leaf; see _BIT_FIELD_OR_U32.asm.
+//The exclusive pair faults on an unaligned address, where XCHG does not.
 				LDR			X1, [SP]			//dst
 				LDR			X2, [SP, 8]			//d
-				LDR			X0, [X1]
-				STR			X2, [X1]
-				MSR			DAIF, X3
+@@05:			LDAXR		X0, [X1]
+				STLXR		W3, X2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30
 _LXCHG_U32::
-//U32 LXchgU32(U32 *dst, U32 d) -- KernelB.HH:220. See _LXCHG_I64.asm.
-				MRS			X3, DAIF
-				DAIFSET		2
+//U32 LXchgU32(U32 *dst, U32 d). Leaf; see _BIT_FIELD_OR_U32.asm.
+//The exclusive pair faults on an unaligned address, where XCHG does not.
 				LDR			X1, [SP]			//dst
-				LDR			W2, [SP, 8]			//d, low word of the slot
-				LDR			W0, [X1]
-				STR			W2, [X1]
-				MSR			DAIF, X3
+				LDR			W2, [SP, 8]			//d
+@@05:			LDAXR		W0, [X1]
+				STLXR		W3, W2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30
 _LXCHG_U16::
-//U16 LXchgU16(U16 *dst, U16 d) -- KernelB.HH:219. See _LXCHG_I64.asm.
-				MRS			X3, DAIF
-				DAIFSET		2
+//U16 LXchgU16(U16 *dst, U16 d). Leaf; see _BIT_FIELD_OR_U32.asm.
+//The exclusive pair faults on an unaligned address, where XCHG does not.
 				LDR			X1, [SP]			//dst
-				LDRH		W2, [SP, 8]			//d, low halfword of the slot
-				LDRH		W0, [X1]
-				STRH		W2, [X1]
-				MSR			DAIF, X3
+				LDRH			W2, [SP, 8]			//d
+@@05:			LDAXRH		W0, [X1]
+				STLXRH		W3, W2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30
 _LXCHG_U8::
-//U8 LXchgU8(U8 *dst, U8 d) -- KernelB.HH:221. See _LXCHG_I64.asm.
-				MRS			X3, DAIF
-				DAIFSET		2
+//U8 LXchgU8(U8 *dst, U8 d). Leaf; see _BIT_FIELD_OR_U32.asm.
 				LDR			X1, [SP]			//dst
-				LDRB		W2, [SP, 8]			//d, low byte of the slot
-				LDRB		W0, [X1]
-				STRB		W2, [X1]
-				MSR			DAIF, X3
+				LDRB			W2, [SP, 8]			//d
+@@05:			LDAXRB		W0, [X1]
+				STLXRB		W3, W2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30
 _ENDIAN_U16::
-//U16 EndianU16(U16 val) -- KernelB.HH:215. REV16 swaps the bytes inside each
-//halfword; the argument occupies only the low one. Leaf; see
+//U16 EndianU16(U16 val). REV16 swaps the bytes inside each halfword. Leaf; see
 //_BIT_FIELD_OR_U32.asm.
 				LDRH		W0, [SP]
 				REV16		W0, W0
 				ADD			SP, SP, 8
 				RET			X30
 _ENDIAN_U32::
-//U32 EndianU32(U32 val) -- KernelB.HH:216. Leaf; see _BIT_FIELD_OR_U32.asm.
+//U32 EndianU32(U32 val). Leaf; see _BIT_FIELD_OR_U32.asm.
 				LDR			W0, [SP]
 				REV			W0, W0
 				ADD			SP, SP, 8
 				RET			X30
 _ENDIAN_U64::
-//U64 EndianU64(U64 val) -- KernelB.HH:217. Leaf; see _BIT_FIELD_OR_U32.asm.
+//U64 EndianU64(U64 val). Leaf; see _BIT_FIELD_OR_U32.asm.
 				LDR			X0, [SP]
 				REV			X0, X0
 				ADD			SP, SP, 8
 				RET			X30
 _REP_IN_U32::
-				BRK			0xA081
+				BRK			0xA027
 _REP_IN_U16::
-				BRK			0xA082
+				BRK			0xA028
 _REP_IN_U8::
-				BRK			0xA083
+				BRK			0xA029
 _REP_OUT_U32::
-				BRK			0xA084
+				BRK			0xA02A
 _REP_OUT_U16::
-				BRK			0xA085
+				BRK			0xA02B
 _REP_OUT_U8::
-				BRK			0xA086
+				BRK			0xA02C
 _CPUID::
-//U0 CPUId(U32 rax, CRAXRBXRCXRDX *res) -- KernelB.HH:214.
-//
-//AArch64 has no CPUID. Feature discovery is MIDR_EL1 and the ID_AA64* registers,
-//which do not map onto the leaf/EAX-EBX-ECX-EDX shape at all, so the result is
-//zeroed: every feature bit clear, which is what the callers treat as absent.
+//U0 CPUId(U32 rax, CRAXRBXRCXRDX *res). AArch64 has no CPUID: every feature bit
+//reads as absent.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X1, [X29, 0x18]
@@ -466,13 +431,7 @@ _CPUID::
 				ADD			SP, SP, 16
 				RET			X30
 _CALL_IND::
-//I64 CallInd(fp_addr, ...) -- KernelB.HH:35. SF_ARG1 is the fp ([X29,0x10]),
-//SF_ARG2 argc ([X29,0x18]), SF_ARG3 onward the varargs ([X29,0x20]). Copy argc
-//quadwords onto the stack as a ZealC frame, call, and unwind.
-//
-//Register budget: X19 fp, X20 argc, X21 argv cursor, X22 copy cursor -- all four
-//saved. The x86 original leaves RSI/RDI clobbered too; ZealC treats everything
-//but the saved set as caller-saved, so restoring them is courtesy, not ABI.
+//I64 CallInd(fp_addr, ...). Copies the arguments and calls fp_addr.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				STP			X19, X20, [SP, -16]!
@@ -503,18 +462,11 @@ _CALL_IND::
 				LDP			X29, X30, [SP], 16
 				RET			X30
 _CALLEXTNUM::
-//I64 CallExtNum(I64 num, ...) -- KernelB.HH:39. SF_ARG1 is the ext number
-//([X29,0x10]), SF_ARG2 argc ([X29,0x18]), SF_ARG3 onward the varargs
-//([X29,0x20]). Copy argc quadwords onto the stack as a ZealC frame, then call
-//SYS_EXTERN_TABLE[num]; a null slot returns zero.
+//I64 CallExtNum(I64 num, ...). Copies the arguments and calls
+//SYS_EXTERN_TABLE[num]. A null slot returns zero.
 //
-//The table's address goes through a private literal rather than ADR: ADR spans
-//+/-1MB and nothing pins this routine's distance from the KStartA64 data page.
-//There is no LDR-literal pseudo-op either, so the pool is hand-built: ADR the
-//DU64 after RET and load from it. That yields &SYS_EXTERN_TABLE, so the table
-//pointer itself takes a second load, as x86's MOV RAX, U64 [SYS_EXTERN_TABLE]
-//does before it indexes (KUtils.ZC:468-469). ALIGN keeps the pool 8-aligned
-//rather than relying on the instruction count.
+//The table's address comes from a DU64 after RET: ADR spans +/-1MB, which can be
+//too short for the KStartA64 data page. ALIGN keeps the DU64 8-aligned.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				STP			X19, X20, [SP, -16]!
@@ -553,16 +505,9 @@ _CALLEXTNUM::
 				ALIGN		8, OC_NOP
 @@pool:			DU64		SYS_EXTERN_TABLE;
 _CALLEXTSTR::
-//CallExtStr(str, argc, ...). SF_ARG3 onward is the varargs block; it is copied
-//onto the stack so the target sees an ordinary ZealC frame, then the symbol is
-//looked up by name and called.
-//
-//The lookup is HashFind(str, Fs->hash_table, HTT_FUN | HTT_EXPORT_SYS_SYM, 1)
-//through the stack ABI, where x86 uses SYS_HASH_FIND's register ABI. HashFind
-//pops its own arguments, leaving SP back on the copied varargs block.
-//
-//SP arithmetic goes through a general register: the assembler has no
-//SUB SP, SP, Xm form, only the immediate one.
+//CallExtStr(str, ...). Copies the arguments, looks the symbol up with
+//HashFind(str, Fs->hash_table, HTT_FUN | HTT_EXPORT_SYS_SYM, 1) and calls it.
+//HashFind pops its own arguments, which leaves SP on the copied ones.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				STP			X19, X20, [SP, -16]!
@@ -605,41 +550,28 @@ _CALLEXTSTR::
 				LDP			X29, X30, [SP], 16
 				RET			X30
 SET_GS_BASE::
-//SET_GS_BASE / SET_FS_BASE -- Core0Init's asm calls them with the base in X0.
-//ZealOS keeps the current task in FS and the CPU struct in GS; on AArch64
-//TPIDR_EL1 holds the task (Fs) and TPIDR_EL0 the CPU struct (Gs).
+//IN: X0 = CCPU. TPIDR_EL0 is Gs.
 			MSR			TPIDR_EL0, X0
 			RET			X30
 SET_FS_BASE::
-//SET_FS_BASE -- see SET_GS_BASE. TPIDR_EL1 carries the task pointer.
+//IN: X0 = CTask. TPIDR_EL1 is Fs.
 			MSR			TPIDR_EL1, X0
 			RET			X30
 _RET::
-//x86's _RET is a bare RET used as a marker address (KDebug compares a task's
-//rip against it to spot a task sitting at a bare return). AArch64 keeps the
-//marker: return through the link register.
+//A marker: KDebug.ZC compares a task's rip against this address.
 			RET			X30
 _MSR_READ::
-//I64 MSRRead(I64 model_specific_reg) -- KernelB.HH:222. x86 RDMSR. There is no
-//MSR address space on AArch64; system registers are named, not indexed, and
-//nothing in the port reads one this way. Return zero like the absent-hardware
-//reads elsewhere.
-//
-//The x86 original ends RET1 8, so the one argument is the callee's to pop.
+//I64 MSRRead(I64 model_specific_reg). AArch64 system registers have names, not
+//numbers: reads zero.
 			MOVZ		X0, 0
 			ADD			SP, SP, 8
 			RET			X30
 _MSR_WRITE::
-//U0 MSRWrite(I64 model_specific_reg, I64 val) -- KernelB.HH:223. x86 WRMSR.
-//No indexed MSR space on AArch64; discard like the port-I/O stores do.
-//
-//The x86 original ends RET1 16, so the two arguments are the callee's to pop.
+//U0 MSRWrite(I64 model_specific_reg, I64 val). Discarded; see _MSR_READ.asm.
 			ADD			SP, SP, 16
 			RET			X30
 _SYS_HLT::
-//U0 SysHlt() -- KUtils.ZC. The x86 body is CLI then HLT in a loop. AArch64:
-//mask everything and WFI forever. A pending-but-masked interrupt is a legal
-//wake event, so this stays a loop rather than a single WFI.
+//U0 SysHlt(). A masked interrupt still ends WFI, hence the loop.
 			DAIFSET		15
 @@05: 		WFI
 			B			@@05

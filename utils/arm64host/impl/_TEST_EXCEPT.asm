@@ -1,9 +1,5 @@
-//Restore the frame and register variables saved by SaveExceptRegs, then enter
-//the catch handler. Counterpart of _TEST_EXCEPT in KExcept.ZC:4.
-//
-//No frame: this never returns, it jumps to handler_catch. Fs is TPIDR_EL1.
-//x27 and x28 are not restored because CExcept has nowhere to keep them; see
-//impl/_SAVE_EXCEPT_REGS.asm.
+//Restores the frame and the register variables _SAVE_EXCEPT_REGS saved, then
+//enters handler_catch. Never returns.
 				MRS			X0, TPIDR_EL1
 				LDR			X0, [X0, CTask.last_except]
 				LDR			X29, [X0, CExcept.rbp]
@@ -17,5 +13,6 @@
 				LDR			X26, [X0, CExcept.r15]
 				LDR			X1, [X0, CExcept.rflags]
 				MSR			NZCV, X1
+				STR			X30, [SP, -16]!		//The IC_RET ending a catch block pops this slot.
 				LDR			X1, [X0, CExcept.handler_catch]
 				BR			X1

@@ -1,0 +1,5 @@
+U0 UncachedAliasAlloc()
+{//Device space is mapped at its own address with a Device memory type, so the
+//alias of a BAR is the BAR.
+	dev.uncached_alias = NULL;
+}

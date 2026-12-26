@@ -1,10 +1,10 @@
-//U16 LXchgU16(U16 *dst, U16 d) -- KernelB.HH:219. See _LXCHG_I64.asm.
-				MRS			X3, DAIF
-				DAIFSET		2
+//U16 LXchgU16(U16 *dst, U16 d). Leaf; see _BIT_FIELD_OR_U32.asm.
+//The exclusive pair faults on an unaligned address, where XCHG does not.
 				LDR			X1, [SP]			//dst
-				LDRH		W2, [SP, 8]			//d, low halfword of the slot
-				LDRH		W0, [X1]
-				STRH		W2, [X1]
-				MSR			DAIF, X3
+				LDRH			W2, [SP, 8]			//d
+@@05:			LDAXRH		W0, [X1]
+				STLXRH		W3, W2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30

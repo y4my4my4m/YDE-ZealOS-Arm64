@@ -1,5 +1,4 @@
-//Unwind to the try frame and enter handler_untry. Counterpart of _TAKE_EXCEPT
-//in KExcept.ZC:20. Never returns, so no frame of its own.
+//Unwinds to the try frame and enters handler_untry. Never returns.
 				MRS			X0, TPIDR_EL1
 				LDR			X0, [X0, CTask.last_except]
 				LDR			X1, [X0, CExcept.rsp]

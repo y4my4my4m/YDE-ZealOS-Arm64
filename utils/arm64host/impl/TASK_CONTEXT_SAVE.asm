@@ -1,18 +1,10 @@
-//Save the current task's context so _TASK_CONTEXT_RESTORE can bring it back.
-//Counterpart of TASK_CONTEXT_SAVE in Sched.ZC:60.
+//Saves what a call preserves: x19 to x28, x29, x30, SP and DAIF. x86 saves every
+//register because its timer interrupt switches tasks; only Yield does here. v0
+//to v7, the F64 stack, are empty between statements, and v8 to v15 are never
+//allocated.
 //
-//The x86 version saves all sixteen general registers, RFLAGS and the x87 state,
-//because its switch can be taken from the timer interrupt at any instruction.
-//This one is only ever reached from Yield, so it saves what a call is allowed
-//to keep: x19-x28, the frame pointer, the link register, SP, and the DAIF
-//interrupt mask. v0-v7 are the F64 stack, empty between statements, and nothing
-//allocates v8-v15.
-//
-//The resume address is this routine's own return address, so a task brought
-//back by _TASK_CONTEXT_RESTORE continues at the instruction after its call to
-//TASK_CONTEXT_SAVE. Interrupts are masked here and unmasked by the restore.
-//
-//Leaf: no frame, so SP is the caller's and is saved as such.
+//The task resumes after its call of TASK_CONTEXT_SAVE. Interrupts are off on
+//return.
 				MRS			X10, DAIF
 				DAIFSET		2
 				MRS			X9, TPIDR_EL1
@@ -31,5 +23,6 @@
 				STR			X27, [X9, CTask.a64_x27]
 				STR			X28, [X9, CTask.a64_x28]
 				STR			X29, [X9, CTask.a64_x29]
+				STR			X29, [X9, CTask.rbp]		//TaskCaller and StackRep walk from here.
 				STR			X30, [X9, CTask.a64_x30]
 				RET			X30

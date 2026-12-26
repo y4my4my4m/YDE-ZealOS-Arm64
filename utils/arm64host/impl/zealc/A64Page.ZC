@@ -1,0 +1,36 @@
+#define A64_NULL_PAGE	0x407FE000		//RAM, under LAPIC_BASE.
+#define A64_PTE_ADDR	0xFFFFFFFFF000	//Bits 12 to 47 of a descriptor.
+
+I64 *A64PageEntry(U8 *a, I64 *_level)
+{//The TTBR0 descriptor that maps a, or the invalid one that ends the walk.
+//4 KiB granule, 48-bit addresses.
+	I64 level, *res, *table;
+
+	asm {	MRS			X0, TTBR0_EL1 }
+	table = RAXGet & A64_PTE_ADDR;
+	for (level = 0; level < 4; level++)
+	{
+		res = &table[a(I64) >> (39 - 9 * level) & 511];
+		if (level == 3 || *res & 3 != 3)
+			break;
+		table = *res & A64_PTE_ADDR;
+	}
+	*_level = level;
+
+	return res;
+}
+
+U0 A64NullPageMap()
+{//x86 has page 0 mapped with zeros at address 0, so a NULL string is empty there.
+	I64 level, *ram = A64PageEntry(A64_NULL_PAGE, &level), *null = A64PageEntry(NULL, &level);
+
+	if (level != 3)
+		return;
+	MemSet(A64_NULL_PAGE, 0, 0x1000);
+	*null = *ram & ~(A64_PTE_ADDR | 3) | A64_NULL_PAGE | 3;
+	asm {	DSB			0xF
+			TLBI		VMALLE1
+			DSB			0xF
+			ISB }
+}
+

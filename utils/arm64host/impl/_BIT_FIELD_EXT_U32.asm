@@ -1,5 +1,5 @@
-//U32 BFieldExtU32(U8 *bit_field, I64 bit, I64 size) -- KernelB.HH:21. The low
-//size bits starting at bit. Leaf; see _BIT_FIELD_OR_U32.asm.
+//U32 BFieldExtU32(U8 *bit_field, I64 bit, I64 size). The low size bits starting
+//at bit. Leaf; see _BIT_FIELD_OR_U32.asm.
 				LDR			X1, [SP]			//bit_field
 				LDR			X2, [SP, 8]			//bit
 				LDR			X3, [SP, 16]		//size

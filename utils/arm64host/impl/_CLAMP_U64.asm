@@ -1,4 +1,4 @@
-//ClampU64(num, lo, hi) -- KernelB.HH. U64 comparison, so the conditions are LO/HI.
+//ClampU64(num, lo, hi). U64 comparison, so the conditions are LO/HI.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]

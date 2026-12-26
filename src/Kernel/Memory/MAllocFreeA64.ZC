@@ -1,112 +1,14 @@
-//AArch64 stub. The x86 in Memory/MAllocFree.ZC has no counterpart yet;
-//each export traps with its own immediate.
 asm {
 _MALLOC::
-//Bring-up allocator: a bump pointer over a fixed arena, in assembly.
-//
-//Not the x86 _MALLOC, which threads a CHeapCtrl through a size-indexed hash, a
-//first-fit free list and the page allocator. None of that is up yet during
-//AArch64 boot and none of it is needed to reach a running system. Memory is
-//never reclaimed.
-//
-//In assembly rather than ZealC because a store through a pointer is currently
-//dropped when the destination's base register is loaded after the value: the
-//same bug that loses hc->bp in KStartA64.
-//
-//CMemUsed is hc at 0, caller1 8, caller2 16, next 24, last 32, size 40, and the
-//payload starts at 48. The arena and its bump pointer sit past SYS_FIXED_AREA
-//inside the region Limine reports usable from 0x40000000. The arena is
-//0x41000000 to 0xA0000000; the code block pool starts where it ends.
-				STP			X29, X30, [SP, -16]!
-				MOV			X29, SP
-//48 for the header, 32 of slack, then rounded to 32. The slack is not padding
-//for its own sake: SysGlobalsInit fills pow10_I64[1..617] out of a 617-element
-//CAlloc, and x86 survives that because its MAlloc rounds sizes up. Exact-fit
-//blocks turn the same overrun into corruption of the next allocation.
-				LDR			X0, [X29, 0x10]
-				ADD			X0, X0, 111
-				AND			X0, X0, -32
-				MOVZ		X1, 0xFFF0
-				MOVK		X1, 0x40FF, LSL 16
-				MOVZ		X3, 0x4100, LSL 16
-				MOVZ		X4, 0xA000, LSL 16
-				LDR			X2, [X1]
-//A bump pointer outside the arena means it has never been set: the image holds
-//whatever was there, since ZealC ignores initialisers on globals.
-				CMP			X2, X3
-				CSEL		X2, X3, X2, LO
-//Running off the end used to wrap back to the arena base, which hands out
-//memory that is already in use: the overlap showed up as a CHashTable whose
-//mask and body were a neighbouring queue's self-pointers. Exhaustion traps.
-				ADD			X5, X2, X0
-				SUB			X6, X4, X5
-				TBZ			X6, 63, @@ma_ok
-				BRK			0xA1F0
-@@ma_ok:
-				STR			X5, [X1]
-				STR			X0, [X2, 40]
-				MOVZ		X6, 0
-				STR			X6, [X2]
-				ADD			X0, X2, 48
-				MOV			SP, X29
-				LDP			X29, X30, [SP], 16
-				ADD			SP, SP, 16
-				RET			X30
+				B			A64MAlloc
 _FREE::
-//U0 Free(U8 *ptr). The bring-up allocator is a bump pointer and reclaims
-//nothing, so this only has to pop its argument.
-				STP			X29, X30, [SP, -16]!
-				MOV			X29, SP
-				MOV			SP, X29
-				LDP			X29, X30, [SP], 16
-				ADD			SP, SP, 8
-				RET			X30
+				B			A64Free
 _MSIZE::
-//I64 MSize(U8 *ptr). The size lives in the CMemUsed header before the payload:
-//size at 40, payload at 48, so it is 8 bytes back from the pointer. Returns the
-//payload size, header excluded. NULL gives 0.
-//
-//The x86 form also handles aligned chunks, which carry a negative size pointing
-//back at the real header. The bring-up allocator never makes those.
-				STP			X29, X30, [SP, -16]!
-				MOV			X29, SP
-				LDR			X1, [X29, 0x10]
-				MOVZ		X0, 0
-				CBZ			X1, @@ms_end
-				LDUR		X0, [X1, -8]
-				SUB			X0, X0, 48
-@@ms_end:
-				MOV			SP, X29
-				LDP			X29, X30, [SP], 16
-				ADD			SP, SP, 8
-				RET			X30
+				B			A64MSize
 _MSIZE2::
-				BRK			0xA09F
+				B			A64MSize2
 _MHEAP_CTRL::
-//CHeapCtrl *MHeapCtrl(U8 *src). Which heap owns a pointer.
-//
-//Mirrors the x86 in Memory/MAllocFree.ZC. CMemUsed.start is the payload at 48,
-//so size sits at src-8 and hc at src-48. A negative size marks an aligned
-//chunk, whose header is that many bytes back.
-//
-//The bring-up allocator in _MALLOC.asm writes zero to hc, so this returns NULL
-//for anything it handed out. That matches "no owning heap" rather than naming
-//one that does not exist.
-				STP			X29, X30, [SP, -16]!
-				MOV			X29, SP
-				LDR			X1, [X29, 0x10]
-				MOVZ		X0, 0
-				CBZ			X1, @@mh_done
-				LDUR		X2, [X1, -8]
-				TBZ			X2, 63, @@mh_hc
-				ADD			X1, X1, X2
-@@mh_hc:
-				LDUR		X0, [X1, -48]
-@@mh_done:
-				MOV			SP, X29
-				LDP			X29, X30, [SP], 16
-				ADD			SP, SP, 8
-				RET			X30
+				B			A64MHeapCtrl
 }
 
 _extern _FREE		U0			 Free(U8 *addr); //Free $LK,"MAlloc",A="MN:MAlloc"$()ed memory chunk.

@@ -1,8 +1,8 @@
 #exe {Cd(__DIR__);};
 #include "PageTablesA64"
 #include "MemPag"
-#include "BlkPool"
+#include "BlkPoolA64"
 #include "MAllocFreeA64"
 #include "HeapCtrl"
-#include "MemPhysical"
+#include "MemPhysicalA64"
 #exe {Cd("..");};

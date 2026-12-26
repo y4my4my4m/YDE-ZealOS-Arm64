@@ -1,7 +1,67 @@
+#define A64_PSCI_CPU_OFF		0x84000002
+#define A64_PSCI_CPU_ON			0xC4000003
+#define A64_PSCI_AFFINITY_INFO	0xC4000004	//0 on, 1 off, negative for no such core
+
+_extern _A64_CPU_INIT		U0 A64CPUInit();
+_extern _A64_CPU_REGS_SAVE	U0 A64CPURegsSave();
+
+I64 A64PSCI(I64 fun, I64 arg1=0, I64 arg2=0, I64 arg3=0)
+{//Firmware call, by HVC on QEMU virt.
+	asm {	LDR			X0, [X29, 0x10]
+			LDR			X1, [X29, 0x18]
+			LDR			X2, [X29, 0x20]
+			LDR			X3, [X29, 0x28]
+			HVC			0 }
+	no_warn fun, arg1, arg2, arg3;
+
+	return RAXGet;
+}
+
+U0 A64CPUStop()
+{//Handler of I_NMI. PSCI can start the core again.
+	A64PSCI(A64_PSCI_CPU_OFF);
+	SysHlt;
+}
+
 U0 Core0StartMP()
-{//Nothing. The x86 version wakes the application processors with INIT and
-//STARTUP IPIs through the local APIC's ICR at 0xFEE00300, and copies a
-//real-mode trampoline for them to land on. AArch64 brings secondary cores up
-//through PSCI CPU_ON with the entry point in a register, and QEMU virt is run
-//here with one core, so there is nothing to start.
+{//Called by sys_task during $LK,"start-up",A="FF:::/Kernel/KMain.ZC,Core0StartMP"$.
+//A core is named by its number: Aff0 of MPIDR_EL1 on QEMU virt.
+	CTask	*task;
+	CCPU	*c;
+	U8		 buf[STR_LEN];
+	I64		 i, my_mp_count;
+
+	PUSHFD
+	CLI
+	if (mp_count > 1)
+	{
+		my_mp_count = mp_count;
+		MPHalt; //sets mp_count to 1
+		for (i = 1; i < my_mp_count; i++)
+		{
+			c = &cpu_structs[i];
+			JobQueueDel(&c->executive_task->server_ctrl.next_waiting);
+			JobQueueDel(&c->executive_task->server_ctrl.next_done);
+		}
+	}
+	MemSet(&cpu_structs[1], 0, sizeof(CCPU) * (MP_PROCESSORS_NUM - 1));
+	MemSet(a64_vectors, 0, sizeof(a64_vectors));
+	IntEntrySet(I_NMI, &A64CPUStop);
+	A64CPURegsSave;
+
+	for (i = 1; i < A64_CPUS_MAX && A64PSCI(A64_PSCI_AFFINITY_INFO, i) == 1; i++)
+	{
+		c = &cpu_structs[i];
+		StrPrint(buf, "Executive CPU%02X", i);
+		task = Spawn(&CoreAPExecutiveInit, NULL, buf,,, MEM_EXECUTIVE_STACK, 0);
+		task->rflags = RFLAGG_START;
+		CPUStructInit(i, c, task);
+		task->gs = c->idle_task->gs = c;
+		if (A64PSCI(A64_PSCI_CPU_ON, i, &A64CPUInit, c))
+			break;
+		while (!Bt(&task->task_flags, TASKf_AWAITING_MESSAGE))
+			PAUSE
+	}
+	POPFD
+	mp_count_initial = mp_count = i;
 }

@@ -1,40 +1,26 @@
-//AArch64 stub. The x86 in MultiProc.ZC has no counterpart yet;
-//each export traps with its own immediate.
+//BRK 0xA000 up: no AArch64 version. See utils/arm64host/stubmap.txt.
 asm {
 COREAP_16BIT_INIT::
-				BRK			0xA087
+				BRK			0xA02D
 COREAP_16BIT_INIT_END::
-				BRK			0xA088
+				BRK			0xA02E
 }
 
 U0 TSSBusy(I64 tr, Bool val=OFF)
-{//See $LK,"::/Demo/Lectures/Ring3.ZC"$.
-//No TSS on AArch64: nothing marks a task busy, so this is a no-op kept for
-//the x86 callers.
+{
+	no_warn tr, val;
 }
 
-U0 TSSBusy(I64 tr, Bool val=OFF)
-{//See $LK,"::/Demo/Lectures/Ring3.ZC"$.
-//No TSS on AArch64: nothing marks a task busy, so this is a no-op kept for
-//the x86 callers.
-}
+#define A64_FAULT_AREA	0x4000	//See KStartA64.ZC.
 
 CTSS *TSSNew(I64 cpu_num)
-{//AArch64 has no GDT, no task register and no privilege-stack switch on
-//exception entry -- the vector stubs run on the interrupted task's SP and
-//switch stacks in software. The CTSS survives only as a home for the three
-//interrupt stacks the x86 layout expects; every GDT descriptor write is gone.
+{//No task register on AArch64. st0 is the core's fault area; core 0 uses the one
+//in KStartA64.ZC.
 	CTSS *tss = CAlloc(sizeof(CTSS));
 
-	tss->io_map_offset = offset(CTSS.io_map);
-	MemSet(tss->io_map, 0xFF, 0x10000 / 8);
-
-	tss->st0	= MAlloc(MEM_INTERRUPT_STACK);
-	tss->rsp0	= tss->st0(U8 *) + MSize(tss->st0);
-	tss->st1	= MAlloc(MEM_INTERRUPT_STACK);
-	tss->rsp1	= tss->st1(U8 *) + MSize(tss->st1);
-	tss->st2	= MAlloc(MEM_INTERRUPT_STACK);
-	tss->rsp2	= tss->st2(U8 *) + MSize(tss->st2);
+	no_warn cpu_num;
+	tss->st0	= CAlloc(A64_FAULT_AREA);
+	tss->rsp0	= tss->st0(U8 *) + A64_FAULT_AREA;
 
 	return tss;
 }
@@ -57,6 +43,14 @@ CCPU *CPUStructInit(I64 num, CCPU *c, CTask *executive_task)
 	return c;
 }
 
+#define A64_CPUS_MAX		8			//GICv2 has 8 target bits.
+#define A64_GICD_SGIR		0x08000F00
+#define A64_SGIRF_OTHERS	0x01000000	//Every core but this one.
+
+//GICv2 has 16 software interrupts for 256 vectors. Number 0 stands for all of
+//them, and the bits set here say which.
+I64 a64_vectors[A64_CPUS_MAX][4];
+
 U0 MPInt(U8 num, I64 cpu_num=1)
 {//Generate interrupt for specified core.
 	if (cpu_num >= mp_count)
@@ -66,29 +60,23 @@ U0 MPInt(U8 num, I64 cpu_num=1)
 		else
 			throw('MultCore');
 	}
-
-	PUSHFD
-	CLI //Multitasking safe because each core has a local apic and IRQs are off
-	while (*(dev.uncached_alias + LAPIC_ICR_LOW)(U32 *) & 0x1000)
-		PAUSE
-	*(dev.uncached_alias + LAPIC_ICR_HIGH)(U32 *) = dev.mp_apic_ids[cpu_num] << 24;
-	*(dev.uncached_alias + LAPIC_ICR_LOW)(U32 *)  = 0x4000 + num;
-	POPFD
+	LBts(a64_vectors[cpu_num], num);
+	*A64_GICD_SGIR(U32 *) = 0x10000 << cpu_num;
 }
 
 U0 MPIntAll(U8 num)
 {//Generate interrupt for all but own core.
-	PUSHFD
-	CLI //Multitasking safe because each core has a local apic and IRQs are off
-	while (*(dev.uncached_alias + LAPIC_ICR_LOW)(U32 *) & 0x1000)
-		PAUSE
-	*(dev.uncached_alias + LAPIC_ICR_LOW)(U32 *) = 0xC4800 + num;
-	POPFD
+	I64 i;
+
+	for (i = 0; i < A64_CPUS_MAX; i++)
+		if (i != Gs->num)
+			LBts(a64_vectors[i], num);
+	*A64_GICD_SGIR(U32 *) = A64_SGIRF_OTHERS;
 }
 
 U0 MPNMInt()
-{//Generate nonmaskable interrupt.
-	*(dev.uncached_alias + LAPIC_ICR_LOW)(U32 *) = 0xC4400;
+{//GICv2 has no nonmaskable interrupt: a core with interrupts off runs on.
+	MPIntAll(I_NMI);
 }
 
 U0 MPHalt()
@@ -99,11 +87,9 @@ U0 MPHalt()
 }
 
 U0 MPAPICInit()
-{//Nothing. Every line of the x86 version is local-APIC: enabling it through
-//LAPIC_SVR, reading its id, programming LDR and DFR, then LTR for the task
-//register. AArch64 has no LAPIC and no task register; the interrupt controller
-//is the GIC, which this kernel does not drive yet, so there is nothing to
-//initialise and nothing that reads what it would have set.
+{//This core's interrupt controller interface and timer. KMain sets up core 0's.
+	if (Gs->num)
+		LapicTimerInit;
 }
 
 #assert !offset(CJobCtrl.next_waiting)
@@ -206,12 +192,72 @@ U0 CoreAPExecutiveInit()
 	TaskContextRestore;
 }
 
+#define A64_PSCI_CPU_OFF		0x84000002
+#define A64_PSCI_CPU_ON			0xC4000003
+#define A64_PSCI_AFFINITY_INFO	0xC4000004	//0 on, 1 off, negative for no such core
+
+_extern _A64_CPU_INIT		U0 A64CPUInit();
+_extern _A64_CPU_REGS_SAVE	U0 A64CPURegsSave();
+
+I64 A64PSCI(I64 fun, I64 arg1=0, I64 arg2=0, I64 arg3=0)
+{//Firmware call, by HVC on QEMU virt.
+	asm {	LDR			X0, [X29, 0x10]
+			LDR			X1, [X29, 0x18]
+			LDR			X2, [X29, 0x20]
+			LDR			X3, [X29, 0x28]
+			HVC			0 }
+	no_warn fun, arg1, arg2, arg3;
+
+	return RAXGet;
+}
+
+U0 A64CPUStop()
+{//Handler of I_NMI. PSCI can start the core again.
+	A64PSCI(A64_PSCI_CPU_OFF);
+	SysHlt;
+}
+
 U0 Core0StartMP()
-{//Nothing. The x86 version wakes the application processors with INIT and
-//STARTUP IPIs through the local APIC's ICR at 0xFEE00300, and copies a
-//real-mode trampoline for them to land on. AArch64 brings secondary cores up
-//through PSCI CPU_ON with the entry point in a register, and QEMU virt is run
-//here with one core, so there is nothing to start.
+{//Called by sys_task during $LK,"start-up",A="FF:::/Kernel/KMain.ZC,Core0StartMP"$.
+//A core is named by its number: Aff0 of MPIDR_EL1 on QEMU virt.
+	CTask	*task;
+	CCPU	*c;
+	U8		 buf[STR_LEN];
+	I64		 i, my_mp_count;
+
+	PUSHFD
+	CLI
+	if (mp_count > 1)
+	{
+		my_mp_count = mp_count;
+		MPHalt; //sets mp_count to 1
+		for (i = 1; i < my_mp_count; i++)
+		{
+			c = &cpu_structs[i];
+			JobQueueDel(&c->executive_task->server_ctrl.next_waiting);
+			JobQueueDel(&c->executive_task->server_ctrl.next_done);
+		}
+	}
+	MemSet(&cpu_structs[1], 0, sizeof(CCPU) * (MP_PROCESSORS_NUM - 1));
+	MemSet(a64_vectors, 0, sizeof(a64_vectors));
+	IntEntrySet(I_NMI, &A64CPUStop);
+	A64CPURegsSave;
+
+	for (i = 1; i < A64_CPUS_MAX && A64PSCI(A64_PSCI_AFFINITY_INFO, i) == 1; i++)
+	{
+		c = &cpu_structs[i];
+		StrPrint(buf, "Executive CPU%02X", i);
+		task = Spawn(&CoreAPExecutiveInit, NULL, buf,,, MEM_EXECUTIVE_STACK, 0);
+		task->rflags = RFLAGG_START;
+		CPUStructInit(i, c, task);
+		task->gs = c->idle_task->gs = c;
+		if (A64PSCI(A64_PSCI_CPU_ON, i, &A64CPUInit, c))
+			break;
+		while (!Bt(&task->task_flags, TASKf_AWAITING_MESSAGE))
+			PAUSE
+	}
+	POPFD
+	mp_count_initial = mp_count = i;
 }
 
 U0 Core0Init()
@@ -226,7 +272,7 @@ U0 Core0Init()
 	CPUStructInit(0, cpu_structs, sys_task);
 	//RAX has GS
 	IMPORT	SET_GS_BASE;
-	asm { MSR			TPIDR_EL0, X0 }	//was: CALL	SET_GS_BASE
+	asm { MSR			TPIDR_EL0, X0 }
  
 	MPAPICInit;
 }

@@ -1,5 +1,5 @@
-//MemSetU32(dst, val, count) -- KernelB.HH. Writes count elements of 4 bytes and
-//returns dst advanced past them, as the x86 REP_STOS form does.
+//MemSetU32(dst, val, count). Writes count elements of 4 bytes and returns dst
+//past them.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]

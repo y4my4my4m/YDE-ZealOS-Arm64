@@ -1,0 +1,13 @@
+U0 PortNop()
+{//1 uS of the generic timer. x86 gets it from an ISA bus read.
+	asm {	MRS			X9, CNTFRQ_EL0
+			MOVZ		X10, 0x4240
+			MOVK		X10, 0xF, LSL 16		//1000000
+			UDIV		X9, X9, X10
+			MRS			X10, CNTVCT_EL0
+			ADD			X9, X9, X10
+@@05:		MRS			X10, CNTVCT_EL0
+			CMP			X10, X9
+			BLO			@@05
+	}
+}

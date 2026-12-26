@@ -1,15 +1,8 @@
-//I64 CallExtNum(I64 num, ...) -- KernelB.HH:39. SF_ARG1 is the ext number
-//([X29,0x10]), SF_ARG2 argc ([X29,0x18]), SF_ARG3 onward the varargs
-//([X29,0x20]). Copy argc quadwords onto the stack as a ZealC frame, then call
-//SYS_EXTERN_TABLE[num]; a null slot returns zero.
+//I64 CallExtNum(I64 num, ...). Copies the arguments and calls
+//SYS_EXTERN_TABLE[num]. A null slot returns zero.
 //
-//The table's address goes through a private literal rather than ADR: ADR spans
-//+/-1MB and nothing pins this routine's distance from the KStartA64 data page.
-//There is no LDR-literal pseudo-op either, so the pool is hand-built: ADR the
-//DU64 after RET and load from it. That yields &SYS_EXTERN_TABLE, so the table
-//pointer itself takes a second load, as x86's MOV RAX, U64 [SYS_EXTERN_TABLE]
-//does before it indexes (KUtils.ZC:468-469). ALIGN keeps the pool 8-aligned
-//rather than relying on the instruction count.
+//The table's address comes from a DU64 after RET: ADR spans +/-1MB, which can be
+//too short for the KStartA64 data page. ALIGN keeps the DU64 8-aligned.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				STP			X19, X20, [SP, -16]!

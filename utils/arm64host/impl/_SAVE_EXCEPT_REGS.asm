@@ -1,11 +1,7 @@
-//U0 SaveExceptRegs(CExcept *t) -- KExcept.ZC:44.
+//U0 SaveExceptRegs(CExcept *t).
 //
-//CExcept has eight slots for callee-saved registers, named for x86's RSI, RDI
-//and R10-R15. REGGA64_LOCAL_VARS is x19-x26 to match, and x27/x28 are reserved:
-//widening CExcept would change a structure the x86 build shares.
-//
-//The slots are used in order rather than by name; _TEST_EXCEPT reads them back
-//the same way.
+//CExcept has eight slots, named for x86's RSI, RDI and R10 to R15. They hold x19
+//to x26 in order, the registers of REGGA64_LOCAL_VARS.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]

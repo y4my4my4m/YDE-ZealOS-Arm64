@@ -1,0 +1,9 @@
+U0 MPIntAll(U8 num)
+{//Generate interrupt for all but own core.
+	I64 i;
+
+	for (i = 0; i < A64_CPUS_MAX; i++)
+		if (i != Gs->num)
+			LBts(a64_vectors[i], num);
+	*A64_GICD_SGIR(U32 *) = A64_SGIRF_OTHERS;
+}

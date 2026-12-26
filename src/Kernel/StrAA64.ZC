@@ -23,25 +23,116 @@ U0 PutHex(I64 num, I64 width)
 	"%s", buf;
 }
 
-//AArch64 stub. The x86 in StrA.ZC has no counterpart yet;
-//each export traps with its own immediate.
 asm {
 PUT_HEX_U64::
-				BRK			0xA099
+//IN: X0 = number. The PUT routines preserve X0-X17.
+				STP			X17, X30, [SP, -16]!
+				MOVZ		X17, 16
+				BL			PUT_HEX_DIGITS
+				LDP			X17, X30, [SP], 16
+				RET			X30
+PUT_HEX_DIGITS::
+//IN: X0 = number, X17 = digits.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				STP			X0, X1, [SP, -16]!
+				STP			X2, X3, [SP, -16]!
+				STP			X4, X5, [SP, -16]!
+				STP			X6, X7, [SP, -16]!
+				STP			X8, X9, [SP, -16]!
+				STP			X10, X11, [SP, -16]!
+				STP			X12, X13, [SP, -16]!
+				STP			X14, X15, [SP, -16]!
+				STP			X16, X17, [SP, -16]!
+				STP			X0, X17, [SP, -16]!
+				BL			&PutHex
+				LDP			X16, X17, [SP], 16
+				LDP			X14, X15, [SP], 16
+				LDP			X12, X13, [SP], 16
+				LDP			X10, X11, [SP], 16
+				LDP			X8, X9, [SP], 16
+				LDP			X6, X7, [SP], 16
+				LDP			X4, X5, [SP], 16
+				LDP			X2, X3, [SP], 16
+				LDP			X0, X1, [SP], 16
+				LDP			X29, X30, [SP], 16
+				RET			X30
 PUT_HEX_U32::
-				BRK			0xA09A
+//IN: X0 = number.
+				STP			X17, X30, [SP, -16]!
+				MOVZ		X17, 8
+				BL			PUT_HEX_DIGITS
+				LDP			X17, X30, [SP], 16
+				RET			X30
 PUT_HEX_U16::
-				BRK			0xA09B
+//IN: X0 = number.
+				STP			X17, X30, [SP, -16]!
+				MOVZ		X17, 4
+				BL			PUT_HEX_DIGITS
+				LDP			X17, X30, [SP], 16
+				RET			X30
 PUT_HEX_U8::
-				BRK			0xA09C
+//IN: X0 = number.
+				STP			X17, X30, [SP, -16]!
+				MOVZ		X17, 2
+				BL			PUT_HEX_DIGITS
+				LDP			X17, X30, [SP], 16
+				RET			X30
 PUT_CHARS::
-				BRK			0xA09D
+//IN: X0 = up to eight characters.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				STP			X0, X1, [SP, -16]!
+				STP			X2, X3, [SP, -16]!
+				STP			X4, X5, [SP, -16]!
+				STP			X6, X7, [SP, -16]!
+				STP			X8, X9, [SP, -16]!
+				STP			X10, X11, [SP, -16]!
+				STP			X12, X13, [SP, -16]!
+				STP			X14, X15, [SP, -16]!
+				STP			X16, X17, [SP, -16]!
+				STR			X0, [SP, -8]!
+				BL			&PutChars
+				LDP			X16, X17, [SP], 16
+				LDP			X14, X15, [SP], 16
+				LDP			X12, X13, [SP], 16
+				LDP			X10, X11, [SP], 16
+				LDP			X8, X9, [SP], 16
+				LDP			X6, X7, [SP], 16
+				LDP			X4, X5, [SP], 16
+				LDP			X2, X3, [SP], 16
+				LDP			X0, X1, [SP], 16
+				LDP			X29, X30, [SP], 16
+				RET			X30
 PUT_STR::
-				BRK			0xA09E
+//IN: X0 = string, where x86 takes RSI.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				STP			X0, X1, [SP, -16]!
+				STP			X2, X3, [SP, -16]!
+				STP			X4, X5, [SP, -16]!
+				STP			X6, X7, [SP, -16]!
+				STP			X8, X9, [SP, -16]!
+				STP			X10, X11, [SP, -16]!
+				STP			X12, X13, [SP, -16]!
+				STP			X14, X15, [SP, -16]!
+				STP			X16, X17, [SP, -16]!
+				STR			X0, [SP, -8]!
+				BL			&PutS
+				LDP			X16, X17, [SP], 16
+				LDP			X14, X15, [SP], 16
+				LDP			X12, X13, [SP], 16
+				LDP			X10, X11, [SP], 16
+				LDP			X8, X9, [SP], 16
+				LDP			X6, X7, [SP], 16
+				LDP			X4, X5, [SP], 16
+				LDP			X2, X3, [SP], 16
+				LDP			X0, X1, [SP], 16
+				LDP			X29, X30, [SP], 16
+				RET			X30
 _STRCOPY::
-//U0 StrCopy(U8 *dst, U8 *src) -- StrA.ZC:320. Copies the NUL as well.
-//A null dst does nothing; a null src stores just the terminator, matching the
-//x86 which falls through with AL zero.
+//U0 StrCopy(U8 *dst, U8 *src). A null dst does nothing; a null src stores the
+//terminator alone.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -64,13 +155,7 @@ _STRCOPY::
 				ADD			SP, SP, 16
 				RET			X30
 _STRCOMPARE::
-//I64 StrCompare(U8 *st1, U8 *st2) -- StrA.ZC:81. -1, 0 or 1, comparing bytes
-//unsigned, with a shorter string ordering first.
-//
-//The x86 form runs LODSB from st2 against SCASB on st1 and branches on the
-//flags; the sign works out to negative when st1 sorts first. Same result here
-//from an explicit subtract, with CSEL standing in for the conditional jumps
-//since this assembler has no B.cond.
+//I64 StrCompare(U8 *st1, U8 *st2). -1, 0 or 1; bytes compare unsigned.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]
@@ -99,8 +184,7 @@ _STRCOMPARE::
 				ADD			SP, SP, 16
 				RET			X30
 TO_UPPER::
-//StrA.ZC:101. Takes the character in AL and returns it there, so on this target
-//it is the low byte of x0. Called only from assembly.
+//The character is in AL on x86: the low byte of X0, in and out.
 				AND			X1, X0, 0xFF
 				SUB			X2, X1, 'a'
 				CMP			X2, 'z' - 'a'
@@ -108,28 +192,20 @@ TO_UPPER::
 				CSEL		X0, X3, X0, LS
 				RET			X30
 _STRICOMPARE::
-//I64 StrICompare(U8 *st1, U8 *st2) -- StrA.ZC:315.
-//
-//A tail branch, not a call: ZealC passes on the stack and the callee pops, so
-//A64StrICompare's prologue finds this frame's arguments exactly where its own
-//caller would have left them, and its return goes to x30, which is still the
-//original caller. Same shape for the four below.
+//I64 StrICompare(U8 *st1, U8 *st2). A tail branch: A64StrICompare finds the
+//arguments where the caller put them, pops them and returns to the caller.
 				B			A64StrICompare
 _STRNCOMPARE::
-//I64 StrNCompare(U8 *st1, U8 *st2, I64 n) -- StrA.ZC:316. Tail branch; see
-//_STRICOMPARE.asm.
+//I64 StrNCompare(U8 *st1, U8 *st2, I64 n). Tail branch; see _STRICOMPARE.asm.
 				B			A64StrNCompare
 _STRNICOMPARE::
-//I64 StrNICompare(U8 *st1, U8 *st2, I64 n) -- StrA.ZC:317. Tail branch; see
-//_STRICOMPARE.asm.
+//I64 StrNICompare(U8 *st1, U8 *st2, I64 n). Tail branch; see _STRICOMPARE.asm.
 				B			A64StrNICompare
 _STRMATCH::
-//U8 *StrMatch(U8 *needle, U8 *haystack_str) -- StrA.ZC:318. Tail branch; see
-//_STRICOMPARE.asm.
+//U8 *StrMatch(U8 *needle, U8 *haystack_str). Tail branch; see _STRICOMPARE.asm.
 				B			A64StrMatch
 _STRIMATCH::
-//U8 *StrIMatch(U8 *needle, U8 *haystack_str) -- StrA.ZC:319. Tail branch; see
-//_STRICOMPARE.asm.
+//U8 *StrIMatch(U8 *needle, U8 *haystack_str). Tail branch; see _STRICOMPARE.asm.
 				B			A64StrIMatch
 }
 _extern _STRCOMPARE		I64 StrCompare(U8 *st1,   U8 *st2); //Compare two strings.

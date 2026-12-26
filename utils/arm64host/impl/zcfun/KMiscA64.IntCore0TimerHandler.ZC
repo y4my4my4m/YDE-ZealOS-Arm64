@@ -1,18 +1,23 @@
-U0 IntCore0TimerHandler(CTask *)
-{//Called from the IRQ vector stub in KStartA64 on every generic-timer tick.
-//
-//The x86 version also advances counts.timer for the 8254 emulation of
-//SysTimerRead and IPIs other cores; KMiscA64.SysTimerRead scales CNTVCT
-//outright and this port is single-core, so both halves are gone. The EOI is
-//the GICv2 interface register, written before returning from the stub.
-//
-//CNTV is one-shot: TVAL counts down to zero and then the condition
-//"CVAL <= counter" stays true forever, so the level-triggered PPI would
-//re-signal the instant the stub EOIs and jiffies would spin at IRQ speed,
-//starving every task. Re-arm first, then count the tick.
+I64 A64TimerNext()
+{//Jiffies since this core's last tick, and arm the next. CNTV_CVAL moves by whole
+//periods, so a tick taken late, or after a stretch with interrupts masked, does
+//not shift the ones after it.
 	asm {	MRS			X9, CNTFRQ_EL0
 			MOVZ		X10, JIFFY_FREQ
 			UDIV		X9, X9, X10
-			MSR			CNTV_TVAL_EL0, X9 }
-	lock counts.jiffies++;
+			MRS			X10, CNTV_CVAL_EL0
+			MRS			X11, CNTVCT_EL0
+			SUB			X11, X11, X10
+			UDIV		X0, X11, X9
+			ADD			X0, X0, 1
+			MUL			X9, X9, X0
+			ADD			X10, X10, X9
+			MSR			CNTV_CVAL_EL0, X10
+	}
+	return RAXGet;
+}
+
+U0 IntCore0TimerHandler(CTask *)
+{//counts.timer is absent: SysTimerRead scales CNTVCT here.
+	counts.jiffies += A64TimerNext;
 }

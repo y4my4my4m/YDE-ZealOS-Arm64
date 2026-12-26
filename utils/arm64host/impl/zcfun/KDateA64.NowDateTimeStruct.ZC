@@ -1,0 +1,12 @@
+U0 NowDateTimeStruct(CDateStruct *_ds)
+{//No CMOS. sys_boot_time is the Unix time at counter zero.
+	CDate	cdt;
+	I64		s;
+
+	asm {	MRS		X0, CNTFRQ_EL0 }
+	s = RAXGet;
+	s = TSCGet / s + sys_boot_time;
+	cdt.date = YearStartDate(1970) + s / 86400;
+	cdt.time = ((s % 86400) << 32) / 86400;
+	Date2Struct(_ds, cdt);
+}

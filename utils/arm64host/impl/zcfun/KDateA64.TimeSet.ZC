@@ -1,0 +1,15 @@
+U0 TimeSet(CDateStruct *ds)
+{//Moves sys_boot_time; no clock chip is written. Year is two digits.
+	CDateStruct	ds1;
+	CDate		cdt1, cdt2;
+	I64			t1, t2;
+
+	MemCopy(&ds1, ds, sizeof(CDateStruct));
+	ds1.year += 2000;
+	cdt1 = Struct2Date(&ds1);
+	NowDateTimeStruct(&ds1);
+	cdt2 = Struct2Date(&ds1);
+	t1 = cdt1.time;
+	t2 = cdt2.time;
+	sys_boot_time += (cdt1.date - cdt2.date) * 86400 + (t1 - t2) * 86400 / 0x100000000;
+}

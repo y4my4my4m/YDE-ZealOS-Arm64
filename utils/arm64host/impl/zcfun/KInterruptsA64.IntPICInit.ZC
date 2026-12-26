@@ -1,7 +1,3 @@
 U0 IntPICInit()
-{//Nothing. The first half programs the pair of 8259 PICs through port I/O, which
-//AArch64 does not have, and the second writes the local APIC's LVT registers
-//through dev.uncached_alias, which on this target is not mapped to an APIC at
-//all -- the read faults at 0xFEE00000. QEMU virt routes interrupts through a
-//GIC, which this kernel does not drive.
+{//No 8259 and no local APIC. LapicTimerInit sets up the GIC.
 }

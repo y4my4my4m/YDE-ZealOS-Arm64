@@ -1,8 +1,5 @@
-//U0 CPUId(U32 rax, CRAXRBXRCXRDX *res) -- KernelB.HH:214.
-//
-//AArch64 has no CPUID. Feature discovery is MIDR_EL1 and the ID_AA64* registers,
-//which do not map onto the leaf/EAX-EBX-ECX-EDX shape at all, so the result is
-//zeroed: every feature bit clear, which is what the callers treat as absent.
+//U0 CPUId(U32 rax, CRAXRBXRCXRDX *res). AArch64 has no CPUID: every feature bit
+//reads as absent.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X1, [X29, 0x18]

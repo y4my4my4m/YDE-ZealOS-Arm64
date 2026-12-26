@@ -1,0 +1,20 @@
+I64 *TaskRegAddr(CTask *task, I64 reg_num)
+{//reg_num is an AArch64 register. CTask's x86 fields carry the ones the compiler
+//maps them to. x4, x5 and x16-x18 have none and sit in the FXSAVE area, which
+//this target has no other use for.
+	switch (reg_num)
+	{
+		case 0:			return &task->rax;
+		case 1:			return &task->rcx;
+		case 2:			return &task->rdx;
+		case 3:			return &task->rbx;
+		case 6:			return &task->rsi;
+		case 7:			return &task->rdi;
+		case 8...15:	return &task->r8 + reg_num - 8;
+		case 19...28:	return &task->a64_x19 + reg_num - 19;
+		case 29:		return &task->rbp;
+		case 30:		return &task->a64_x30;
+	}
+
+	return task->fpu_mmx(I64 *) + reg_num;
+}

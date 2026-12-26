@@ -1,17 +1,7 @@
 //AArch64 boot entry, replacing KStart16.ZC, KStart32.ZC and KStart64.ZC.
 //
-//Those three walk x86 from real mode to long mode: GDT, page tables, CR0/CR4, a
-//far jump per mode. None of it applies here. Limine hands off at EL1 with the MMU
-//and caches already on, TTBR0/TTBR1 live and SPSel=0, so the entry only has to
-//point VBAR_EL1 at a vector table, set the task pointers and call KMain.
-//
-//The data those files define is target-independent and the kernel reads and
-//writes it, so it is carried across verbatim rather than stubbed; only the x86
-//code is replaced. Everything from CORE0_*_INIT on is code, including DU lines --
-//the x86 far jump is encoded as data -- so the scan stops there.
-//
-//x86 SSE and x87 setup has no counterpart: AArch64 FP is enabled through
-//CPACR_EL1, which belongs with the vector table's own setup.
+//Limine hands off at EL1 with the MMU and the caches on, TTBR0 and TTBR1 live and
+//SPSel=0. The data comes from the x86 files unchanged.
 
 asm {
 USE64
@@ -62,6 +52,7 @@ SYS_BOOTLOADER_ID::		DU8	BL_ZEAL;
 SYS_FRAMEBUFFER_LIST::	DU8	sizeof(CVideoInfo) * VBE_MODES_NUM	DUP(0);
 SYS_RAM_DISTRO_BASE::	DU64	0; //Set by ZealBooter to the RAM-distro limine module (else 0)
 SYS_RAM_DISTRO_SIZE::	DU64	0;
+SYS_BOOT_TIME::			DU64	0; //Unix time at AArch64 counter zero, set by ZealBooter.
 #assert $$ - SYS_KERNEL == sizeof(CKernel) - sizeof(CZXE)
 REQUESTED_SCREEN_WIDTH:		DU16	1280;
 REQUESTED_SCREEN_HEIGHT:	DU16	720;
@@ -139,218 +130,355 @@ SYS_SEMAS::				DU8 	SEMA_SEMAS_NUM * DEFAULT_CACHE_LINE_WIDTH DUP(0);
 
 //AArch64 exception vectors. VBAR_EL1 needs 2048-byte alignment and the table is
 //16 entries of 128 bytes: 4 kinds (synchronous, IRQ, FIQ, SError) for each of 4
-//sources (EL1t, EL1h, EL0 64-bit, EL0 32-bit). Every entry traps, carrying
-//0xE100 + its index, so a fault names which one it took -- except vector 5,
-//the IRQ taken at EL1h: that is the generic timer's heartbeat. The stub stacks
-//the caller-saved registers and LR, calls IntCore0TimerHandler in KMiscA64 to
-//advance counts.jiffies, retires the interrupt through the GICv2 CPU interface
-//EOI at 0x08010010 and ERETs.
+//sources (EL1t, EL1h, EL0 64-bit, EL0 32-bit). IRQ entries go to A64Irq through
+//SYS_A64_IRQ, the rest to A64FaultTask through SYS_A64_FAULT.
 		ALIGN		2048, OC_NOP
 SYS_A64_VECTORS::
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 0
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 0
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
-//IRQ. Firmware leaves SPSel=0, so the tick arrives at the EL1t
-//slot (vector 1), not EL1h (vector 5). Both branch to the one body.
 		ALIGN		128, OC_NOP
 		B			SYS_A64_IRQ
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 2
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 2
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 3
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 3
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 4
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 4
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
-//IRQ. Firmware leaves SPSel=0, so the tick arrives at the EL1t
-//slot (vector 1), not EL1h (vector 5). Both branch to the one body.
 		ALIGN		128, OC_NOP
 		B			SYS_A64_IRQ
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 6
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 6
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 7
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 7
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 8
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 8
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 9
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 9
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 10
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 10
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 11
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 11
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 12
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 12
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 13
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 13
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 14
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 14
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
 		ALIGN		128, OC_NOP
-		ADR			X16, SYS_A64_FAULT_REGS
-		STP			X0, X1, [X16]
-		STR			X29, [X16, 16]
-		MOV			X0, 15
+		MSR			TPIDRRO_EL0, X16
+		MRS			X16, SP_EL0
+		STP			X0, X1, [X16, 0x10]
+		MOVZ		X0, 15
+		STR			X0, [X16, 0x130]
+		LDR			X0, [X16, 0x10]
 		B			SYS_A64_FAULT
-//IRQ body, out of line: it does not fit in a 128-byte vector slot.
 		ALIGN		16, OC_NOP
 SYS_A64_IRQ::
-		SUB			SP, SP, 256
-		STP			X0, X1, [SP, 16 * 0]
-		STP			X2, X3, [SP, 16 * 1]
-		STP			X4, X5, [SP, 16 * 2]
-		STP			X6, X7, [SP, 16 * 3]
-		STP			X8, X9, [SP, 16 * 4]
-		STP			X10, X11, [SP, 16 * 5]
-		STP			X12, X13, [SP, 16 * 6]
-		STP			X14, X15, [SP, 16 * 7]
-		STP			X16, X17, [SP, 16 * 8]
-		STP			X18, X30, [SP, 16 * 9]
-		MOVZ		X1, 0x0801, LSL 16		//X1 = GICC at 0x08010000
-		LDR			W2, [X1, 0xC]			//GICC_IAR: acknowledge
-		STR			W2, [SP, 160]
-		SUB			SP, SP, 16
-		MOV			X0, XZR
-		STR			X0, [SP]				//IntCore0TimerHandler's argument
-		BL			IntCore0TimerHandler
-		ADD			SP, SP, 8				//the callee popped the other eight
-		MOVZ		X1, 0x0801, LSL 16
-		LDR			W2, [SP, 160]
-		STR			W2, [X1, 0x10]			//GICC_EOIR: retire what IAR gave
-		LDP			X0, X1, [SP, 16 * 0]
-		LDP			X2, X3, [SP, 16 * 1]
-		LDP			X4, X5, [SP, 16 * 2]
-		LDP			X6, X7, [SP, 16 * 3]
-		LDP			X8, X9, [SP, 16 * 4]
-		LDP			X10, X11, [SP, 16 * 5]
-		LDP			X12, X13, [SP, 16 * 6]
-		LDP			X14, X15, [SP, 16 * 7]
-		LDP			X16, X17, [SP, 16 * 8]
-		LDP			X18, X30, [SP, 16 * 9]
-		ADD			SP, SP, 256
-		ERET
-
-//Common fault reporter. Vector stubs stash the interrupted X0/X1/X29 here
-//before putting the vector index in X0. SP is never read, so a fault taken on
-//a bad SP still reports.
-		ALIGN		16, OC_NOP
-SYS_A64_FAULT_REGS::
-		DU64		0, 0, 0;
-		ALIGN		128, OC_NOP
-SYS_A64_FAULT::
-		DAIFSET		15
-		MOVZ		X20, 0x0900, LSL 16
-		ADR			X22, @@fr_busy
-		LDR			W23, [X22]
-		CBNZ		W23, @@fr_halt
-		MOV			W23, 1
-		STR			W23, [X22]
-		MOV			X19, X0
-		MOV			X24, X30
-		ADR			X21, @@fr_head
-		BL			@@fr_puts
-		MOV			X0, X19
-		BL			@@fr_hex
-		ADR			X21, @@fr_esr
-		BL			@@fr_puts
-		MRS			X0, ESR_EL1
-		BL			@@fr_hex
-		ADR			X21, @@fr_elr
-		BL			@@fr_puts
+		SUB			SP, SP, 0x240
+		STP			X16, X17, [SP, 0x90]
+		MOV			X16, SP
+		ADD			X17, X16, 0x240
+		STR			X17, [X16, 0x108]
+		STP			X0, X1, [X16, 0x10]
+		STP			X2, X3, [X16, 0x20]
+		STP			X4, X5, [X16, 0x30]
+		STP			X6, X7, [X16, 0x40]
+		STP			X8, X9, [X16, 0x50]
+		STP			X10, X11, [X16, 0x60]
+		STP			X12, X13, [X16, 0x70]
+		STP			X14, X15, [X16, 0x80]
+		STP			X18, X19, [X16, 0xA0]
+		STP			X20, X21, [X16, 0xB0]
+		STP			X22, X23, [X16, 0xC0]
+		STP			X24, X25, [X16, 0xD0]
+		STP			X26, X27, [X16, 0xE0]
+		STP			X28, X29, [X16, 0xF0]
+		STR			X30, [X16, 0x100]
 		MRS			X0, ELR_EL1
-		BL			@@fr_hex
-		ADR			X21, @@fr_far
+		MRS			X1, SPSR_EL1
+		STP			X0, X1, [X16, 0x110]
+		STP			X29, X0, [X16]
+		ADD			X0, X16, 0x140
+		STP			D0, D1, [X0, 0x0]
+		STP			D2, D3, [X0, 0x10]
+		STP			D4, D5, [X0, 0x20]
+		STP			D6, D7, [X0, 0x30]
+		STP			D8, D9, [X0, 0x40]
+		STP			D10, D11, [X0, 0x50]
+		STP			D12, D13, [X0, 0x60]
+		STP			D14, D15, [X0, 0x70]
+		STP			D16, D17, [X0, 0x80]
+		STP			D18, D19, [X0, 0x90]
+		STP			D20, D21, [X0, 0xA0]
+		STP			D22, D23, [X0, 0xB0]
+		STP			D24, D25, [X0, 0xC0]
+		STP			D26, D27, [X0, 0xD0]
+		STP			D28, D29, [X0, 0xE0]
+		STP			D30, D31, [X0, 0xF0]
+		MOV			X29, X16
+		SUB			SP, SP, 16
+		STR			X16, [SP]
+		BL			A64Irq
+		MOV			X16, X29
+		B			SYS_A64_REGS_LOAD
+
+//x10 = IC code x12 applied to x10 and x11. Passes 3-6 do not see these opcodes
+//as calls, so every register outside x10-x17 is preserved.
+		ALIGN		16, OC_NOP
+SYS_A64_FLT::
+		STP			X29, X30, [SP, -96]!
+		MOV			X29, SP
+		STP			X0, X1, [X29, 16]
+		STP			X2, X3, [X29, 32]
+		STP			X4, X5, [X29, 48]
+		STP			X6, X7, [X29, 64]
+		STP			X8, X9, [X29, 80]
+		SUB			SP, SP, 24
+		STR			X12, [SP]
+		STP			X10, X11, [SP, 8]
+		BL			A64FltOp
+		MOV			X10, X0
+		LDP			X0, X1, [X29, 16]
+		LDP			X2, X3, [X29, 32]
+		LDP			X4, X5, [X29, 48]
+		LDP			X6, X7, [X29, 64]
+		LDP			X8, X9, [X29, 80]
+		MOV			SP, X29
+		LDP			X29, X30, [SP], 96
+		RET			X30
+
+//SP_EL0 holds the core's fault area. Vector stubs leave X0, X1 and the vector
+//index there with X16 pointing at it and the interrupted X16 in TPIDRRO_EL0. No
+//stack is touched before the report, so a fault taken on a bad SP still prints.
+		ALIGN		16, OC_NOP
+SYS_A64_FAULT::
+		STR			X17, [X16, 0x98]
+		MRS			X17, TPIDRRO_EL0
+		STR			X17, [X16, 0x90]
+		MOV			X17, SP
+		STR			X17, [X16, 0x108]
+		STP			X0, X1, [X16, 0x10]
+		STP			X2, X3, [X16, 0x20]
+		STP			X4, X5, [X16, 0x30]
+		STP			X6, X7, [X16, 0x40]
+		STP			X8, X9, [X16, 0x50]
+		STP			X10, X11, [X16, 0x60]
+		STP			X12, X13, [X16, 0x70]
+		STP			X14, X15, [X16, 0x80]
+		STP			X18, X19, [X16, 0xA0]
+		STP			X20, X21, [X16, 0xB0]
+		STP			X22, X23, [X16, 0xC0]
+		STP			X24, X25, [X16, 0xD0]
+		STP			X26, X27, [X16, 0xE0]
+		STP			X28, X29, [X16, 0xF0]
+		STR			X30, [X16, 0x100]
+		MRS			X0, ELR_EL1
+		MRS			X1, SPSR_EL1
+		STP			X0, X1, [X16, 0x110]
+		STP			X29, X0, [X16]
+		ADD			X0, X16, 0x140
+		STP			D0, D1, [X0, 0x0]
+		STP			D2, D3, [X0, 0x10]
+		STP			D4, D5, [X0, 0x20]
+		STP			D6, D7, [X0, 0x30]
+		STP			D8, D9, [X0, 0x40]
+		STP			D10, D11, [X0, 0x50]
+		STP			D12, D13, [X0, 0x60]
+		STP			D14, D15, [X0, 0x70]
+		STP			D16, D17, [X0, 0x80]
+		STP			D18, D19, [X0, 0x90]
+		STP			D20, D21, [X0, 0xA0]
+		STP			D22, D23, [X0, 0xB0]
+		STP			D24, D25, [X0, 0xC0]
+		STP			D26, D27, [X0, 0xD0]
+		STP			D28, D29, [X0, 0xE0]
+		STP			D30, D31, [X0, 0xF0]
+		MRS			X0, ESR_EL1
+		MRS			X1, FAR_EL1
+		STP			X0, X1, [X16, 0x120]
+		MOV			X28, X16
+//X27 counts entries: 2 is a fault in the code below, reported before the halt,
+//3 a fault in that report.
+		LDR			X27, [X28, 0x240]
+		ADD			X27, X27, 1
+		STR			X27, [X28, 0x240]
+		CMP			X27, 3
+		BHS			@@fr_halt
+		MOVZ		X26, 0					//X26 = reported
+		CMP			X27, 2
+		BEQ			@@fr_report
+//BRK and software step are the debugger's own, unreported when it takes them.
+		LDR			X0, [X28, 0x120]
+		LSR			X0, X0, 26
+		CMP			X0, 0x3C
+		BEQ			@@fr_task
+		CMP			X0, 0x33
+		BEQ			@@fr_task
+@@fr_report:
+		MOVZ		X26, 1
+		MOVZ		X20, 0x0900, LSL 16		//PL011
+		ADR			X21, @@fr_0
 		BL			@@fr_puts
-		MRS			X0, FAR_EL1
+		LDR			X0, [X28, 0x130]
 		BL			@@fr_hex
-		ADR			X21, @@fr_spsr
+		ADR			X21, @@fr_1
 		BL			@@fr_puts
-		MRS			X0, SPSR_EL1
+		LDR			X0, [X28, 0x120]
 		BL			@@fr_hex
-		ADR			X21, @@fr_lr
+		ADR			X21, @@fr_2
 		BL			@@fr_puts
-		MOV			X0, X24
+		LDR			X0, [X28, 0x110]
 		BL			@@fr_hex
-		ADR			X21, @@fr_x0
+		ADR			X21, @@fr_3
 		BL			@@fr_puts
-		ADR			X0, SYS_A64_FAULT_REGS
-		LDR			X0, [X0]
+		LDR			X0, [X28, 0x128]
 		BL			@@fr_hex
-		ADR			X21, @@fr_x1
+		ADR			X21, @@fr_4
 		BL			@@fr_puts
-		ADR			X0, SYS_A64_FAULT_REGS
-		LDR			X0, [X0, 8]
+		LDR			X0, [X28, 0x118]
 		BL			@@fr_hex
-		ADR			X21, @@fr_fp
+		ADR			X21, @@fr_5
 		BL			@@fr_puts
-		ADR			X0, SYS_A64_FAULT_REGS
-		LDR			X0, [X0, 16]
+		LDR			X0, [X28, 0x100]
+		BL			@@fr_hex
+		ADR			X21, @@fr_6
+		BL			@@fr_puts
+		LDR			X0, [X28, 0x10]
+		BL			@@fr_hex
+		ADR			X21, @@fr_7
+		BL			@@fr_puts
+		LDR			X0, [X28, 0x18]
+		BL			@@fr_hex
+		ADR			X21, @@fr_8
+		BL			@@fr_puts
+		LDR			X0, [X28, 0xF8]
+		BL			@@fr_hex
+		ADR			X21, @@fr_9
+		BL			@@fr_puts
+		LDR			X0, [X28, 0x108]
 		BL			@@fr_hex
 		ADR			X21, @@fr_bt
 		BL			@@fr_puts
-//Walk the frame chain: each frame holds the caller's x29 at +0 and its return
-//address at +8, so four hops name the call path into the fault.
-		MOV			X25, X29
-		MOV			X26, 4
+//Frame chain: the caller's x29 at +0, the return address at +8. AT asks the
+//MMU about each frame before it is read.
+		LDR			X25, [X28, 0xF8]
+		MOVZ		X24, 8
 @@fr_bt_loop:
-		CBZ			X25, @@fr_bt_end
+		AND			X1, X25, 7
+		CBNZ		X1, @@fr_bt_end
+		AT			S1E1R, X25
+		ISB
+		MRS			X1, PAR_EL1
+		TBNZ		X1, 0, @@fr_bt_end
 		LDR			X0, [X25, 8]
 		BL			@@fr_hex
-		MOV			W1, 32
+		MOVZ		W1, 32
 		STR			W1, [X20]
 		LDR			X25, [X25]
-		SUB			X26, X26, 1
-		CBNZ		X26, @@fr_bt_loop
+		SUB			X24, X24, 1
+		CBNZ		X24, @@fr_bt_loop
 @@fr_bt_end:
 		ADR			X21, @@fr_eol
 		BL			@@fr_puts
+		CMP			X27, 2
+		BEQ			@@fr_halt
+@@fr_task:
+		ADD			X0, X28, 0x4000
+		MOV			SP, X0
+		SUB			SP, SP, 16
+		STR			X28, [SP]
+		BL			A64FaultFrame			//The frame on the task's stack, or 0
+		CBNZ		X0, @@fr_debug
+		CBNZ		X26, @@fr_halt
+		MOVZ		X27, 2
+		B			@@fr_report
+@@fr_debug:
+		STR			XZR, [X28, 0x240]
+		MOV			SP, X0
+		MOV			X29, X0
+		SUB			SP, SP, 16
+		STR			X0, [SP]
+		BL			A64FaultTask
+		MOV			X16, X29
+		B			SYS_A64_REGS_LOAD
 @@fr_halt:
 		WFI
 		B			@@fr_halt
@@ -372,72 +500,155 @@ SYS_A64_FAULT::
 		SUB			X2, X2, 4
 		LSR			X3, X0, X2
 		AND			X3, X3, 15
-		ADD			X1, X3, 48			//'0'
-		ADD			X4, X3, 87			//'a' - 10
+		ADD			X1, X3, 48				//'0'
+		ADD			X4, X3, 87				//'a' - 10
 		CMP			X3, 10
 		CSEL		X1, X4, X1, HS
 		STR			W1, [X20]
 		CBNZ		X2, @@fr_hex_loop
 		RET			X30
 
-@@fr_head:	DU8			13, 10, "A64 FAULT vec=", 0;
-@@fr_esr:	DU8			" ESR=", 0;
-@@fr_elr:	DU8			" ELR=", 0;
-@@fr_far:	DU8			" FAR=", 0;
-@@fr_spsr:	DU8			" SPSR=", 0;
-@@fr_lr:	DU8			" LR=", 0;
-@@fr_x0:	DU8			" X0=", 0;
-@@fr_x1:	DU8			" X1=", 0;
-@@fr_fp:	DU8			" FP=", 0;
-@@fr_eol:	DU8			13, 10, 0;
+@@fr_0:	DU8			13, 10, "A64 FAULT vec=", 0;
+@@fr_1:	DU8			 " ESR=", 0;
+@@fr_2:	DU8			 " ELR=", 0;
+@@fr_3:	DU8			 " FAR=", 0;
+@@fr_4:	DU8			 " SPSR=", 0;
+@@fr_5:	DU8			 " LR=", 0;
+@@fr_6:	DU8			 " X0=", 0;
+@@fr_7:	DU8			 " X1=", 0;
+@@fr_8:	DU8			 " FP=", 0;
+@@fr_9:	DU8			 " SP=", 0;
 @@fr_bt:	DU8			13, 10, "bt: ", 0;
-@@fr_busy:	DU32		0;
+@@fr_eol:	DU8			13, 10, 0;
+		ALIGN		4, OC_NOP
 
-//Boot stack. SCTLR_EL1.SA faults on a misaligned SP, so it is 16-byte aligned.
-//
-//KMain never leaves this stack: it loads and runs the compiler here rather than
-//on a task stack of MEM_SYSTEM_STACK. AsmHashLoad parsing OpCodes.DD was 34KB
-//deep, and the stack grows down into the kernel image it sits in, so 16KB of it
-//overran SYS_A64_VECTORS at 0x40004000 -- every later fault then vectored
-//through overwritten entries and the guest sat spinning instead of reporting.
-//
-//ADR reaches +/-1MB and the code after this block addresses SYS_A64_VECTORS
-//before it, so the stack cannot grow past that. Needing more than this means
-//moving it out of the image rather than enlarging it here.
+//X16 = CA64Regs to resume from.
 		ALIGN		16, OC_NOP
+SYS_A64_REGS_LOAD::
+		DAIFSET		15
+		LDP			X0, X1, [X16, 0x110]
+		MSR			ELR_EL1, X0
+		MSR			SPSR_EL1, X1
+		ADD			X0, X16, 0x140
+		LDP			D0, D1, [X0, 0x0]
+		LDP			D2, D3, [X0, 0x10]
+		LDP			D4, D5, [X0, 0x20]
+		LDP			D6, D7, [X0, 0x30]
+		LDP			D8, D9, [X0, 0x40]
+		LDP			D10, D11, [X0, 0x50]
+		LDP			D12, D13, [X0, 0x60]
+		LDP			D14, D15, [X0, 0x70]
+		LDP			D16, D17, [X0, 0x80]
+		LDP			D18, D19, [X0, 0x90]
+		LDP			D20, D21, [X0, 0xA0]
+		LDP			D22, D23, [X0, 0xB0]
+		LDP			D24, D25, [X0, 0xC0]
+		LDP			D26, D27, [X0, 0xD0]
+		LDP			D28, D29, [X0, 0xE0]
+		LDP			D30, D31, [X0, 0xF0]
+		LDP			X0, X1, [X16, 0x10]
+		LDP			X2, X3, [X16, 0x20]
+		LDP			X4, X5, [X16, 0x30]
+		LDP			X6, X7, [X16, 0x40]
+		LDP			X8, X9, [X16, 0x50]
+		LDP			X10, X11, [X16, 0x60]
+		LDP			X12, X13, [X16, 0x70]
+		LDP			X14, X15, [X16, 0x80]
+		LDP			X18, X19, [X16, 0xA0]
+		LDP			X20, X21, [X16, 0xB0]
+		LDP			X22, X23, [X16, 0xC0]
+		LDP			X24, X25, [X16, 0xD0]
+		LDP			X26, X27, [X16, 0xE0]
+		LDP			X28, X29, [X16, 0xF0]
+		LDP			X30, X17, [X16, 0x100]
+		MOV			SP, X17
+		LDP			X16, X17, [X16, 0x90]
+		ERET
+
+//Core 0's fault area. Its stack is the boot stack until KMain runs on the system
+//task's.
+		ALIGN		16, OC_NOP
+SYS_A64_FAULT_AREA::
+		DU8			0x250 DUP (0);
 SYS_A64_STACK_BOTTOM::
-		DU8			0x40000 DUP (0);
+		DU8			0x4000 - 0x250 DUP (0);
 SYS_A64_STACK::
 
-//MOV takes a 16-bit immediate and these are above it, so they are loaded from
-//here rather than built with a MOVZ/MOVK chain.
 SYS_A64_SYS_TASK::	DU64	SYS_FIXED_AREA + CSysFixedArea.system;
 SYS_A64_BOOT_CPU::	DU64	SYS_FIXED_AREA + CSysFixedArea.boot_cpu;
 
-//ZealBooter finds the entry by scanning the image for these two markers and
-//taking the word after them (zealbooter.c:342-353), so they must sit
-//immediately before the first instruction. On x86 they precede the far jump in
-//KStart32.ZC, which is in the code region this file replaces.
+//Core 0's MAIR, TCR, TTBR0, TTBR1, SCTLR and CPACR, for the cores after it.
+		ALIGN		64, OC_NOP
+A64_CPU_REGS:	DU64	0, 0, 0, 0, 0, 0;
+
+//PSCI CPU_ON enters here with X0 the core's CCPU, the MMU and the caches off.
+		ALIGN		64, OC_NOP
+_A64_CPU_INIT::
+		DU32		0xD50041BF;				//MSR SPSel, 1
+		LDR			X1, [X0, CCPU.tss]
+		LDR			X1, [X1, CTSS.st0]
+		MSR			SP_EL0, X1
+		ADR			X1, A64_CPU_REGS
+		LDP			X2, X3, [X1]
+		MSR			MAIR_EL1, X2
+		MSR			TCR_EL1, X3
+		LDP			X2, X3, [X1, 0x10]
+		MSR			TTBR0_EL1, X2
+		MSR			TTBR1_EL1, X3
+		LDP			X2, X3, [X1, 0x20]
+		MSR			CPACR_EL1, X3
+		ISB
+		TLBI		VMALLE1
+		DSB			0xF
+		ISB
+		MSR			SCTLR_EL1, X2
+		ISB
+		ADR			X1, SYS_A64_VECTORS
+		MSR			VBAR_EL1, X1
+		ISB
+		MSR			TPIDR_EL0, X0
+		LDR			X1, [X0, CCPU.executive_task]
+		MSR			TPIDR_EL1, X1
+		BL			_TASK_CONTEXT_RESTORE
+
+_A64_CPU_REGS_SAVE::
+		ADR			X0, A64_CPU_REGS
+		MRS			X1, MAIR_EL1
+		MRS			X2, TCR_EL1
+		STP			X1, X2, [X0]
+		MRS			X1, TTBR0_EL1
+		MRS			X2, TTBR1_EL1
+		STP			X1, X2, [X0, 0x10]
+		MRS			X1, SCTLR_EL1
+		MRS			X2, CPACR_EL1
+		STP			X1, X2, [X0, 0x20]
+//A core reads these and the entry above past the caches.
+		MOVZ		X1, 3
+@@05:	DC			CVAC, X0
+		ADD			X0, X0, 64
+		SUBS		X1, X1, 1
+		BNE			@@05
+		DSB			0xF
+		RET			X30
+
+//ZealBooter scans the image for these two markers. The entry follows them.
 		ALIGN		16, OC_NOP
 		DU64		ZEALBOOTER_LIMINE_SIGNATURE_1;
 		DU64		ZEALBOOTER_LIMINE_SIGNATURE_2;
 CORE0_A64_INIT::
-//Firmware hands off with SPSel=0, but exception entry to EL1 always selects
-//SP_EL1. Run on it so the IRQ body stacks below the interrupted frame
-//instead of on an SP nothing ever set. MSR SPSel,#1 has no assembler form.
-		DU32		0xD50041BF;
+//Exception entry selects SP_EL1, so the kernel runs on it and SP_EL0 is free.
+		DU32		0xD50041BF;				//MSR SPSel, 1
+		ADR			X0, SYS_A64_FAULT_AREA
+		MSR			SP_EL0, X0
 		ADR			X0, SYS_A64_STACK
 		MOV			SP, X0
-//Enable FP and SIMD. CPACR_EL1.FPEN is 0 out of reset, so the first FMOV traps
-//as an undefined instruction. The F64 arithmetic the backend emits needs this.
+//CPACR_EL1.FPEN: FP and SIMD do not trap.
 		MRS			X0, CPACR_EL1
 		MOVZ		X1, 0x30, LSL 16
 		ORR			X0, X0, X1
 		MSR			CPACR_EL1, X0
 		ISB
-//ZealC packs arguments 8 bytes apart (SF_ARG1/2/3), so SP is not kept
-//16-aligned. Clear SCTLR_EL1.SA, which would otherwise fault every SP-relative
-//access made on an odd number of pushes.
+//SCTLR_EL1.SA off: arguments are 8 bytes apart, so SP is not kept 16-aligned.
 		MRS			X0, SCTLR_EL1
 		AND			X0, X0, -9
 		MSR			SCTLR_EL1, X0
@@ -445,8 +656,7 @@ CORE0_A64_INIT::
 		ADR			X0, SYS_A64_VECTORS
 		MSR			VBAR_EL1, X0
 		ISB
-//FS is the current task and GS the CPU-local struct. TPIDR holds each outright,
-//where x86 needs a segment base.
+//TPIDR_EL1 is Fs, TPIDR_EL0 is Gs.
 		ADR			X1, SYS_A64_SYS_TASK
 		LDR			X0, [X1]
 		MSR			TPIDR_EL1, X0
@@ -454,11 +664,15 @@ CORE0_A64_INIT::
 		LDR			X0, [X1]
 		MSR			TPIDR_EL0, X0
 		BL			KStartA64
+//KMain runs on the stack TaskInit allocated, as in KStart64.ZC.
+		MRS			X0, TPIDR_EL1
+		LDR			X1, [X0, CTask.rsp]
+		MOV			SP, X1
+		BL			KMain
 @@hang:	WFI
 		B			@@hang
 
-//The x86 mode-switch entries have no counterpart. Reaching either means
-//something still jumps through the old boot path.
+//x86 mode switches. Nothing reaches these.
 CORE0_16BIT_INIT::
 		BRK			0xE200
 CORE0_32BIT_INIT::

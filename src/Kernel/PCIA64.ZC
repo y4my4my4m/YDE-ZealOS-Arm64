@@ -1,13 +1,8 @@
 
 U32 PCIReadU32(I64 bus, I64 dev, I64 fun, I64 rg)
 {//Read U32 in PCI configspace at bus, dev, fun, reg.
-//
-//Configuration space is ECAM, memory mapped at 0x4010000000 on QEMU virt. x86
-//reaches it through the 0xCF8/0xCFC port pair, which has no AArch64 equivalent,
-//so every probe read 0xFFFFFFFF and no controller was ever found.
-//
-//ECAM address is base | bus<<20 | dev<<15 | fun<<12 | reg, and the access must
-//be 4-byte aligned. The PCIBIOS branch is gone: there is no BIOS on this target.
+//ECAM at 0x4010000000 on QEMU virt: bus << 20 | dev << 15 | fun << 12 | reg,
+//read as aligned U32s.
 	I64 addr, offset;
 	U32 res;
 
@@ -48,10 +43,8 @@ U16 PCIReadU16(I64 bus, I64 dev, I64 fun, I64 rg)
 
 U0 PCIWriteU32(I64 bus, I64 dev, I64 fun, I64 rg, I64 val)
 {//Write U32 in PCI configspace at bus, dev, fun, reg.
-//
-//ECAM, as PCIReadU32. The whole dword is written with val shifted into place,
-//matching what the x86 path does through PCI_DATA: a sub-dword write clobbers
-//the neighbouring bytes.
+//Writes the whole aligned U32, as x86 does through PCI_DATA: at an unaligned rg
+//the bytes below it become zero.
 	I64 addr, offset;
 
 	addr = 0x4010000000 + (bus << 20) + (dev << 15) + (fun << 12) + (rg & 0xFC);

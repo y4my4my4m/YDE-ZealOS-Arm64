@@ -12,7 +12,6 @@
 	kernel_config = KConfigNew;
 };
 
-#define SYS_FIXED_AREA			0x40800000
 //This compiler runs on AArch64, so the code it emits for
 //itself -- JIT, #exe blocks, folded constants -- is AArch64.
 #define TARGET_HOST_A64
@@ -43,7 +42,7 @@
 #include "KDataTypes"
 #include "KHashB"
 #include "KLoad"
-#include "KDate"
+#include "KDateA64"
 #include "StrPrint"
 #include "StrScan"
 #include "KDefine"
@@ -52,7 +51,7 @@
 #include "KDebugA64"
 #include "KeyDev"
 #include "KExceptA64"
-#include "SerialDev/MakeSerialDevA64"
+#include "SerialDev/MakeSerialDev"
 #include "QuickSort"
 #include "KTaskA64"
 #include "Job"
@@ -64,7 +63,7 @@
 #include "Usb/MakeKUsb"
 #include "FunSeg"
 #include "SMBIOS"
-#include "KMain"
+#include "KMainA64"
 #include "A64Impl"
 #include "KStartA64B"
 

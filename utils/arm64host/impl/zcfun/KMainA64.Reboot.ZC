@@ -1,0 +1,15 @@
+U0 Reboot(Bool format_ramdisks=FALSE)
+{//Hardware reset.
+	if (format_ramdisks)
+	{
+		if (DriveIsWritable('A'))
+			Format('A',, FALSE, FSt_REDSEA);
+		if (DriveIsWritable('B'))
+			Format('B',, FALSE, FSt_REDSEA);
+	}
+	CLI
+	asm {	MOVZ	X0, 9
+			MOVK	X0, 0x8400, LSL 16	//PSCI SYSTEM_RESET, HVC conduit on QEMU virt
+			HVC		0 }
+	SysHlt;
+}

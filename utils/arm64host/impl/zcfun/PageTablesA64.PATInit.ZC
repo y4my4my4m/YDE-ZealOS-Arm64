@@ -1,6 +1,3 @@
 U0 PATInit()
-{//Nothing. IA32_PAT selects the cache type each page table entry's PAT/PCD/PWT
-//bits name; AArch64 carries the memory type in MAIR_EL1 and the descriptor's
-//AttrIndx, which Limine has already programmed. The kernel does not own those
-//tables, so there is nothing here to set.
+{//Memory types are in MAIR_EL1 and the descriptors' AttrIndx.
 }

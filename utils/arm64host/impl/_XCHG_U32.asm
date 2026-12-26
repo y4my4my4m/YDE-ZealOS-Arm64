@@ -1,8 +1,10 @@
-//U32 XchgU32(U32 *dst, U32 d) -- KernelB.HH:227. Leaf; see
-//_BIT_FIELD_OR_U32.asm.
+//U32 XchgU32(U32 *dst, U32 d). Leaf; see _BIT_FIELD_OR_U32.asm.
+//The exclusive pair faults on an unaligned address, where XCHG does not.
 				LDR			X1, [SP]			//dst
-				LDR			W2, [SP, 8]			//d, low word of the slot
-				LDR			W0, [X1]
-				STR			W2, [X1]
+				LDR			W2, [SP, 8]			//d
+@@05:			LDAXR		W0, [X1]
+				STLXR		W3, W2, [X1]
+				CBNZ		W3, @@05
+				DMB			0xB
 				ADD			SP, SP, 16
 				RET			X30

@@ -1,6 +1,5 @@
-//U0 StrCopy(U8 *dst, U8 *src) -- StrA.ZC:320. Copies the NUL as well.
-//A null dst does nothing; a null src stores just the terminator, matching the
-//x86 which falls through with AL zero.
+//U0 StrCopy(U8 *dst, U8 *src). A null dst does nothing; a null src stores the
+//terminator alone.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]

@@ -1,9 +1,5 @@
-//The string comparisons StrA.ZC writes in x86 assembly.
-//
-//The originals are assembly for LODSB/SCASB and the flag-carrying compares, not
-//for anything the algorithms need, so these are ZealC and the exported labels
-//in StrAA64.ZC branch straight here. All four return the sign of st1 - st2:
-//positive when st1 sorts after st2, as _STRCOMPARE already does.
+//The string comparisons of StrA.ZC. The exported labels in StrAA64.ZC branch
+//here. A comparison returns -1, 0 or 1, positive when st1 sorts after st2.
 
 I64 A64ToUpper(I64 ch)
 {

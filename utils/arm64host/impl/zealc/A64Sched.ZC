@@ -1,13 +1,4 @@
-//The scheduler's decision half, called from _YIELD in SchedA64.ZC.
-//
-//x86 keeps all of this in assembly at the tail of _YIELD (Sched.ZC:163-267)
-//because it shares that code with the timer interrupt's context switch. The
-//AArch64 switch is cooperative -- the IRQ vector only advances jiffies -- so
-//nothing here runs at interrupt time and it can be ordinary ZealC.
-//
-//Not ported from that tail: the CTRL-ALT-DEL/N/X/C handling, which needs the
-//keyboard, and the CPUf_RAN_A_TASK accounting, which exists to leave the other
-//cores' interrupts a chance and this single-core port has no use for.
+//The tail of _YIELD in Sched.ZC. SchedA64.ZC has the context switch.
 
 U0 A64FsSet(CTask *task)
 {//Fs is TPIDR_EL1 on this target, and ZealC has no syntax for assigning it.
@@ -17,10 +8,10 @@ U0 A64FsSet(CTask *task)
 }
 
 Bool A64TaskRunnable(CTask *task)
-{//The three tests the x86 walk makes at RESTORE_RSI_TASK2, plus the idle task.
-//Spawn(0) creates that one with a null entry address and only x86's HLT path
-//ever gives it a resume point, so picking it here would branch to zero.
-	if (Bt(&task->task_flags, TASKf_IDLE))
+{//The three tests the x86 walk makes at RESTORE_RSI_TASK2, plus the idle task,
+//whose entry address is NULL. TASKf_IDLE does not identify it: SleepUntil sets
+//that flag on any task for the length of a sleep.
+	if (task == Gs->idle_task)
 		return FALSE;
 	if (Bt(&task->task_flags, TASKf_SUSPENDED))
 		return FALSE;
@@ -31,51 +22,225 @@ Bool A64TaskRunnable(CTask *task)
 	return TRUE;
 }
 
-CTask *A64SchedNext()
-{//Pick the task Yield switches to. Runs on the outgoing task's stack with
-//interrupts masked and returns with them still masked.
-//
-//The lap starts at the task after the current one, so the caller is considered
-//last and an equal-priority queue goes round.
-	CTask *start = Fs->next_task, *task;
-	Bool   killed;
+#define A64_CTRL_ALT_FLAGS	(1 << CTRL_ALT_DEL | 1 << CTRL_ALT_N | 1 << CTRL_ALT_X | 1 << CTRL_ALT_C)
 
-	//SEMA_SINGLE_USER holds the queue still while one task owns the machine;
-	//x86 tests it at the top of Yield and returns without switching.
-	if (Bt(&sys_semas[SEMA_SINGLE_USER], 0))
-		return Fs;
+CTask *A64CtrlAlt(CTask *next)
+{//HANDLE_SYSF_KEY_EVENT. Returns the task the lap starts at.
+	CTask *task = sys_focus_task;
+
+	if (LBtr(sys_ctrl_alt_flags, CTRL_ALT_DEL))
+		Reboot;
+	if (LBtr(sys_ctrl_alt_flags, CTRL_ALT_N))
+	{
+		TaskFocusNext;
+		return next;
+	}
+	if (LBtr(sys_ctrl_alt_flags, CTRL_ALT_X))
+	{
+		TaskFocusNext;
+		if (!task)
+			return next;
+		if (!Bt(&task->win_inhibit, WIf_SELF_FOCUS))
+			LBts(&task->task_flags, TASKf_KILL_TASK);
+		return task;
+	}
+	if (!LBtr(sys_ctrl_alt_flags, CTRL_ALT_C) || !task)
+		return next;
+	if (Bt(&task->win_inhibit, WIf_SELF_FOCUS))
+		return task;
+	if (LBtr(&task->task_flags, TASKf_BREAK_LOCKED))
+	{
+		LBts(&task->task_flags, TASKf_PENDING_BREAK);
+		return task;
+	}
+	task->rip = &Break;
+	if (!Bt(&task->task_flags, TASKf_BREAK_TO_SHIFT_ESC))
+	{
+		task->wake_jiffy = 0;
+		TaskResetAwaitingMessage(task);
+	}
+
+	return task;
+}
+
+I64 a64_run_jiffy;	//When core 0 switched to the task it runs.
+
+CTask *A64SchedFrom(CTask *start)
+{//First runnable task from start on. Runs on the outgoing task's stack with
+//interrupts masked and returns with them still masked.
+	CTask *task;
+	Bool   killed, waited = FALSE;
 
 	while (TRUE)
 	{
+		if (!Gs->num && *sys_ctrl_alt_flags & A64_CTRL_ALT_FLAGS)
+			start = A64CtrlAlt(start);
 		task	= start;
 		killed	= FALSE;
 		do
 		{
+			if (task == Gs->executive_task && !LBtr(&Gs->cpu_flags, CPUf_RAN_A_TASK) && !waited)
+				break;
 			if (Bt(&task->task_flags, TASKf_KILL_TASK))
-			{//TaskEnd tears Fs down and names its successor, so Fs moves to
-			//the dying task across the call. The queue has changed, so the lap
-			//restarts at that successor rather than carrying on through links
-			//that no longer exist.
+			{//TaskEnd tears Fs down and names its successor. The queue has
+			//changed, so the lap restarts there.
 				A64FsSet(task);
-				task = TaskEnd();
+				task = TaskEnd;
 				A64FsSet(task);
 				start	= task;
 				killed	= TRUE;
 				break;
 			}
 			if (A64TaskRunnable(task))
+			{
+				if (!Gs->num)
+					a64_run_jiffy = counts.jiffies;
+				if (!Bt(&task->rflags, A64_SPSRf_INT_MASK))
+					LBts(&Gs->cpu_flags, CPUf_RAN_A_TASK);
+				task->swap_counter++;
+				Gs->swap_counter++;
+				if (task->bpt_list)
+					A64BptsIn(task);
 				return task;
+			}
 			task = task->next_task;
 		}
 		while (task != start);
 		if (!killed)
-		{//A whole lap and nothing ready: every task is asleep or waiting on a
-		//message, and only the timer or a device can change that. Unmask, wait,
-		//mask again. A busy loop would work too, and would keep the core at
-		//full tilt for the whole of every Sleep.
+		{//Nothing is ready, or all that ran since the last lap has interrupts off,
+		//as TaskWait does. Fs names the idle task meanwhile, which is how A64Irq
+		//tells a wait from work.
+			if (Gs->idle_task)
+				A64FsSet(Gs->idle_task);
 			asm {	STI
 					WFI
 					CLI }
+			waited = TRUE;
+		}
+	}
+}
+
+CTask *A64SchedNext()
+{//Pick the task Yield switches to. The caller itself is considered last, so an
+//equal-priority queue goes round.
+	if (Fs->bpt_list)
+		A64BptsOut(Fs);
+	return A64SchedFrom(Fs->next_task);
+}
+
+CTask *A64TaskEnd()
+{//END_RSI_TASK. The rest of the queue is considered from the
+//successor TaskEnd names.
+	A64BptsOut(Fs);
+	A64FsSet(TaskEnd);
+	return A64SchedFrom(Fs);
+}
+
+//A task this long without a Yield has <CTRL-ALT> keys handled over its head.
+#define A64_HOG_JIFFIES		(JIFFY_FREQ / 4)
+
+#define A64_GICC_IAR		0x0C
+#define A64_GICC_EOIR		0x10
+#define A64_IRQ_VECTORS		0		//The software interrupt $LK,"MPInt",A="MN:MPInt"$ raises.
+#define A64_IRQ_TIMER		27		//CNTV's PPI
+
+U0 A64VectorsRun()
+{//Call the handler of each vector left for this core. A handler is an ordinary
+//function here, run with interrupts off.
+	I64	 num, *vectors = a64_vectors[Gs->num];
+	U0 (*fp)();
+
+	for (num = 0; num < 256; num++)
+		if (!(num & 63) && !vectors[num >> 6])
+			num += 63;
+		else if (LBtr(vectors, num))
+		{
+			fp = IntEntryGet(num);
+			(*fp)();
+		}
+}
+
+#define A64_IRQ_PCI			35		//hw/arm/virt.c: INTA to INTD, level triggered.
+
+U8 a64_pci_vectors[4];
+
+U0 PCIIntRoute(I64 pin, I64 vector, I64 cpu_num)
+{//What an I/O APIC redirection entry does on a PC. vector 0 masks the pin.
+	U8	*gicd = 0x08000000;
+	I64	 irq = A64_IRQ_PCI + pin;
+
+	a64_pci_vectors[pin] = vector;
+	*(gicd + 0x800 + irq) = 1 << cpu_num;			//GICD_ITARGETSR
+	if (vector)
+		gicd += 0x100;								//GICD_ISENABLER
+	else
+		gicd += 0x180;								//GICD_ICENABLER
+	*(gicd + irq >> 5 << 2)(U32 *) = 1 << (irq & 31);
+}
+
+U0 A64Irq(CA64Regs *r)
+{//SYS_A64_IRQ in KStartA64.ZC, the counterpart of IRQ_TIMER in KInterrupts.ZC.
+//The interrupted task resumes from r.
+	U8		*gicc = 0x08010000;
+	I64		 irq = *(gicc + A64_GICC_IAR)(U32 *);
+	CTask	*task = Fs;
+	CCPU	*c = Gs;
+	U0	   (*fp)();
+
+	if (A64_IRQ_PCI <= irq & 0x3FF < A64_IRQ_PCI + 4)
+	{
+		fp = IntEntryGet(a64_pci_vectors[irq & 0x3FF - A64_IRQ_PCI]);
+		(*fp)();
+		*(gicc + A64_GICC_EOIR)(U32 *) = irq;
+		return;
+	}
+	if (irq & 0x3FF != A64_IRQ_TIMER)
+	{
+		if (irq & 0x3FF < 1020)		//1020 up are spurious.
+			*(gicc + A64_GICC_EOIR)(U32 *) = irq;
+		if (irq & 0x3FF == A64_IRQ_VECTORS)
+			A64VectorsRun;
+		return;
+	}
+	if (c->num)
+		A64TimerNext;
+	else
+		IntCore0TimerHandler(task);
+	*(gicc + A64_GICC_EOIR)(U32 *) = irq;
+
+	task->rip		= r->pc;
+	task->rflags	= r->spsr;
+	c->total_jiffies++;
+	if (Bt(&task->task_flags, TASKf_IDLE))
+		c->idle_pt_hits++;	//SP is in the stack of the last task that yielded.
+	else
+	{
+		task->rsp = r->sp;
+		task->rbp = r->x[29];
+	}
+	if (c->profiler_timer_irq)
+		(*c->profiler_timer_irq)(task);
+
+	if (c->num || task == c->idle_task || !usb_task || counts.jiffies - a64_run_jiffy < A64_HOG_JIFFIES)
+		return;
+//The USB task is starved as well.
+	keydev.ctrl_alt_ret_addr = &r->pc;
+	UsbPoll;
+	keydev.ctrl_alt_ret_addr = NULL;
+
+//Break returns to its caller under TASKf_BREAK_TO_SHIFT_ESC, and here it has
+//none. The flag waits for a Yield.
+	irq = *sys_ctrl_alt_flags & A64_CTRL_ALT_FLAGS;
+	if (Bt(&task->task_flags, TASKf_BREAK_TO_SHIFT_ESC))
+		Btr(&irq, CTRL_ALT_C);
+	if (irq)
+	{
+		A64CtrlAlt(task);
+		r->pc = task->rip;
+		if (Bt(&task->task_flags, TASKf_KILL_TASK))
+		{
+			r->pc = &TaskEndNow;
+			Bts(&r->spsr, A64_SPSRf_INT_MASK);
 		}
 	}
 }

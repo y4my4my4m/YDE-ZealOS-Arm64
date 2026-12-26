@@ -1,11 +1,5 @@
 I64 PCIBIOSClassFind(I64 class_code, I64 n)
-{//Always -1, which the callers read as "no such device".
-//
-//The x86 version reaches the PCI BIOS through FarCall32, a 32-bit far call into
-//real-mode firmware. AArch64 has no such call and QEMU virt has no PCI BIOS at
-//all: configuration space is ECAM, memory mapped at 0x4010000000. Until that is
-//read here, no PCI device is found, so AHCI, NVMe and xHCI all report nothing
-//and the boot carries on without a disk.
+{//No PCI BIOS. PCIClassFind scans configuration space.
 	no_warn class_code;
 	no_warn n;
 	return -1;

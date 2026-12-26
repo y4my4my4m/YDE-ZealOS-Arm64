@@ -301,27 +301,24 @@ U0 RawDumpMem(I64 mS=100, U8 *addr, I64 count=0x80)
 }
 
 I64 *TaskRegAddr(CTask *task, I64 reg_num)
-{
+{//reg_num is an AArch64 register. CTask's x86 fields carry the ones the compiler
+//maps them to. x4, x5 and x16-x18 have none and sit in the FXSAVE area, which
+//this target has no other use for.
 	switch (reg_num)
 	{
-		case REG_RAX:	return &task->rax;
-		case REG_RCX:	return &task->rcx;
-		case REG_RDX:	return &task->rdx;
-		case REG_RBX:	return &task->rbx;
-		case REG_RSP:	return &task->rsp;
-		case REG_RBP:	return &task->rbp;
-		case REG_RSI:	return &task->rsi;
-		case REG_RDI:	return &task->rdi;
-		case 8 :		return &task->r8;
-		case 9 :		return &task->r9;
-		case 10:		return &task->r10;
-		case 11:		return &task->r11;
-		case 12:		return &task->r12;
-		case 13:		return &task->r13;
-		case 14:		return &task->r14;
-		case 15:		return &task->r15;
+		case 0:			return &task->rax;
+		case 1:			return &task->rcx;
+		case 2:			return &task->rdx;
+		case 3:			return &task->rbx;
+		case 6:			return &task->rsi;
+		case 7:			return &task->rdi;
+		case 8...15:	return &task->r8 + reg_num - 8;
+		case 19...28:	return &task->a64_x19 + reg_num - 19;
+		case 29:		return &task->rbp;
+		case 30:		return &task->a64_x30;
 	}
-	return NULL;
+
+	return task->fpu_mmx(I64 *) + reg_num;
 }
 
 #define RAWDR_COL 			(text.cols - 40)
@@ -340,10 +337,14 @@ U0 RawDumpRegs(CTask *task=NULL)
 	for (j = 0; j < text.cols - RAWDR_COL - 1; j++)
 		'Í';
 
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < TASK_REGS_NUM; i++)
 	{
 		text.raw_col = (i + 1) * text.cols + RAWDR_COL;
+#ifdef TARGET_HOST_A64
+		"ºX%-2d: %016X\n", i, *TaskRegAddr(task, i);
+#else
 		"º%3Z: %016X\n", i, "ST_U64_REGS", *TaskRegAddr(task, i);
+#endif
 	}
 
 	i++;
@@ -390,8 +391,14 @@ U0 DumpRegs(CTask *task=NULL)
 
 	if (!task)
 		task = Fs;
-	for (i = 0; i < 16; i++)
+#ifdef TARGET_HOST_A64
+	for (i = 0; i < TASK_REGS_NUM; i++)
+		"X%-2d: %016X\n", i, *TaskRegAddr(task, i);
+	"RSP: %016X\n", task->rsp;
+#else
+	for (i = 0; i < TASK_REGS_NUM; i++)
 		"%3Z: %016X\n", i, "ST_U64_REGS", *TaskRegAddr(task, i);
+#endif
 	"RIP: %016X\n", task->rip;
 }
 
@@ -434,6 +441,26 @@ CBpt *BptFind(U8 *needle_addr, CTask *haystack_task=NULL, Bool rem=FALSE)
 	return res;
 }
 
+U0 BptIn(CBpt *tmpb)
+{
+#ifdef TARGET_HOST_A64
+	*tmpb->addr(U32 *) = OC_A64_BPT;
+	CodeSync(tmpb->addr, sizeof(U32));
+#else
+	*tmpb->addr = OC_BPT;
+#endif
+}
+
+U0 BptOut(CBpt *tmpb)
+{
+#ifdef TARGET_HOST_A64
+	*tmpb->addr(U32 *) = tmpb->val;
+	CodeSync(tmpb->addr, sizeof(U32));
+#else
+	*tmpb->addr = tmpb->val;
+#endif
+}
+
 Bool BptS(U8 *addr, CTask *task=NULL, Bool live=TRUE)
 {//Set breakpoint.
 	CBpt *tmpb;
@@ -447,13 +474,13 @@ Bool BptS(U8 *addr, CTask *task=NULL, Bool live=TRUE)
 	{
 		tmpb = CAlloc(sizeof(CBpt), task);
 		tmpb->addr	=  addr;
-		tmpb->val	= *addr;
+		tmpb->val	= *addr(U32 *);
 		res = FALSE;
 		tmpb->next	=  task->bpt_list;
 
 		task->bpt_list = tmpb;
 		if (task == Fs && live)
-			*addr = OC_BPT;
+			BptIn(tmpb);
 	}
 	POPFD
 
@@ -473,7 +500,7 @@ Bool BptR(U8 *addr, CTask *task=NULL, Bool live=TRUE, Bool rem=TRUE)
 	if (tmpb = BptFind(addr, task, rem))
 	{
 		if (task == Fs && live)
-			*tmpb->addr = tmpb->val;
+			BptOut(tmpb);
 		res = TRUE;
 		if (rem)
 			Free(tmpb);
@@ -519,7 +546,7 @@ I64 B2(CTask *task=NULL, Bool live=TRUE)
 	{
 		tmpb1 = tmpb->next;
 		if (task == Fs && live)
-			*tmpb->addr = tmpb->val;
+			BptOut(tmpb);
 		Free(tmpb);
 		tmpb = tmpb1;
 		res++;
@@ -761,7 +788,7 @@ U0 Panic(U8 *message=NULL, I64 message_num=0, Bool panic=TRUE)
 	debug.message		= message;
 	debug.message_num	= message_num;
 	debug.panic			= panic;
-	asm { BRK 0xA003 }	//was: INT I_DEBUG
+	asm { BRK			0xF032 }
 	POPFD
 }
 

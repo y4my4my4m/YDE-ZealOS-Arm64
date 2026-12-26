@@ -3,93 +3,26 @@
 //headers, and ZealC is single-pass.
 
 U0 KStartA64()
-{//Counterpart of KStart64.ZC's long-mode entry, in ZealC rather than asm.
-//
-//The heap is built before CPUStructInit, not after as x86 does. Anything that
-//allocates during CPU setup reaches MAlloc, and a CHeapCtrl whose signature is
-//still zero fails its check there.
-//
-//Nothing is held in a local across a call: the allocator leaves values in
-//caller-saved registers over one, so each address is formed again where used.
-	{
-		CTask		*sys = SYS_FIXED_AREA + CSysFixedArea.system;
-		CHeapCtrl	*hc  = SYS_FIXED_AREA + CSysFixedArea.system_hc;
+{//CORE0_A64_INIT enters KMain when this returns. The heap comes before
+//CPUStructInit, which allocates; x86 has them the other way round.
+	CTask *sys = SYS_FIXED_AREA + CSysFixedArea.system;
 
-		hc->hc_signature = HEAP_CTRL_SIGNATURE_VAL;
-		hc->bp			 = sys_code_bp;
-//An empty used list points at the CMemUsed the CHeapCtrl overlaps.
-		hc->next_um		 = (&hc->next_um)(U8 *) - offset(CMemUsed.next);
-		hc->last_um		 = hc->next_um;
-		hc->mem_task	 = sys;
+//Firmware leaves its own data in RAM.
+	MemSet(SYS_FIXED_AREA, 0, sizeof(CSysFixedArea));
+	A64NullPageMap;
 
-		sys->code_heap		= hc;
-		sys->data_heap		= hc;
-		sys->task_signature = TASK_SIGNATURE_VAL;
-	}
-//x86 builds the code block pool in SYS_INIT_16MEG_SYS_CODE_BP, which lived in
-//KStart32.ZC and went with the rest of the mode ladder. BlkPoolInit wants the
-//chunk itself, so the pool gets its own region past the bring-up allocator's
-//arena rather than the CBlkPool slot in SYS_FIXED_AREA.
-	BlkPoolInit(0xA0000000, 0x4000);
-//sys_code_bp is what BlkPoolsInit hands to BlkPoolAdd for every usable region
-//the memory map reports. x86 sets it in SYS_INIT_16MEG_SYS_CODE_BP, which lived
-//in KStart32.ZC and went with the mode ladder, so nothing set it here and every
-//pool came out null.
-	sys_code_bp = 0xA0000000;
-//x86 fills SYS_PCI_BUSES in from the BIOS in KStart16.ZC; nothing does here,
-//so PCIClassFind scanned zero buses and found no device. virt has one bus.
+	sys_code_bp	   = SYS_FIXED_AREA + CSysFixedArea.sys_code_bp;
+	mem_heap_base  = SYS_FIXED_AREA + sizeof(CSysFixedArea);
+	sys->code_heap = HeapCtrlInit(SYS_FIXED_AREA + CSysFixedArea.system_hc, sys, sys_code_bp);
+	BlkPoolsInit;
+	sys->task_signature = TASK_SIGNATURE_VAL;
+//SYS_PCI_BUSES is a BIOS answer on x86. virt has one bus.
 	sys_pci_buses = 1;
 	CPUStructInit(0, SYS_FIXED_AREA + CSysFixedArea.boot_cpu,
 				  SYS_FIXED_AREA + CSysFixedArea.system);
-//Set through the global rather than Bts(&sys_run_level, ...): the address of an
-//asm-defined global arrives as an MDF_IMM holding a module offset, which
-//A64EmitImm64 bakes into MOVZ/MOVK where no whole-byte relocation reaches it.
-//Spelled out rather than |= because the compound-assignment arm reads a direct
-//lvalue as a value and dereferences it again.
-	sys_run_level = sys_run_level | (1 << RLf_16MEG_SYSTEM_HEAP_CTRL);
-//x86 sets this from its own paging setup. MEM_PAGE_SIZE is DU64 0 here, and a
-//zero page size makes every "a += mem_page_size" page walk spin forever.
+	LBts(&sys_run_level, RLf_16MEG_SYS_CODE_BP);
+	LBts(&sys_run_level, RLf_16MEG_SYSTEM_HEAP_CTRL);
 //4K is the granule Limine maps with.
 	mem_page_size = 0x1000;
-//Proof of life on the display, before the kernel's own graphics exist. Also a
-//layout check: zealbooter writes these fields into the module at fixed offsets
-//in its struct CKernel, past mem_E820, so a correct picture means the data
-//KStartA64 carries still lines up with what the booter expects.
-	{
-		U8	*fb = sys_framebuffer_addr;
-		I64	 x, y, w = sys_framebuffer_width, h = sys_framebuffer_height;
-		I64	 pitch = sys_framebuffer_pitch;
-
-		if (fb && w && h && pitch)
-		{
-			y = 0;
-			while (y < h)
-			{
-				x = 0;
-				while (x < w)
-				{
-//Bands: blue, then a lighter stripe every 64 rows, so a torn or wrongly pitched
-//buffer is obvious rather than a flat colour that could be anything.
-					if (y & 64)
-					{
-						(fb + y * pitch)(U32 *)[x] = 0x2244AA;
-					}
-					else
-					{
-						(fb + y * pitch)(U32 *)[x] = 0x112255;
-					}
-					x++;
-				}
-				y++;
-			}
-		}
-	}
 	TaskInit(SYS_FIXED_AREA + CSysFixedArea.system, MEM_SYSTEM_STACK);
-//DEBUG: the RAM distro's address, size and first word. RedSeaValidate rejects
-//the image; this separates a bad pointer from a bad read. The first word should
-//be 0x88000000: three bytes of jump_and_nop then MBR_PT_REDSEA.
-	A64Say('R', sys_ram_distro_base);
-	A64Say('K', 0);
-	KMain;
-	A64Say('Z', 0);
 }

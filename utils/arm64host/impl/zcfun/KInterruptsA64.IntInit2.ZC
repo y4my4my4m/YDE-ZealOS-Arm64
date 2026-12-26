@@ -1,6 +1,4 @@
 U0 IntInit2()
-{//Nothing. Every entry it sets is an x86 IDT slot, and the fault handlers it
-//installs come from debug.int_fault_code, the 256 PUSH imm8 / JMP rel32
-//trampolines IntFaultHandlersNew no longer builds. AArch64 faults reach
-//SYS_A64_VECTORS, which reports and halts; dispatching them is not done.
+{//Faults reach Fault2 through SYS_A64_VECTORS.
+	IntEntrySet(I_MP_CRASH, *INT_MP_CRASH_ADDR(U32 *));
 }

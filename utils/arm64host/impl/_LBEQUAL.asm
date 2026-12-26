@@ -1,12 +1,8 @@
-//Bool LBEqual(U8 *bit_field, I64 bit, Bool val) -- KernelB.HH:20. Sets the bit
-//to val atomically and returns its previous value.
+//Bool LBEqual(U8 *bit_field, I64 bit, Bool val). Sets the bit to val and returns
+//its previous value.
 //
-//64-bit granularity, matching x86's BTS U64 [RBX], RCX: bit >> 6 picks the
-//doubleword, bit & 63 the bit within it.
-//
-//LDAXR faults on an address that is not 8-byte aligned, and x86's BTS does not
-//care, so the base's low three bits move into the bit index instead: an offset
-//of n bytes is 8n bits.
+//LDAXR faults on an address that is not 8-byte aligned, so the base's low three
+//bits move into the bit index: an offset of n bytes is 8n bits.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X1, [X29, 0x10]

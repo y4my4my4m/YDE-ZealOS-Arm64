@@ -1,10 +1,4 @@
-//I64 CallInd(fp_addr, ...) -- KernelB.HH:35. SF_ARG1 is the fp ([X29,0x10]),
-//SF_ARG2 argc ([X29,0x18]), SF_ARG3 onward the varargs ([X29,0x20]). Copy argc
-//quadwords onto the stack as a ZealC frame, call, and unwind.
-//
-//Register budget: X19 fp, X20 argc, X21 argv cursor, X22 copy cursor -- all four
-//saved. The x86 original leaves RSI/RDI clobbered too; ZealC treats everything
-//but the saved set as caller-saved, so restoring them is courtesy, not ABI.
+//I64 CallInd(fp_addr, ...). Copies the arguments and calls fp_addr.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				STP			X19, X20, [SP, -16]!

@@ -1,0 +1,8 @@
+Bool TaskValidate(CTask *task)
+{//return TRUE if task looks valid. The heap spans all of RAM; x86 bounds it at 2GB.
+	if (!(SYS_FIXED_AREA <= task <= mem_heap_limit) || task & 7 ||
+			task->addr != task || task->task_signature != TASK_SIGNATURE_VAL)
+		return FALSE;
+	else
+		return TRUE;
+}

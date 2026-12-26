@@ -1,29 +1,15 @@
 U0 LapicTimerInit()
-{//Arm the generic timer and hand its interrupt to the GICv2 that QEMU virt
-//provides with gic-version=2.
-//
-//The x86 version calibrates the local APIC timer against the PIT; here the
-//counter frequency CNTFRQ_EL0 reports outright (62.5MHz under TCG), so no
-//calibration exists. The virtual counter CNTV counts up from zero; setting
-//CNTV_TVAL_EL0 makes the hardware fire IRQ 27 when it hits zero, then wrap
-//and keep counting -- one shot per write, so the tick handler re-arms it.
-//
-//GICv2 register map on QEMU virt: distributor 0x08000000, CPU interface
-//0x08010000.
+{//The virtual timer raises INTID 27, a private interrupt, once per CNTV_CVAL_EL0
+//or CNTV_TVAL_EL0 write. GICv2 on QEMU virt: distributor 0x08000000, CPU
+//interface 0x08010000.
 	U32 *gicd = 0x08000000;
 	U32 *gicc = 0x08010000;
 
-	//Both groups, distributor and interface. GICD_IGROUPR0 reads back zero
-	//whether the write landed or the register is RAZ/WI, so the group an
-	//interrupt ends up in cannot be told apart here; enabling Group 0 alone
-	//left IRQ 27 pending in GICD_ISPENDR0 and never delivered.
-	gicd[0x000/4] = 3;				//GICD_CTLR: enable Group 0 and Group 1
-	gicc[0x004/4] = 0xFF;			//GICC_PMR: mask off nothing
-	gicc[0x000/4] = 3;				//GICC_CTLR: signal both groups
-	//GICD_ISENABLER: bit 27 enables the virtual timer interrupt (PPI).
-	gicd[0x100/4 + 27/32] = 1 << (27 % 32);
+	gicd[0x000/4] = 3;				//GICD_CTLR: groups 0 and 1. With 0 alone INTID 27 stays pending.
+	gicc[0x004/4] = 0xFF;			//GICC_PMR: every priority
+	gicc[0x000/4] = 3;				//GICC_CTLR: groups 0 and 1
+	gicd[0x100/4] = 1 << 27;		//GICD_ISENABLER0
 
-	//One jiffy from now, forever re-armed by the tick handler.
 	asm {	ISB
 			MRS			X9, CNTFRQ_EL0
 			MOVZ		X10, JIFFY_FREQ

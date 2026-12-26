@@ -21,8 +21,9 @@ U0 Exit()
 }
 
 Bool TaskValidate(CTask *task)
-{//return TRUE if task looks valid.
-	if (!(0 < task <= I32_MAX) || task->addr != task || task->task_signature != TASK_SIGNATURE_VAL)
+{//return TRUE if task looks valid. The heap spans all of RAM; x86 bounds it at 2GB.
+	if (!(SYS_FIXED_AREA <= task <= mem_heap_limit) || task & 7 ||
+			task->addr != task || task->task_signature != TASK_SIGNATURE_VAL)
 		return FALSE;
 	else
 		return TRUE;
@@ -126,32 +127,69 @@ CTaskStack *TaskStackNew(I64 stack_size, CTask *task)
 }
 
 #exe {Option(OPTf_NO_REG_VAR, ON);};
+asm {
+_A64_STACK_CALL::	//I64 A64StackCall(CTaskStack *new, CTaskStack *old, I64 *rsp, fp)
+			STP			X29, X30, [SP, -16]!
+			MOV			X29, SP
+			LDR			X9, [X29, 0x10]
+			LDR			X10, [X29, 0x20]
+			LDR			X11, [X29, 0x28]
+			MRS			X12, TPIDR_EL1
+			MRS			X13, DAIF
+			DAIFSET		2
+			STR			X9, [X12, CTask.stack]
+			MOV			SP, X10
+			MSR			DAIF, X13
+			BLR			X11
+			LDR			X10, [X29, 0x18]
+			MRS			X12, TPIDR_EL1
+			MRS			X13, DAIF
+			DAIFSET		2
+			STR			X10, [X12, CTask.stack]
+			MOV			SP, X29
+			MSR			DAIF, X13
+			LDP			X29, X30, [SP], 16
+			ADD			SP, SP, 32
+			RET			X30
+}
+_extern _A64_STACK_CALL I64 A64StackCall(CTaskStack *new, CTaskStack *old, I64 *rsp, U8 *fp);
+
 argpop I64 CallStackGrow(I64 stack_size_threshold, I64 stack_size, /*argpop*/I64 (*fp_addr)(...), ...)
 {//Grow stack in call with any fixed num of args.
 //See $LK,"::/Demo/StackGrow.ZC"$.
-	CTaskStack	*tmps, *tmps2, **_stack;
-	I64			 res, *rsp, *rsp2, *old_stack;
+//From x29: 0x10 threshold, 0x18 stack_size, 0x20 fp_addr, 0x28 argc, 0x30 argv.
+	CTaskStack	*tmps, *tmps2;
+	U8			*rsp;
 
 	if (UnusedStack >= stack_size_threshold)
-	{
-
-		//AArch64 stub for the x86 block at KTask.ZC:138.
-		asm { BRK 0xA07F }
-
+	{//fp_addr pops argv and returns to this function's caller.
+		asm {
+			LDR			X9, [X29, 0x20]
+			MOV			SP, X29
+			LDP			X29, X30, [SP], 16
+			ADD			SP, SP, 32
+			BR			X9
+		};
 	}
 	else
 	{
-
 		tmps2 = TaskStackNew(stack_size, Fs);
 		tmps2->next_stack = tmps = Fs->stack;
-		rsp2 = (&tmps2->stack_base)(U8 *) + tmps2->stack_size;
-		old_stack = rsp = &argv[argc];
-		while (argc-- > 0)
-			*--rsp2 = *--rsp;
-		_stack = &Fs->stack;
-		tmps->stack_ptr = rsp = RSPGet;
-		//AArch64 stub for the x86 block at KTask.ZC:160.
-		asm { BRK 0xA080 }
+		rsp = (&tmps2->stack_base)(U8 *) + tmps2->stack_size - argc * 8;
+		MemCopy(rsp, argv, argc * 8);
+		tmps->stack_ptr = RSPGet;
+		stack_size_threshold = A64StackCall(tmps2, tmps, rsp, fp_addr);
+		Free(tmps2);
+		asm {
+			LDR			X0, [X29, 0x10]
+			LDR			X10, [X29, 0x28]
+			LSL			X10, X10, 3
+			ADD			X9, X29, 0x30
+			ADD			X9, X9, X10
+			LDP			X29, X30, [X29]
+			MOV			SP, X9
+			RET			X30
+		};
 	}
 
 	return 0; //dummy to get rid of warning
@@ -225,14 +263,12 @@ CTask *Spawn(U0 (*fp_start_addr)(U8 *data), U8 *data=NULL, U8 *task_name=NULL,
 				I64 stack_size=0,	// 0=default
 				I64 flags=1 << JOBf_ADD_TO_QUE)
 {//Create task on core running at address.
-//Alloc $LK,"CTask",A="MN:CTask"$ structure from code heap so address will be short.
-	//Could be alloced off of data heap.
 	CTask *task;
 
 	if (target_cpu >= 0)
 		return SpawnQueue(fp_start_addr, data, task_name, target_cpu, parent, stack_size, flags);
 
-	task = CAlloc(sizeof(CTask), sys_task->code_heap);
+	task = CAlloc(sizeof(CTask), sys_task);
 	task->task_signature = TASK_SIGNATURE_VAL;
 	if (!task_name)
 		task_name = "Unnamed Task";
@@ -250,12 +286,7 @@ CTask *Spawn(U0 (*fp_start_addr)(U8 *data), U8 *data=NULL, U8 *task_name=NULL,
 	task->rip = fp_start_addr;
 	task->rsp(U8 *) -= 8;
 	*task->rsp = data;
-	//The one place this differs from KTask.ZC's Spawn: x86 pushes the address
-	//to return to and AArch64 takes it in the link register, so &Exit goes in
-	//the saved x30 that _TASK_CONTEXT_RESTORE reloads rather than on the stack.
-	//The entry function's prologue then finds its argument at [x29,0x10], as it
-	//would after any ordinary call.
-	task->a64_x30 = &Exit;
+	task->a64_x30 = &Exit; //x86 pushes the return address.
 	task->hash_table->next = parent->hash_table;
 	MemCopy(task->task_name, task_name, TASK_NAME_LEN);
 	StrCopy(task->task_title, task->task_name);

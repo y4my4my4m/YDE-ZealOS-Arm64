@@ -1,10 +1,4 @@
-//I64 StrCompare(U8 *st1, U8 *st2) -- StrA.ZC:81. -1, 0 or 1, comparing bytes
-//unsigned, with a shorter string ordering first.
-//
-//The x86 form runs LODSB from st2 against SCASB on st1 and branches on the
-//flags; the sign works out to negative when st1 sorts first. Same result here
-//from an explicit subtract, with CSEL standing in for the conditional jumps
-//since this assembler has no B.cond.
+//I64 StrCompare(U8 *st1, U8 *st2). -1, 0 or 1; bytes compare unsigned.
 				STP			X29, X30, [SP, -16]!
 				MOV			X29, SP
 				LDR			X0, [X29, 0x10]

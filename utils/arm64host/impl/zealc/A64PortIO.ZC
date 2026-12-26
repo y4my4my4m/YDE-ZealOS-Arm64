@@ -1,0 +1,111 @@
+//hw/arm/virt.c VIRT_PCIE_PIO: PCI I/O space as 64K of device memory. ZealBooter
+//assigns BARs from 0x1000 up. Ports below that belong to PC chipset devices,
+//which are absent: they read 0 and drop writes.
+#define A64_PCI_IO_BASE		0x3EFF0000
+#define A64_PCI_IO_FIRST	0x1000
+#define A64_PCI_IO_SIZE		0x10000
+
+U8 *A64Port(I64 port)
+{
+	port &= 0xFFFF;
+	if (port < A64_PCI_IO_FIRST)
+		return NULL;
+
+	return A64_PCI_IO_BASE + port;
+}
+
+U8 InU8(I64 port)
+{
+	U8 *p = A64Port(port);
+
+	if (p)
+		return *p;
+	return 0;
+}
+
+U16 InU16(I64 port)
+{
+	U16 *p = A64Port(port);
+
+	if (p)
+		return *p;
+	return 0;
+}
+
+U32 InU32(I64 port)
+{
+	U32 *p = A64Port(port);
+
+	if (p)
+		return *p;
+	return 0;
+}
+
+U0 OutU8(I64 port, I64 val)
+{//The barrier orders ring and buffer writes ahead of the doorbell.
+	U8 *p = A64Port(port);
+
+	if (p)
+	{
+		asm {	DSB		0xF }
+		*p = val;
+	}
+}
+
+U0 OutU16(I64 port, I64 val)
+{
+	U16 *p = A64Port(port);
+
+	if (p)
+	{
+		asm {	DSB		0xF }
+		*p = val;
+	}
+}
+
+U0 OutU32(I64 port, I64 val)
+{
+	U32 *p = A64Port(port);
+
+	if (p)
+	{
+		asm {	DSB		0xF }
+		*p = val;
+	}
+}
+
+U0 RepInU8(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		*buf++ = InU8(port);
+}
+
+U0 RepInU16(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		*buf(U16 *)++ = InU16(port);
+}
+
+U0 RepInU32(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		*buf(U32 *)++ = InU32(port);
+}
+
+U0 RepOutU8(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		OutU8(port, *buf++);
+}
+
+U0 RepOutU16(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		OutU16(port, *buf(U16 *)++);
+}
+
+U0 RepOutU32(U8 *buf, I64 count, I64 port)
+{
+	while (count-- > 0)
+		OutU32(port, *buf(U32 *)++);
+}

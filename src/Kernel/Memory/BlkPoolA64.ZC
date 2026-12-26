@@ -1,0 +1,92 @@
+U0 BlkPoolAdd(CBlkPool *bp, CMemBlk *m, I64 pags)
+{//Add mem to BlkPool.
+	if (sys_mem_init_flag)
+		MemSet(m, sys_mem_init_val, pags * MEM_PAG_SIZE);
+
+	PUSHFD
+	CLI
+	while (LBts(&bp->locked_flags, BPlf_LOCKED))
+		PAUSE
+	m->next			= bp->mem_free_list;
+	m->pags			= pags;
+	m->mb_signature	= MBS_UNUSED_SIGNATURE_VAL;
+	bp->alloced_u8s  += pags << MEM_PAG_BITS;
+	bp->mem_free_list = m;
+	LBtr(&bp->locked_flags, BPlf_LOCKED);
+	POPFD
+}
+
+U0 BlkPoolInit(CBlkPool *bp, I64 pags)
+{//Make mem chunk into a BlkPool.
+	I64		 num;
+	CMemBlk	*m;
+
+	MemSet(bp, 0, sizeof(CBlkPool));
+	m = (bp(U8 *) + sizeof(CBlkPool) + MEM_PAG_SIZE - 1) & ~(MEM_PAG_SIZE - 1);
+	num = (bp(U8 *) + pags << MEM_PAG_BITS - m(U8 *)) >> MEM_PAG_BITS;
+	bp->alloced_u8s = (pags-num) << MEM_PAG_BITS; //Compensate before num added.
+	BlkPoolAdd(bp, m, num);
+}
+
+U0 BlkPoolsInit()
+{//Code and data get separate pools. Under TCG a store to a page that holds
+//translated code costs about 70 times a plain one: DCBlotColor8 takes 210ms a
+//frame instead of 3ms when its stack shares a page with JIT code.
+//The code pool takes the low end: drivers allocate 32-bit DMA buffers from it.
+	I64			 pass, lo, hi, best_lo = 0, best_hi = 0, need = 0;
+	CMemE820	*m20;
+
+	if (sys_data_bp)
+		return; //KStartA64 builds the pools ahead of TaskInit.
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (m20 = MEM_E820; m20->type; m20++)
+		{
+			lo = (m20->base(I64) + MEM_PAG_SIZE - 1) & ~(MEM_PAG_SIZE - 1);
+			hi = (m20->base(I64) + m20->len)         & ~(MEM_PAG_SIZE - 1);
+			if (lo < mem_heap_base(I64))
+				lo = mem_heap_base;
+			if (m20->type == MEM_E820t_USABLE && lo < hi)
+			{
+				if (pass)
+				{
+					if (lo != best_lo)
+					{
+						BlkPoolAdd(sys_code_bp, lo, (hi - lo) >> MEM_PAG_BITS);
+						need -= hi - lo;
+					}
+				}
+				else
+				{
+					need += hi - lo;
+					if (hi - lo > best_hi - best_lo)
+					{
+						best_lo = lo;
+						best_hi = hi;
+					}
+					if (hi > mem_heap_limit(I64))
+						mem_heap_limit = hi - 1;
+				}
+			}
+		}
+		if (!pass)
+			need = MinI64(need / 4, 0x40000000);
+	}
+
+	need &= ~(0x1000 - 1);
+	if (need > 0)
+	{
+		BlkPoolAdd(sys_code_bp, best_lo, need >> MEM_PAG_BITS);
+		best_lo += need;
+	}
+
+	MemSet(best_lo, 0, 0x1000);
+	Fs->data_heap = best_lo;
+	sys_data_bp	  = best_lo + 0x1000;
+	BlkPoolInit(sys_data_bp, (best_hi - sys_data_bp(I64)) >> MEM_PAG_BITS);
+	HeapCtrlInit(Fs->data_heap, Fs, sys_data_bp);
+
+	mem_mapped_space = mem_physical_space;
+	LBts(&sys_run_level, RLf_FULL_HEAPS);
+}

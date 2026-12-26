@@ -1,10 +1,3 @@
 U0 IntNop()
-{//Make unplanned IRQs stop by all means!
-//
-//The vector-5 stub in KStartA64 already acknowledged through GICC_IAR and
-//retires exactly what it read by writing GICC_EOIR, so an unplanned interrupt
-//is dropped right there. Nothing to do: the x86 PIC EOIs are gone and the
-//local-APIC EOI store would abort -- dev.uncached_alias maps nothing on this
-//target. Keep it a plain return so the IntEntrySet bookkeeping table can point
-//here safely.
+{//The interrupt is acknowledged and retired before its handler runs.
 }

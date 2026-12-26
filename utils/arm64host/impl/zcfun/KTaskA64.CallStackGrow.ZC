@@ -1,0 +1,67 @@
+asm {
+_A64_STACK_CALL::	//I64 A64StackCall(CTaskStack *new, CTaskStack *old, I64 *rsp, fp)
+			STP			X29, X30, [SP, -16]!
+			MOV			X29, SP
+			LDR			X9, [X29, 0x10]
+			LDR			X10, [X29, 0x20]
+			LDR			X11, [X29, 0x28]
+			MRS			X12, TPIDR_EL1
+			MRS			X13, DAIF
+			DAIFSET		2
+			STR			X9, [X12, CTask.stack]
+			MOV			SP, X10
+			MSR			DAIF, X13
+			BLR			X11
+			LDR			X10, [X29, 0x18]
+			MRS			X12, TPIDR_EL1
+			MRS			X13, DAIF
+			DAIFSET		2
+			STR			X10, [X12, CTask.stack]
+			MOV			SP, X29
+			MSR			DAIF, X13
+			LDP			X29, X30, [SP], 16
+			ADD			SP, SP, 32
+			RET			X30
+}
+_extern _A64_STACK_CALL I64 A64StackCall(CTaskStack *new, CTaskStack *old, I64 *rsp, U8 *fp);
+
+argpop I64 CallStackGrow(I64 stack_size_threshold, I64 stack_size, /*argpop*/I64 (*fp_addr)(...), ...)
+{//Grow stack in call with any fixed num of args.
+//See $LK,"::/Demo/StackGrow.ZC"$.
+//From x29: 0x10 threshold, 0x18 stack_size, 0x20 fp_addr, 0x28 argc, 0x30 argv.
+	CTaskStack	*tmps, *tmps2;
+	U8			*rsp;
+
+	if (UnusedStack >= stack_size_threshold)
+	{//fp_addr pops argv and returns to this function's caller.
+		asm {
+			LDR			X9, [X29, 0x20]
+			MOV			SP, X29
+			LDP			X29, X30, [SP], 16
+			ADD			SP, SP, 32
+			BR			X9
+		};
+	}
+	else
+	{
+		tmps2 = TaskStackNew(stack_size, Fs);
+		tmps2->next_stack = tmps = Fs->stack;
+		rsp = (&tmps2->stack_base)(U8 *) + tmps2->stack_size - argc * 8;
+		MemCopy(rsp, argv, argc * 8);
+		tmps->stack_ptr = RSPGet;
+		stack_size_threshold = A64StackCall(tmps2, tmps, rsp, fp_addr);
+		Free(tmps2);
+		asm {
+			LDR			X0, [X29, 0x10]
+			LDR			X10, [X29, 0x28]
+			LSL			X10, X10, 3
+			ADD			X9, X29, 0x30
+			ADD			X9, X9, X10
+			LDP			X29, X30, [X29]
+			MOV			SP, X9
+			RET			X30
+		};
+	}
+
+	return 0; //dummy to get rid of warning
+}

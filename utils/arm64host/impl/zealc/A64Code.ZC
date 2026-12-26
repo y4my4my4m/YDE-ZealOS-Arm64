@@ -1,0 +1,31 @@
+U0 CodeSync(U8 *addr, I64 size)
+{//Clean the D-cache to the point of unification, then invalidate the I-cache.
+//CTR_EL0 has log2 of the line sizes in words: IminLine in 3:0, DminLine in 19:16.
+	asm {	LDR			X9, [X29, 0x10]
+			LDR			X10, [X29, 0x18]
+			ADD			X10, X10, X9			//end
+			MRS			X11, CTR_EL0
+			MOVZ		X12, 4
+			LSR			X13, X11, 16
+			AND			X13, X13, 15
+			LSL			X13, X12, X13			//D line
+			AND			X14, X11, 15
+			LSL			X14, X12, X14			//I line
+			SUB			X15, X13, 1
+			BIC			X15, X9, X15
+@@05:		DC			CVAU, X15
+			ADD			X15, X15, X13
+			CMP			X15, X10
+			BLO			@@05
+			DSB			0xB
+			SUB			X15, X14, 1
+			BIC			X15, X9, X15
+@@10:		IC			IVAU, X15
+			ADD			X15, X15, X14
+			CMP			X15, X10
+			BLO			@@10
+			DSB			0xB
+			ISB
+	}
+	no_warn addr, size;
+}

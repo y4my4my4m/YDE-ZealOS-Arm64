@@ -29,14 +29,12 @@ src = open(os.path.join(repo, 'src/Kernel/KConfig.ZC'), encoding='latin1').read(
 a = src.find('CKConfig *KConfigNew()')
 b = src.find('\n}\n', a) + 3
 new = '''CKConfig *KConfigNew()
-{//Non-interactive. KConfigNew prompts at the console for the cache size, boot
-//drive and options; a cross-compile has no console, so the same defaults the
-//prompts offer are supplied directly. Drive letters match KMain.ZC:19-23.\n//The cache is a fixed 512K rather than Scale2Mem(0x80000,0x8000000): that\n//scales with RAM and asks for up to 128M, which the bring-up arena cannot\n//serve, and nothing reads a disk on this target yet.
+{//The prompts of KConfig.ZC with their defaults: a cross-compile has no console.
 \tCKConfig *c = CAlloc(sizeof(CKConfig));
 
 \tc->add_dev\t\t\t\t\t= DocNew;
 \tc->home_dir \t\t\t\t= StrNew("::/Home");
-\tc->disk_cache_size_exp\t\t= StrNew("0x80000");
+\tc->disk_cache_size_exp\t\t= StrNew("Scale2Mem(0x80000,0x8000000)");
 \tc->boot_drive_let\t\t\t= 'C';
 \tc->mount_ide_auto_hd_let\t= 'C';
 \tc->mount_ide_auto_cd_let\t= 'T';

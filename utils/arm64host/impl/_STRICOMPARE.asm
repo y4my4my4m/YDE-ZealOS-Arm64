@@ -1,7 +1,3 @@
-//I64 StrICompare(U8 *st1, U8 *st2) -- StrA.ZC:315.
-//
-//A tail branch, not a call: ZealC passes on the stack and the callee pops, so
-//A64StrICompare's prologue finds this frame's arguments exactly where its own
-//caller would have left them, and its return goes to x30, which is still the
-//original caller. Same shape for the four below.
+//I64 StrICompare(U8 *st1, U8 *st2). A tail branch: A64StrICompare finds the
+//arguments where the caller put them, pops them and returns to the caller.
 				B			A64StrICompare

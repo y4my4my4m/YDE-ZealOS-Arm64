@@ -1,58 +1,21 @@
-modules 1, instructions 194612, traps 87
+modules 1, instructions 107453, traps 28
 
 unlowered opcodes, by frequency:
-        1   47 IC_POWER
 
 unhandled operand modes:
-        4  0xE7E7
         1  0xE200
         1  0xE201
-        1  0xA011
-        1  0xA012
-        1  0xA013
-        1  0xA014
-        1  0xA015
-        1  0xA016
-        1  0xA017
-        1  0xA018
-        1  0xA019
-        1  0xA01A
-        1  0xA01B
-        1  0xA01C
-        1  0xA01D
-        1  0xA01E
-        1  0xA01F
-        1  0xA020
-        1  0xA021
-        1  0xA022
-        1  0xA023
-        1  0xA024
-        1  0xA025
-        1  0xA026
+        1  0xA00D
         1  0xA027
         1  0xA028
         1  0xA029
         1  0xA02A
         1  0xA02B
         1  0xA02C
-        1  0xA02D
-        1  0xA02E
-        1  0xA081
-        1  0xA082
-        1  0xA083
-        1  0xA084
-        1  0xA085
-        1  0xA086
-        1  0xA099
-        1  0xA09A
-        1  0xA09B
-        1  0xA09C
-        1  0xA09D
-        1  0xA09E
-        1  0xA0A0
-        1  0xA0A1
-        1  0xA1F0
-        1  0xA09F
+        1  0xA036
+        1  0xA037
+        1  0xA002
+        1  0xA003
         1  0xA004
         1  0xA005
         1  0xA006
@@ -60,33 +23,14 @@ unhandled operand modes:
         1  0xA008
         1  0xA009
         1  0xA00A
-        1  0xA00B
-        1  0xA00C
-        1  0xA00D
-        1  0xA00E
-        1  0xA00F
-        1  0xA003
-        1  0xA0A2
-        1  0xA0A3
-        1  0xA0A4
-        1  0xA07F
-        1  0xA080
-        1  0xA08B
-        1  0xA08C
-        1  0xA08D
-        1  0xA08E
-        1  0xA08F
-        1  0xA090
-        1  0xA091
-        1  0xA092
-        1  0xA093
-        1  0xA094
-        1  0xA095
-        1  0xA096
-        1  0xA097
-        1  0xA098
-        1  0xA087
-        1  0xA088
+        1  0xF032
+        1  0xA031
+        1  0xA032
+        1  0xA033
+        1  0xA034
+        1  0xA035
+        1  0xA02D
+        1  0xA02E
 
 worst modules:
-       87  SV00.ZXE
+       28  KernelA64.ZXE
