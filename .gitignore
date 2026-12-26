@@ -79,7 +79,14 @@ build/YDE-arm64-*.iso
 build/KernelA64.ZXE
 build/RAMDistro.BIN
 build/CompilerA64.ZXE
+build/KernelA64.MAP
+build/CompilerA64.MAP
+build/.cache-guest.raw
+build/.cache-guest.raw.fp
+build/guest-*.ppm
+build/guest-*.log
 utils/arm64host/__pycache__/
+utils/arm64host/test/__pycache__/
 
 build/.cache-ZealOS.raw
 build/.cache-ZealOS.raw.compiler-fp

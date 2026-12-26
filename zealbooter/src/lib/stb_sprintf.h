@@ -626,9 +626,8 @@ STBSP__PUBLICDEF int STB_SPRINTF_DECORATE(vsprintfcb)(STBSP_SPRINTFCB *callback,
       case 'E':              // float
       case 'e':              // float
       case 'f':              // float
-         // Eat the argument. The x86-64 build uses -mno-sse, which makes
-         // va_arg(va, double) illegal, so the SysV va_list overflow area is
-         // stepped by hand. Other ABIs take the portable form.
+         // Eat the argument. -mno-sse makes va_arg(va, double) illegal on
+         // x86-64.
 #if defined(__x86_64__)
          (*(double*)((va->overflow_arg_area += 8, va->overflow_arg_area - 8)));
 #else

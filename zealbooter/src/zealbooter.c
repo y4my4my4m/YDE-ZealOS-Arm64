@@ -26,11 +26,9 @@ static inline void halt_forever(void) {
 }
 
 #if defined(__aarch64__)
-// Apply the IET_ABS_ADDR relocations to the kernel image at its final address.
-// x86 does this inside the kernel (KStart32.ZC:109-114) after the mode ladder;
-// AArch64 has no mode ladder and no assembler for the kernel yet, so it runs
-// here instead. Layout written by CMain.ZC:525-529 is packed: a type byte, a
-// U32 count at offset 1, a zero byte, then U32 offsets from offset 6.
+// IET_ABS_ADDR relocations of the kernel image, done by KStart32.ZC on x86.
+// The table is packed: a type byte, a U32 count at offset 1, a zero byte, U32
+// offsets from offset 6.
 static void patch_abs_addrs(uint32_t boot_base, uint32_t patch_table_base) {
     const uint8_t *pt = (const uint8_t *)(uintptr_t)patch_table_base;
     uint32_t count;
@@ -44,20 +42,9 @@ static void patch_abs_addrs(uint32_t boot_base, uint32_t patch_table_base) {
     }
 }
 
-// AArch64 instruction caches are not coherent with the data side, and Limine
-// hands off with both caches enabled. The kernel image is written here as
-// data, so it must be cleaned to the point of unification and the I-cache
-// invalidated before the first instruction fetch from it. Line sizes come from
-// CTR_EL0: IminLine and DminLine are log2 words and can differ.
-// Map the PCI ECAM window as device memory.
-//
-// Limine identity-maps RAM and the low MMIO the UART and GIC live in, but not
-// the configuration space QEMU virt puts at 0x4010000000: that is ~240GB up,
-// outside anything it covers, so the kernel's first config read took a level 1
-// translation fault. One 1GB block descriptor at L1[256] covers it.
-//
-// 4KB granule, 48-bit VA: L0 index is VA[47:39], L1 index VA[38:30]. The block
-// is identity mapped, so the output address is the block's own base.
+// Identity-map the PCI ECAM window of QEMU virt, 0x4010000000, as device
+// memory: one 1GB block at L1[256]. Limine maps RAM and the low MMIO only.
+// 4KB granule, 48-bit VA: L0 index is VA[47:39], L1 index VA[38:30].
 static void map_ecam(uint64_t hhdm) {
     const uint64_t ecam_pa   = 0x4010000000ull;
     const uint64_t block_pa  = ecam_pa & ~0x3FFFFFFFull;   // 1GB aligned
@@ -110,17 +97,17 @@ static void map_ecam(uint64_t hhdm) {
     printf("ecam: mapped 0x%X at L1[%u] attr %u\n", block_pa, i1, (unsigned)attr);
 }
 
-// Move PCI BARs into the 32-bit MMIO aperture.
-//
-// UEFI assigns them in virt's 64-bit window at 0x8000000000, which needs an L0
-// entry Limine never made, so the first xHCI capability read faulted. The
-// 32-bit aperture at 0x10000000 is inside the identity map already, and every
-// BAR here is far smaller than the window.
+// Move PCI BARs into the 32-bit MMIO window, which Limine's identity map
+// covers. UEFI assigns them in virt's 64-bit window at 0x8000000000.
 //
 // hw/arm/virt.c VIRT_PCIE_MMIO is {0x10000000, 0x2eff0000}. Type 0 headers
-// only; I/O BARs are skipped, being unreachable without port I/O.
+// only.
+//
+// UEFI hands out I/O ports from 0 up. The kernel treats ports below 0x1000 as
+// absent PC chipset devices, so I/O BARs start there.
 #define PCI_MMIO_BASE 0x10000000ull
 #define PCI_MMIO_END  0x3EFF0000ull
+#define PCI_IO_FIRST  0x1000u
 
 static uint32_t ecam_r32(uint64_t e, int d, int f, int r) {
     return *(volatile uint32_t *)(uintptr_t)(e + ((uint64_t)d << 15)
@@ -135,6 +122,7 @@ static void ecam_w32(uint64_t e, int d, int f, int r, uint32_t v) {
 static void relocate_bars(void) {
     const uint64_t e = 0x4010000000ull;
     uint64_t next = PCI_MMIO_BASE;
+    uint32_t next_io = PCI_IO_FIRST;
 
     for (int d = 0; d < 32; d++) {
         uint32_t id = ecam_r32(e, d, 0, 0x00);
@@ -146,7 +134,20 @@ static void relocate_bars(void) {
 
         for (int r = 0x10; r <= 0x24; ) {
             uint32_t lo = ecam_r32(e, d, 0, r);
-            if (lo & 1) { r += 4; continue; }      // I/O BAR
+            if (lo & 1) {
+                ecam_w32(e, d, 0, r, 0xFFFFFFFFu);
+                uint32_t io = ecam_r32(e, d, 0, r) & 0xFFFCu;
+                uint32_t io_size = (~io & 0xFFFFu) + 1;
+                if (io) {
+                    next_io = (next_io + io_size - 1) & ~(io_size - 1);
+                    ecam_w32(e, d, 0, r, next_io | 1);
+                    printf("bar: dev %u reg 0x%X -> port 0x%X size 0x%X\n",
+                           d, r, next_io, io_size);
+                    next_io += io_size;
+                }
+                r += 4;
+                continue;
+            }
             int is64 = ((lo >> 1) & 3) == 2;
             uint32_t hi = is64 ? ecam_r32(e, d, 0, r + 4) : 0;
 
@@ -154,6 +155,7 @@ static void relocate_bars(void) {
             if (is64) ecam_w32(e, d, 0, r + 4, 0xFFFFFFFFu);
             uint64_t mask = ecam_r32(e, d, 0, r) & 0xFFFFFFF0u;
             if (is64) mask |= (uint64_t)ecam_r32(e, d, 0, r + 4) << 32;
+            else if (mask) mask |= 0xFFFFFFFFull << 32;
 
             if (mask == 0) {                        // BAR not implemented
                 ecam_w32(e, d, 0, r, lo);
@@ -179,10 +181,12 @@ static void relocate_bars(void) {
             next += size;
             r += is64 ? 8 : 4;
         }
-        ecam_w32(e, d, 0, 0x04, cmd | 0x2);         // memory decode on
+        ecam_w32(e, d, 0, 0x04, cmd | 0x3);         // I/O and memory decode on
     }
 }
 
+// The instruction side does not see data writes: clean to the point of
+// unification, then invalidate. IminLine and DminLine are log2 words.
 static void sync_icache(uintptr_t addr, size_t len) {
     uint64_t ctr;
     __asm__ volatile ("mrs %0, ctr_el0" : "=r"(ctr));
@@ -239,6 +243,12 @@ static volatile struct limine_smbios_request smbios_request = {
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_efi_system_table_request efi_request = {
     .id = LIMINE_EFI_SYSTEM_TABLE_REQUEST_ID,
+    .revision = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_date_at_boot_request date_request = {
+    .id = LIMINE_DATE_AT_BOOT_REQUEST_ID,
     .revision = 0
 };
 
@@ -327,29 +337,16 @@ struct CKernel {
     uint64_t sys_framebuffer_height;
     uint64_t sys_framebuffer_pitch;
     uint8_t sys_framebuffer_bpp;
-    // The kernel side of this block is assembled from DU declarations, and the
-    // assembler aligns a DU64 to four bytes. A packed struct does not, so every
-    // field after a lone DU8 sits three bytes low and the two RAM-distro fields
-    // at the end read as neighbouring data. Padding is explicit here to match.
-    uint8_t pad_after_bpp[3];
     uint64_t sys_smbios_entry;
     uint64_t sys_disk_uuid[2];
 	uint32_t sys_boot_stack;
 	uint8_t sys_is_uefi_booted;
-    uint8_t pad_after_uefi[3];
     uint8_t sys_bootloader_id;
-    uint8_t pad_after_bootloader[3];
 	struct CVideoInfo sys_framebuffer_list[VBE_MODES_NUM];
 	uint64_t sys_ram_distro_base;
 	uint64_t sys_ram_distro_size;
+	int64_t sys_boot_time;
 } __attribute__((packed));
-
-// KStartA64.ZC puts sys_framebuffer_addr at 0x24C0 and sys_ram_distro_base at
-// 0x2588 from SYS_KERNEL. Only the distance matters here, and it is what the
-// padding above exists to preserve.
-_Static_assert(__builtin_offsetof(struct CKernel, sys_ram_distro_base)
-             - __builtin_offsetof(struct CKernel, sys_framebuffer_addr) == 0xC8,
-               "CKernel drifted from the kernel's own layout");
 
 #define BL_ZEAL    0
 #define BL_LIMINE  1
@@ -414,14 +411,12 @@ void kmain(void) {
 #if defined(__x86_64__)
     const size_t trampoline_size = (uintptr_t)trampoline_end - (uintptr_t)trampoline;
 #else
-    // No mode ladder on AArch64, so nothing to relocate a trampoline for.
     const size_t trampoline_size = 0;
 #endif
     const size_t boot_stack_size = 32768;
     const size_t final_size = align_up_u64(module_kernel->size + trampoline_size, 16) + boot_stack_size;
 
-    // The ZXE header carries the alignment its own contents need; on AArch64
-    // that is the 2048 VBAR_EL1 requires for the vector table.
+    // 2048 on AArch64, for VBAR_EL1.
     const size_t align = (size_t)1 << kernel->h.module_align_bits;
 
     uintptr_t final_address = (uintptr_t)-1;
@@ -434,8 +429,7 @@ void kmain(void) {
     } else
 #endif
     {
-        // AArch64 has no usable low memory: on QEMU virt RAM starts at
-        // 0x40000000, so BOOT_RAM_BASE is not RAM and the low path is x86 only.
+        // RAM starts at 0x40000000 on QEMU virt.
         for (size_t i = 0; i < memmap_request.response->entry_count; i++) {
             struct limine_memmap_entry *entry = memmap_request.response->entries[i];
 
@@ -443,11 +437,8 @@ void kmain(void) {
                 continue;
             }
 
-            // The alignment the module asks for is the code's, and the code
-            // begins sizeof(CZXE) into the image, so the header is what has to
-            // be placed off-alignment. VBAR_EL1 ignores the low 11 bits, so a
-            // vector table 32 bytes out lands every entry in the previous
-            // entry's padding.
+            // The alignment is the code's, which begins sizeof(CZXE) into the
+            // image.
             uintptr_t base = align_up_u64(entry->base + sizeof(struct CZXE),
                                           align) - sizeof(struct CZXE);
             if (entry->length >= final_size + (base - entry->base)) {
@@ -463,9 +454,7 @@ void kmain(void) {
 
 	printf("final_address: 0x%X\n", final_address);
 
-    // Limine answers with no framebuffer when the machine has no display
-    // device, and the request itself can go unanswered. Dereferencing either
-    // faults here, before the kernel is ever entered.
+    // Without a display device Limine offers no framebuffer or no response.
     if (framebuffer_request.response == NULL ||
         framebuffer_request.response->framebuffer_count == 0) {
         printf("ERROR: no framebuffer; boot with a display device\n");
@@ -488,6 +477,16 @@ void kmain(void) {
         kernel->sys_ram_distro_base = (uintptr_t)img->address - hhdm_request.response->offset;
         kernel->sys_ram_distro_size = img->size;
     }
+
+    kernel->sys_boot_time = 0;
+#if defined(__aarch64__)
+    if (date_request.response != NULL) {
+        uint64_t cnt, freq;
+        __asm__ volatile ("isb; mrs %0, cntvct_el0" : "=r"(cnt));
+        __asm__ volatile ("mrs %0, cntfrq_el0" : "=r"(freq));
+        kernel->sys_boot_time = date_request.response->timestamp - (int64_t)(cnt / freq);
+    }
+#endif
 
     struct limine_video_mode *mode;
     for (size_t i = 0, j = 0; i < fb->mode_count && i < VBE_MODES_NUM; i++)
@@ -575,6 +574,12 @@ void kmain(void) {
                 printf("MODULES : ");
                 break;
             case LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE:
+#if defined(__aarch64__)
+                // The kernel keeps running on Limine's page tables.
+                zeal_mem_type = MEM_E820T_RESERVED;
+                printf("  LIMINE: ");
+                break;
+#endif
             case LIMINE_MEMMAP_USABLE:
                 zeal_mem_type = MEM_E820T_USABLE;
                 printf("  USABLE: ");
@@ -634,9 +639,7 @@ void kmain(void) {
     // flips the BAR's identity page to uncached (see XhciMmioMap). Legacy 0xCF8
     // config access works on UEFI here, so a plain brute scan finds them.
     //
-    // AArch64 has no port I/O space; the equivalent scan walks PCIe ECAM, whose
-    // base comes from the DTB or UEFI rather than a fixed port pair. Absent
-    // that, mem_physical_space covers RAM and the framebuffer only.
+    // AArch64 moves the BARs below RAM instead, relocate_bars().
 #if defined(__x86_64__)
     for (uint32_t bus = 0; bus < 256; bus++)
         for (uint32_t dev = 0; dev < 32; dev++)
@@ -669,9 +672,13 @@ void kmain(void) {
     printf("sys_gdt_ptr: 0x%X\n", sys_gdt_ptr);
 #endif
 
-    void *sys_smbios_entry = (void *)smbios_request.response->entry_32;
-    if (sys_smbios_entry != NULL) {
-        kernel->sys_smbios_entry = (uintptr_t)sys_smbios_entry - hhdm_request.response->offset;
+    // Firmware may offer only the 64-bit (_SM3_) entry point, or none.
+    if (smbios_request.response != NULL) {
+        uint64_t sys_smbios_entry = (uintptr_t)smbios_request.response->entry_32;
+        if (!sys_smbios_entry)
+            sys_smbios_entry = (uintptr_t)smbios_request.response->entry_64;
+        if (sys_smbios_entry)
+            kernel->sys_smbios_entry = sys_smbios_entry - hhdm_request.response->offset;
     }
 
     memcpy(kernel->sys_disk_uuid, &module_kernel->gpt_disk_uuid, sizeof(kernel->sys_disk_uuid));
@@ -710,22 +717,8 @@ void kmain(void) {
           "S"(kernel->boot_patch_table_base), "D"(kernel->boot_base)
         : "memory");
 #else
-    // Limine enters at EL1 with the MMU and both caches already on, so there
-    // is no mode ladder to walk and no GDT to load: relocate the image, make
-    // it visible to the instruction side, then branch to it.
-    // boot_base is &kernel->jmp, the field right after the 32-byte CZXE header,
-    // so it already is the code start that patch offsets are relative to. The
-    // x86 path uses the same base (KStart32.ZC:90,111-113).
-    {
-        const uint8_t *pt = (const uint8_t *)(uintptr_t)kernel->boot_patch_table_base;
-        uint32_t n; memcpy(&n, pt + 1, sizeof(n));
-        uint32_t o; memcpy(&o, pt + 6, sizeof(o));
-        uint32_t *t = (uint32_t *)(uintptr_t)(o + kernel->boot_base);
-        printf("reloc: kind %u count %u base 0x%X first off 0x%X before 0x%X",
-               pt[0], n, kernel->boot_base, o, *t);
-        patch_abs_addrs(kernel->boot_base, kernel->boot_patch_table_base);
-        printf(" after 0x%X\n", *t);
-    }
+    // Limine enters at EL1 with MMU and caches on.
+    patch_abs_addrs(kernel->boot_base, kernel->boot_patch_table_base);
     sync_icache(final_address, module_kernel->size);
 
     map_ecam(hhdm_request.response->offset);

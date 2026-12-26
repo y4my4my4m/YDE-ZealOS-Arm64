@@ -12,10 +12,8 @@
 #define PRINT_BUFFER_SIZE    8192
 
 // Limine dropped the terminal-write feature, so this is the only ZealBooter
-// output. x86 emits to QEMU's debug console on I/O port 0xE9 (view with
-// -debugcon stdio). AArch64 has no port space, so it writes the PL011 data
-// register instead (view with -serial stdio). The base is the QEMU virt
-// mapping; other boards differ and should take it from the DTB.
+// output. x86: QEMU's debug console, I/O port 0xE9 (view with -debugcon stdio).
+// AArch64: the PL011 of QEMU virt (view with -serial stdio).
 #if defined(__aarch64__)
 #define PL011_DR 0x09000000UL
 #endif
