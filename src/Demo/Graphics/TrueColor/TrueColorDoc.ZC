@@ -1,5 +1,5 @@
-// $FG24,0xRRGGBB$ sets 24-bit fg, $BG24,0xRRGGBB$ 24-bit bg; $FD / $BD restore
-// the palette defaults. Doubled $$ in a string emits one runtime $ control code.
+// $$FG24,0xRRGGBB$$ sets 24-bit fg, $$BG24,0xRRGGBB$$ 24-bit bg; $$FD$$ / $$BD$$ restore
+// the palette defaults.
 
 U0 TrueColorDoc()
 {

@@ -4,6 +4,44 @@
 
 #define I_F_UNARY_MINUS I_USER
 
+#ifdef TARGET_HOST_A64
+F64 um_val;
+
+//The kernel saves and restores every register around the handler.
+interrupt U0 FUnaryMinusInt()
+{
+	um_val = -um_val;
+}
+
+F64 UnaryMinusInt(F64 d)
+{
+	um_val = d;
+	asm {	BRK		0xF000 + I_F_UNARY_MINUS }	//INT n is BRK 0xF000 + n.
+	return um_val;
+}
+
+asm {
+F_UNARY_MINUS_CALL::
+				FMOV		D0, X0
+				FNEG		D0, D0
+				FMOV		X0, D0
+				RET
+
+//This invokes the call version
+//with a C callable function.
+_F_UM_CALL::
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, SF_ARG1]
+				BL			F_UNARY_MINUS_CALL
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 8
+				RET
+}
+
+_extern _F_UM_CALL F64 UnaryMinusCall(F64 d);
+#define F_UNARY_MINUS_INT	&FUnaryMinusInt
+#else
 asm {
 
 //This changes the sign of the floating
@@ -49,6 +87,7 @@ _F_UM_CALL::
 
 _extern _F_UM_INT  F64 UnaryMinusInt(F64 d);
 _extern _F_UM_CALL F64 UnaryMinusCall(F64 d);
+#endif
 
 #define SAMPLE_SIZE 		1000000
 U0 TimeIns()

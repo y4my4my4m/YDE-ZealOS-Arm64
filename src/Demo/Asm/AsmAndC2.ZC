@@ -9,6 +9,48 @@ it from the cmd line.
 //Globals defined elsewhere can accessed too, like counts.jiffies.
 I64 global_ona = Freq2Ona(400), global_ona_step = 10, global_ona_base = Freq2Ona(100);
 
+#ifdef TARGET_HOST_A64
+asm {
+//See $LK,"::/Compiler/A64Tables.ZC"$ for the instructions.
+
+JIFFIES_MESSAGE:DU8			"Jiffies:", 0;
+
+_BEEPS2::
+//You can clobber X0-X17.	The compiler expects that.
+//See $LK,"REGGA64_CLOBBERED",A="MN:REGGA64_CLOBBERED"$.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				STP			X19, X20, [SP, -16]!	//See $LK,"REGGA64_LOCAL_VARS",A="MN:REGGA64_LOCAL_VARS"$.
+				LDR			X19, [X29, SF_ARG1] //$LK,"SF_ARG1",A="FF:::/Kernel/KernelA.HH,SF_ARG1"$
+
+				MOV			X0, &counts.jiffies	//An address takes an instruction of its own.
+				LDR			X20, [X0]
+
+@@05:
+//U0 $LK,"Beep",A="MN:Beep"$(I8 ona=62, Bool busy=FALSE)
+				MOV			X0, &global_ona
+				LDR			X0, [X0]	//evaluated at run time
+				MOV			X1, FALSE	//Do not busy (spin) wait
+				STP			X0, X1, [SP, -16]!
+				BL			&Beep
+				SUBS		X19, X19, 1
+				BNE			@@05
+
+				ADR			X0, JIFFIES_MESSAGE
+				BL			PUT_STR
+				MOV			X0, &counts.jiffies
+				LDR			X0, [X0]
+				SUB			X0, X0, X20
+				BL			PUT_HEX_U64
+				MOV			X0, '\n'
+				BL			PUT_CHARS
+
+				LDP			X19, X20, [SP], 16
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 8
+				RET
+}
+#else
 asm {
 //Opcodes are slightly different to make writing the x86_64 assembler easier.
 //See $LK,"::/Compiler/OpCodes.DD"$.
@@ -49,6 +91,7 @@ _BEEPS2::
 				POP 		RBP
 				RET1		8
 }
+#endif
 
 //The convention is to put an underscore
 //on C callable asm routines.
@@ -56,11 +99,38 @@ _extern _BEEPS2 U0 Beeps2(I64 count);
 
 U0 AsmAndC2()
 {
+#ifdef TARGET_HOST_A64
+	I64 reg X26 i;
+#else
 	I64 reg R15 i;
+#endif
 
 	i = I64Get("$$PURPLE$$\n\nNum of beeps 1-5 (%d):$$FG$$", 3, 1, 5);
 	Beeps2(i);
 
+#ifdef TARGET_HOST_A64
+	asm {
+		LIST
+//You can clobber X0-X17, but preserve the rest.
+		MOV		X1, X26
+@@05: 	STR		X1, [SP, -16]!
+
+//U0 $LK,"Sound",A="MN:Sound"$(I8 ona);
+		MOV		X0, &global_ona_base
+		LDR		X0, [X0]			//Intentionally evaluated at run time
+		MOV		X2, global_ona_step //Intentionally evaluated at compile time
+		MADD	X0, X1, X2, X0		//ona=loop*10+100.0Hz
+		STR		X0, [SP, -8]!
+		BL		&Sound	//We can skip IMPORT with & if JIT compiling.
+		MOV		X0, counts.time_stamp_freq >> 3 //JIT Const.	Simple delay loop.
+@@10: 	SUBS	X0, X0, 1
+		BNE		@@10
+
+		LDR		X1, [SP], 16
+		SUBS	X1, X1, 1
+		BNE		@@05
+	}
+#else
 	asm {
 		LIST
 //You can clobber RAX,RBX,RCX,RDX, but preserve the rest.
@@ -79,6 +149,7 @@ U0 AsmAndC2()
 		POP		RCX
 		LOOP	@@05
 	}
+#endif
 	Sound;
 }
 

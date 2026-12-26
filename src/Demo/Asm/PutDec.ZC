@@ -1,3 +1,50 @@
+#ifdef TARGET_HOST_A64
+asm {
+PUT_DEC_U64::
+//X0 is number to print in decimal.
+//Preserves all registers.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				SUB			SP, SP, 32	//24 char buffer on stack
+
+//Save registers which C code is free to clobber.  We don't have to for C callers,
+//but this function will be nice for ASM callers if it saves all registers.
+//$LK,"PUT_STR",A="FF:::/Kernel/StrAA64.ZC,PUT_STR"$ does the same.
+				STP			X0, X1, [SP, -16]!
+				STP			X2, X3, [SP, -16]!
+				STR			X4, [SP, -16]!
+
+				SUB			X4, X29, 1	//Address of end of buffer.
+//We'll move backward
+				STRB		WZR, [X4]	//Terminator
+				MOV			X1, 10	//Divides by 10
+
+@@10:			UDIV		X2, X0, X1
+				MSUB		X3, X2, X1, X0	//X3=X0-X2*X1, the remainder
+				ADD			X3, X3, '0'
+				STRB		W3, [X4, -1]!
+				MOV			X0, X2
+				CBNZ		X0, @@10
+
+				MOV			X0, X4
+				BL			PUT_STR
+				LDR			X4, [SP], 16
+				LDP			X2, X3, [SP], 16
+				LDP			X0, X1, [SP], 16
+				MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				RET
+
+_DO_IT:: //The convention is C-callable routines have underscores.
+				STP			X29, X30, [SP, -16]!
+				MOV			X0, 122333221
+				BL			PUT_DEC_U64
+				MOV			X0, '\n'
+				BL			PUT_CHARS
+				LDP			X29, X30, [SP], 16
+				RET
+}
+#else
 asm {
 PUT_DEC_U64::
 //RAX is number to print in decimal.
@@ -45,5 +92,6 @@ _DO_IT::		//The convention is C-callable routines have underscores.
 				CALL		PUT_CHARS
 				RET
 }
+#endif
 
 Call(_DO_IT);

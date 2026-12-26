@@ -1,5 +1,8 @@
 //See $LK,"PCI",A="HI:PCI"$.
 
+#ifdef TARGET_HOST_A64
+"This demo programs the IOAPIC of a PC. See $$LK,\"PCIIntRoute\",A=\"MN:PCIIntRoute\"$$().\n";
+#else
 #if mp_count > 1
 #define DEST_CPU				1
 #else
@@ -72,3 +75,4 @@ U0 Main()
 }
 
 Main;
+#endif

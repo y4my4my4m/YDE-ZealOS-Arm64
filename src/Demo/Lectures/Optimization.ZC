@@ -13,6 +13,66 @@ speed-up.  Depressing.
 
 #define SAMPLES (8 * 10000000 + 1)
 
+#ifdef TARGET_HOST_A64
+asm {
+LIMIT::			DU64		SAMPLES;	//Memory reference should be bad, right?
+
+_BADLY_UNOPTIMIZED::
+				MOV			X0, 0
+				MOV			X1, 1
+@@05:			MOV			X2, X1
+				ADD			X1, X1, 1	//if no dependencies, Free!
+				ADD			X0, X0, X2
+				ADR			X2, LIMIT
+				SUB			X2, X2, 16	//added 16 displacement to make it worse
+				LDR			X2, [X2, 16]
+				CMP			X1, X2
+				BLO			@@05
+				RET
+
+_WELL_OPTIMIZED1::
+				MOV			X0, 0
+				MOV			X1, SAMPLES - 1
+@@05:			ADD			X0, X0, X1
+				SUBS		X1, X1, 1
+				BNE			@@05
+				RET
+
+_WELL_OPTIMIZED2:: //Unrolled
+				MOV			X0, 0
+				MOV			X1, SAMPLES - 1
+@@05:			ADD			X0, X0, X1
+				SUB			X1, X1, 1
+				ADD			X0, X0, X1
+				SUB			X1, X1, 1
+				ADD			X0, X0, X1
+				SUB			X1, X1, 1
+				ADD			X0, X0, X1
+				SUB			X1, X1, 1
+				ADD			X0, X0, X1
+				SUB			X1, X1, 1
+				ADD			X0, X0, X1
+				SUB			X1, X1, 1
+				ADD			X0, X0, X1
+				SUB			X1, X1, 1
+				ADD			X0, X0, X1
+				SUBS		X1, X1, 1
+				BNE			@@05
+				RET
+
+_WELL_OPTIMIZED3:: //Two sums at once
+				MOV			X0, 0
+				MOV			X1, SAMPLES - 1
+				MOV			X2, 0
+@@05:			ADD			X0, X0, X1
+				SUB			X3, X1, 1
+				ADD			X2, X2, X3
+				SUBS		X1, X1, 2
+				BNE			@@05
+				ADD			X0, X0, X2
+				RET
+}
+#else
 asm {
 
 LIMIT:: 		DU64		SAMPLES;				//Memory reference should be bad, right?
@@ -65,6 +125,7 @@ _WELL_OPTIMIZED3::
 				LOOP		@@05		//Instruction has slow speed, but saves code size.
 				RET
 }
+#endif
 
 _extern _BADLY_UNOPTIMIZED	I64 Loop1();
 _extern _WELL_OPTIMIZED1	I64 Loop2();

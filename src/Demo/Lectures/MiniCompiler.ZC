@@ -139,17 +139,31 @@ I64 Parse(U8 **_src, U8 **_dst)
 	switch (Lex(_src, &i))
 	{
 		case TK_EOF:
+#ifdef TARGET_HOST_A64
+			*dst(U32 *)++ = 0xF84107E0; //LDR X0, [SP], 16
+			*dst(U32 *)++ = 0xD65F03C0; //RET
+#else
 			*dst++ = 0x58; //POP RAX
 			*dst++ = 0xC3; //RET
+#endif
 			*_dst = dst;
 			return PREC_EOF;
 
 		case TK_NUM:
+#ifdef TARGET_HOST_A64
+			*dst(U32 *)++ = 0xD2800000 | i.u16[0] << 5; //MOVZ X0, 16 bits of num
+			*dst(U32 *)++ = 0xF2A00000 | i.u16[1] << 5; //MOVK X0, 16 bits, LSL 16
+			*dst(U32 *)++ = 0xF2C00000 | i.u16[2] << 5; //MOVK X0, 16 bits, LSL 32
+			*dst(U32 *)++ = 0xF2E00000 | i.u16[3] << 5; //MOVK X0, 16 bits, LSL 48
+
+			*dst(U32 *)++ = 0xF81F0FE0; //STR X0, [SP, -16]!
+#else
 			*dst++ = 0x48; //REX
 			*dst++ = 0xB8; //MOV RAX,immediate num
 			*dst(I64 *)++ = i;
 
 			*dst++ = 0x50; //PUSH RAX
+#endif
 			*_dst = dst;
 			return PREC_TERM;
 
@@ -167,6 +181,12 @@ I64 Parse(U8 **_src, U8 **_dst)
 			{
 				case OP_MUL:
 					ParseTerm(_src, &dst, PREC_MUL);
+#ifdef TARGET_HOST_A64
+					*dst(U32 *)++ = 0xF84107E1; //LDR X1, [SP], 16
+					*dst(U32 *)++ = 0xF84107E0; //LDR X0, [SP], 16
+					*dst(U32 *)++ = 0x9B017C00; //MUL X0, X0, X1
+					*dst(U32 *)++ = 0xF81F0FE0; //STR X0, [SP, -16]!
+#else
 					*dst++ = 0x5A; //POP RDX
 					*dst++ = 0x58; //POP RAX
 
@@ -176,11 +196,18 @@ I64 Parse(U8 **_src, U8 **_dst)
 					*dst++ = 0xC2;
 
 					*dst++ = 0x50; //PUSH RAX
+#endif
 					*_dst = dst;
 					return PREC_MUL;
 
 				case OP_DIV:
 					ParseTerm(_src, &dst, PREC_MUL);
+#ifdef TARGET_HOST_A64
+					*dst(U32 *)++ = 0xF84107E1; //LDR X1, [SP], 16
+					*dst(U32 *)++ = 0xF84107E0; //LDR X0, [SP], 16
+					*dst(U32 *)++ = 0x9AC10C00; //SDIV X0, X0, X1
+					*dst(U32 *)++ = 0xF81F0FE0; //STR X0, [SP, -16]!
+#else
 					*dst++ = 0x5B; //POP RBX
 					*dst++ = 0x58; //POP RAX
 
@@ -192,11 +219,18 @@ I64 Parse(U8 **_src, U8 **_dst)
 					*dst++ = 0xFB;
 
 					*dst++ = 0x50; //PUSH RAX
+#endif
 					*_dst = dst;
 					return PREC_MUL;
 
 				case OP_ADD:
 					ParseTerm(_src, &dst, PREC_ADD);
+#ifdef TARGET_HOST_A64
+					*dst(U32 *)++ = 0xF84107E1; //LDR X1, [SP], 16
+					*dst(U32 *)++ = 0xF84107E0; //LDR X0, [SP], 16
+					*dst(U32 *)++ = 0x8B010000; //ADD X0, X0, X1
+					*dst(U32 *)++ = 0xF81F0FE0; //STR X0, [SP, -16]!
+#else
 					*dst++ = 0x5A; //POP RDX
 					*dst++ = 0x58; //POP RAX
 
@@ -205,11 +239,18 @@ I64 Parse(U8 **_src, U8 **_dst)
 					*dst++ = 0xC2;
 
 					*dst++ = 0x50; //PUSH RAX
+#endif
 					*_dst = dst;
 					return PREC_ADD;
 
 				case OP_SUB:
 					ParseTerm(_src, &dst, PREC_ADD);
+#ifdef TARGET_HOST_A64
+					*dst(U32 *)++ = 0xF84107E1; //LDR X1, [SP], 16
+					*dst(U32 *)++ = 0xF84107E0; //LDR X0, [SP], 16
+					*dst(U32 *)++ = 0xCB010000; //SUB X0, X0, X1
+					*dst(U32 *)++ = 0xF81F0FE0; //STR X0, [SP, -16]!
+#else
 					*dst++ = 0x5A; //POP RDX
 					*dst++ = 0x58; //POP RAX
 
@@ -218,6 +259,7 @@ I64 Parse(U8 **_src, U8 **_dst)
 					*dst++ = 0xC2;
 
 					*dst++ = 0x50; //PUSH RAX
+#endif
 					*_dst = dst;
 					return PREC_ADD;
 			}
@@ -249,6 +291,9 @@ U0 Main()
 					throw;
 				"$$RED$$This code is not efficient, but the compiler is simple.$$FG$$\n";
 				Un(code, dst - code); //Unassemble the code we created.
+#ifdef TARGET_HOST_A64
+				CodeSync(code, dst - code); //Data writes reach instruction fetch only after this.
+#endif
 //$LK,"Call",A="MN:Call"$() is a function.  See $LK,"_CALL",A="FF:::/Kernel/KUtils.ZC,_CALL"$::
 				//See also $LK,"CallInd",A="MN:CallInd"$().  See $LK,"_CALL_IND",A="FF:::/Kernel/KUtils.ZC,_CALL_IND"$::
 				"$$LTBLUE$$Answer:%d$$FG$$\n", Call(code);

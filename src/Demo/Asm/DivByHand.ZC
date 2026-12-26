@@ -1,3 +1,25 @@
+#ifdef TARGET_HOST_A64
+asm {
+_DIV_U64_BY_U64::
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				MOV			X2, 0	//Remainder
+				MOV			X3, 64
+				LDR			X0, [X29, SF_ARG1]
+				LDR			X1, [X29, SF_ARG2]
+@@1:			ADDS		X0, X0, X0	//The top bit goes through the carry
+				ADC			X2, X2, X2	//into the remainder.
+				CMP			X2, X1
+				BLO			@@2
+				ADD			X0, X0, 1
+				SUB			X2, X2, X1
+@@2:			SUBS		X3, X3, 1
+				BNE			@@1
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 16	//The callee pops its args.
+				RET
+}
+#else
 asm {
 _DIV_U64_BY_U64::
 				PUSH		RBP
@@ -16,6 +38,7 @@ _DIV_U64_BY_U64::
 				POP 		RBP
 				RET1		16
 }
+#endif
 
 _extern _DIV_U64_BY_U64 I64 DivU64ByU64(I64 dividend, I64 divisor);
 

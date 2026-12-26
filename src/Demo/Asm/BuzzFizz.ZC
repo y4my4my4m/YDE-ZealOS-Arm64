@@ -4,6 +4,46 @@
 #define FIZZ_SPAN 			6
 #define BUZZ_SPAN 			7
  
+#ifdef TARGET_HOST_A64
+asm {
+_BUZZ_FIZZ::
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP	//Always set-up stack frame.	(Stack Gets Traced)
+				STP			X19, X20, [SP, -16]!	//See $LK,"REGGA64_LOCAL_VARS",A="MN:REGGA64_LOCAL_VARS"$.
+				STR			X21, [SP, -16]!
+				MOV			X19, FIZZ_SPAN - RANGE_START % FIZZ_SPAN + 1
+				MOV			X20, BUZZ_SPAN - RANGE_START % BUZZ_SPAN + 1
+				MOV			X21, RANGE_START
+
+@@05:			MOV			X0, X21
+				BL			PUT_HEX_U64
+				MOV			X0, CH_SPACE
+				BL			PUT_CHARS
+
+				SUBS		X19, X19, 1
+				BNE			@@10
+				MOV			X0, 'FIZZ '
+				BL			PUT_CHARS
+				MOV			X19, FIZZ_SPAN
+
+@@10:			SUBS		X20, X20, 1
+				BNE			@@15
+				MOV			X0, 'BUZZ '
+				BL			PUT_CHARS
+				MOV			X20, BUZZ_SPAN
+
+@@15:			MOV			X0, '\n'
+				BL			PUT_CHARS
+				ADD			X21, X21, 1
+				CMP			X21, RANGE_END
+				BLS			@@05
+
+				LDR			X21, [SP], 16
+				LDP			X19, X20, [SP], 16
+				LDP			X29, X30, [SP], 16
+				RET
+}
+#else
 asm {
 _BUZZ_FIZZ::
 				PUSH		RBP
@@ -43,6 +83,7 @@ _BUZZ_FIZZ::
 				POP 		RBP
 				RET
 }
+#endif
  
 Call(_BUZZ_FIZZ);
 

@@ -9,6 +9,9 @@ fault, switches to ring 3, and generates
 a fault to switch back.
 */
 
+#ifdef TARGET_HOST_A64
+"This demo needs the rings of an x86.\n";
+#else
 U8 *old_stack, *new_rip;
 
 asm {
@@ -74,3 +77,4 @@ U0 Ring3Demo()
 }
 
 Ring3Demo;
+#endif

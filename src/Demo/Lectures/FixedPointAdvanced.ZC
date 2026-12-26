@@ -20,6 +20,38 @@ to access upper or lower 32-bits.
 
 I32 coordinates[65536];
 
+#ifdef TARGET_HOST_A64
+asm {
+_ASM_FIXED_POINT::
+				MOV			X1, &coordinates
+				MOV			X2, ToI64(Sin(1.0) * 0x100000000)
+				MOV			X0, 0 //SUM
+				MOV			X3, SAMPLE_SIZE - 1
+@@05:			UXTH		W4, W3
+				LDRSW		X5, [X1, X4, LSL 2]
+				MUL			X5, X5, X2
+				ADD			X0, X0, X5, ASR 32
+				SUBS		X3, X3, 1
+				BGE			@@05
+				RET
+
+_ASM_FLOAT::
+				MOV			X1, &coordinates
+				MOV			X0, Sin(1.0)
+				FMOV		D0, X0
+				FMOV		D1, XZR
+				MOV			X3, SAMPLE_SIZE - 1
+@@05:			UXTH		W4, W3
+				LDR			W5, [X1, X4, LSL 2]
+				SCVTF		D2, W5
+				FMADD		D1, D2, D0, D1
+				SUBS		X3, X3, 1
+				BGE			@@05
+				FRINTN		D1, D1
+				FCVTZS		X0, D1
+				RET
+}
+#else
 asm {
 _ASM_FIXED_POINT::
 				PUSH		RBP
@@ -70,6 +102,7 @@ _ASM_FLOAT::
 				POP 		RBP
 				RET
 }
+#endif
 
 _extern _ASM_FIXED_POINT I64 AsmFixedPt();
 _extern _ASM_FLOAT		 I64 AsmFloat();

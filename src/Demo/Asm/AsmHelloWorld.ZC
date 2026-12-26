@@ -19,6 +19,37 @@ from C, preserve all other registers.
 
 */
 
+#ifdef TARGET_HOST_A64
+asm {
+//See $LK,"::/Compiler/A64Tables.ZC"$ for the instructions.
+
+MY_WORLD_MESSAGE:
+//Define U8 does not put terminating zeros
+//on strings.
+				DU8			"World\n", 0;
+
+//The convention is to put an underscore
+//on C callable asm routines.
+_HELLO_WORLD::
+				STP			X29, X30, [SP, -16]!	//X30 is the return address. BL overwrites it.
+				STR			X19, [SP, -16]!	//See $LK,"REGGA64_LOCAL_VARS",A="MN:REGGA64_LOCAL_VARS"$.
+				MOV			X19, 10
+@@05:			MOV			X0, X19
+				BL			PUT_HEX_U8
+				MOV			X0, CH_SPACE
+				BL			PUT_CHARS
+				MOV			X0, 'Hello '	//Supports multi-byte char consts
+				BL			PUT_CHARS
+//We broke it in two pieces to show different ways.
+				ADR			X0, MY_WORLD_MESSAGE
+				BL			PUT_STR
+				SUBS		X19, X19, 1
+				BNE			@@05
+				LDR			X19, [SP], 16
+				LDP			X29, X30, [SP], 16
+				RET
+};
+#else
 asm {
 //Opcodes are slightly different to make writing the x86_64 assembler easier.
 //See $LK,"::/Compiler/OpCodes.DD"$.
@@ -46,5 +77,6 @@ _HELLO_WORLD::
 				POP 		RSI
 				RET
 };
+#endif
 
 Call(_HELLO_WORLD);

@@ -5,6 +5,37 @@ error, like when repeatedly #including
 it from the cmd line.
 */
 
+#ifdef TARGET_HOST_A64
+asm {
+//See $LK,"::/Compiler/A64Tables.ZC"$ for the instructions.
+
+				IMPORT		Beep;
+
+_BEEPS::
+//You can always clobber X0-X17.  The compiler expects that.
+//See $LK,"REGGA64_CLOBBERED",A="MN:REGGA64_CLOBBERED"$.
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				STR			X19, [SP, -16]!
+				LDR			X19, [X29, SF_ARG1]	//$LK,"SF_ARG1",A="FF:::/Kernel/KernelA.HH,SF_ARG1"$
+
+@@05:
+//U0 $LK,"Beep",A="MN:Beep"$(I8 ona=62,Bool busy=FALSE)
+				MOV			X0, 62	//500 Hz
+				MOV			X1, FALSE	//Do not busy (spin) wait
+				STP			X0, X1, [SP, -16]!	//First arg at the low address
+				BL			Beep
+				SUBS		X19, X19, 1
+				BNE			@@05
+
+				LDR			X19, [SP], 16
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 8	//Pop one arg off of stack.
+				RET
+
+//ZealC return values are in X0.	This function has no return value.
+}
+#else
 asm {
 //Opcodes are slightly different to make writing the x86_64 assembler easier.
 //See $LK,"::/Compiler/OpCodes.DD"$.
@@ -31,6 +62,7 @@ _BEEPS::
 
 //ZealC return values are in RAX.	This function has no return value.
 }
+#endif
 
 //_extern binds a asm symbol to a function.
 //The convention is to put an underscore
@@ -45,6 +77,30 @@ I64 AsmAndC1()
 	i = I64Get("Num of beeps 1-5 (%d):", 3, 1, 5);
 	Beeps(i);
 
+#ifdef TARGET_HOST_A64
+	asm {
+//You can clobber X0-X17.	The compiler expects that.
+
+		IMPORT	Sound; //Import an not use & or don't import and use &Sound.
+		LDR		X1, [X29, &i]	//You better preserve X19-X28.
+@@05: 	STR		X1, [SP, -16]!
+
+								//U0 $LK,"Sound",A="MN:Sound"$(I8 ona);
+		MOV		X0, 40 			//ona=loop*10+40
+		MOV		X2, 10
+		MADD	X0, X1, X2, X0
+		STR		X0, [SP, -8]!
+		BL		Sound
+
+		MOV		X0, counts.time_stamp_freq >> 3 //JIT Const.	Simple delay loop
+@@10: 	SUBS	X0, X0, 1
+		BNE		@@10
+
+		LDR		X1, [SP], 16
+		SUBS	X1, X1, 1
+		BNE		@@05
+	}
+#else
 	asm {
 //You can clobber RAX, RBX, RCX, RDX.	The compiler expects that.
 
@@ -68,6 +124,7 @@ I64 AsmAndC1()
 		POP			RCX
 		LOOP		@@05
 	}
+#endif
 	Sound;
 
 	return i;

@@ -3,6 +3,48 @@ the 6502 chip had no multiply instruction
 and this is how he had to do it, except,
 he used more registers in this example.
 */
+#ifdef TARGET_HOST_A64
+asm {
+//You can clobber X0-X17.	The compiler expects that.
+
+MUL_BY_HAND_U8_U8_TO_U16:	//This is only for fun.
+//8bit * 8bit-->16bit
+//W0*W1-->W0
+				MOV			W2, 8
+				LSL			W0, W0, 8
+@@05:			LSL			W0, W0, 1
+				TBZ			W0, 16, @@10
+				ADD			W0, W0, W1
+@@10:			SUBS		W2, W2, 1
+				BNE			@@05
+				UXTH		W0, W0
+				RET
+
+_MUL_BY_HAND_U8_U8_TO_U16:: //C callable
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDRB		W0, [X29, SF_ARG1] //$LK,"SF_ARG1",A="FF:::/Kernel/KernelA.HH,SF_ARG1"$
+				LDRB		W1, [X29, SF_ARG2]
+				BL			MUL_BY_HAND_U8_U8_TO_U16
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 16
+				RET
+
+_MUL_U64_U64_TO_U128::
+//64bit * 64bit-->128bit
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				LDR			X0, [X29, SF_ARG1] //$LK,"SF_ARG1",A="FF:::/Kernel/KernelA.HH,SF_ARG1"$
+				LDR			X1, [X29, SF_ARG2]
+				LDR			X2, [X29, SF_ARG3]
+				MUL			X3, X0, X1	//Low 64 bits
+				UMULH		X4, X0, X1	//High 64 bits
+				STP			X3, X4, [X2]
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 24
+				RET
+};
+#else
 asm {
 //Opcodes are slightly different to make writing the x86_64 assembler easier.
 //See $LK,"::/Compiler/OpCodes.DD"$.
@@ -43,6 +85,7 @@ _MUL_U64_U64_TO_U128::
 				POP 		RBP
 				RET1		24
 };
+#endif
 
 //The convention is to put an underscore
 //on C callable asm routines.
@@ -63,7 +106,7 @@ U0 MulByHand()
 	"100*10=0x%X\n", MulU8(100, 10);
 
 	MulU64(0x0123456789ABCDEF, 0x1000001, &p);
-	"0x0123466789ABCDEF*0x1000001=0x%016X%016X\n", p.hi, p.lo;
+	"0x0123456789ABCDEF*0x1000001=0x%016X%016X\n", p.hi, p.lo;
 }
 
 MulByHand;

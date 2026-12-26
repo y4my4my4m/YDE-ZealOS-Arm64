@@ -12,12 +12,19 @@ U0 AsmAndC3()
 	for (i = 0; i < 3; i++)
 	{
 		"Meaning of life:";
+#ifdef TARGET_HOST_A64
+		MOV		X0, 0x41
+		ADD		X0, X0, 1 //Round-about way to make the not-special constant, 0x42.
+		BL		PUT_HEX_U8
+		Busy(30000);
+#else
 		MOV		AL, 0x41
 		STC
 		ADC		AL, 0 //Round-about way to make the not-special constant, 0x42.
 		CALL	PUT_HEX_U8
 		MOV		RCX, counts.time_stamp_freq >> 5 //JIT Const.	Simple delay loop.
 @@1:	LOOP	@@1
+#endif
 		'\n';
 	}
 }

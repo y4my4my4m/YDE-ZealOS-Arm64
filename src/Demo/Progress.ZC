@@ -67,6 +67,23 @@ Main4;
 WinBorder(ON);
 PressAKey;
 
+#ifdef TARGET_HOST_A64
+asm {
+_PROGRESS_DEMO::
+				STP			X29, X30, [SP, -16]!
+				STP			X19, X20, [SP, -16]!
+				MOV			X19, 12000000
+				MOV			X20, &progress1
+@@05:			STR			X19, [X20]
+				BL			&Yield
+				SUBS		X19, X19, 1
+				BNE			@@05
+				STR			X19, [X20]
+				LDP			X19, X20, [SP], 16
+				LDP			X29, X30, [SP], 16
+				RET
+}
+#else
 asm {
 _PROGRESS_DEMO::
 				MOV 		RCX, 12000000
@@ -76,6 +93,7 @@ _PROGRESS_DEMO::
 				MOV 		U64 [&progress1], RCX
 				RET
 }
+#endif
 
 _extern _PROGRESS_DEMO U0 AsmProgressDemo();
 AsmProgressDemo;
