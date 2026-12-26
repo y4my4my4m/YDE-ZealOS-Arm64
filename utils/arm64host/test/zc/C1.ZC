@@ -1,0 +1,2139 @@
+"C1\n";
+U8 g_u8, h_u8;
+I8 g_i8, h_i8;
+U16 g_u16, h_u16;
+I16 g_i16, h_i16;
+U32 g_u32, h_u32;
+I32 g_i32, h_i32;
+I64 g_i64, h_i64;
+U64 g_u64, h_u64;
+I64 c1_s;
+U0 C1Set(I64 k)
+{
+	I64 a = 0x9E3779B97F4A7C15 * (k * 2 + 1), b = 0xC2B2AE3D27D4EB4F * (k * 3 + 1);
+	if (k & 1) b = a;
+	if (k & 2) a >>= 40;
+	if (k & 4) b >>= 57;
+	if (k == 9) b = 0;
+	g_u8 = a; h_u8 = b;
+	g_i8 = a; h_i8 = b;
+	g_u16 = a; h_u16 = b;
+	g_i16 = a; h_i16 = b;
+	g_u32 = a; h_u32 = b;
+	g_i32 = a; h_i32 = b;
+	g_i64 = a; h_i64 = b;
+	g_u64 = a; h_u64 = b;
+}
+U0 C1_u8_u8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u8; y = h_u8; i = k * 7;
+		if (g_u8 & h_u8) br |= 1 << (i + 0);
+		if (ToBool(g_u8 & h_u8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u8 == h_u8) br |= 1 << (i + 1);
+		if (ToBool(g_u8 == h_u8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u8 != h_u8) br |= 1 << (i + 2);
+		if (ToBool(g_u8 != h_u8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u8 < h_u8) br |= 1 << (i + 3);
+		if (ToBool(g_u8 < h_u8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u8 <= h_u8) br |= 1 << (i + 4);
+		if (ToBool(g_u8 <= h_u8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u8 > h_u8) br |= 1 << (i + 5);
+		if (ToBool(g_u8 > h_u8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u8 >= h_u8) br |= 1 << (i + 6);
+		if (ToBool(g_u8 >= h_u8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U8  U8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u8_u8;
+U0 C1_u8_i8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u8; y = h_i8; i = k * 7;
+		if (g_u8 & h_i8) br |= 1 << (i + 0);
+		if (ToBool(g_u8 & h_i8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u8 == h_i8) br |= 1 << (i + 1);
+		if (ToBool(g_u8 == h_i8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u8 != h_i8) br |= 1 << (i + 2);
+		if (ToBool(g_u8 != h_i8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u8 < h_i8) br |= 1 << (i + 3);
+		if (ToBool(g_u8 < h_i8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u8 <= h_i8) br |= 1 << (i + 4);
+		if (ToBool(g_u8 <= h_i8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u8 > h_i8) br |= 1 << (i + 5);
+		if (ToBool(g_u8 > h_i8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u8 >= h_i8) br |= 1 << (i + 6);
+		if (ToBool(g_u8 >= h_i8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U8  I8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u8_i8;
+U0 C1_u8_u16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u8; y = h_u16; i = k * 7;
+		if (g_u8 & h_u16) br |= 1 << (i + 0);
+		if (ToBool(g_u8 & h_u16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u8 == h_u16) br |= 1 << (i + 1);
+		if (ToBool(g_u8 == h_u16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u8 != h_u16) br |= 1 << (i + 2);
+		if (ToBool(g_u8 != h_u16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u8 < h_u16) br |= 1 << (i + 3);
+		if (ToBool(g_u8 < h_u16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u8 <= h_u16) br |= 1 << (i + 4);
+		if (ToBool(g_u8 <= h_u16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u8 > h_u16) br |= 1 << (i + 5);
+		if (ToBool(g_u8 > h_u16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u8 >= h_u16) br |= 1 << (i + 6);
+		if (ToBool(g_u8 >= h_u16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U8  U16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u8_u16;
+U0 C1_u8_i16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u8; y = h_i16; i = k * 7;
+		if (g_u8 & h_i16) br |= 1 << (i + 0);
+		if (ToBool(g_u8 & h_i16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u8 == h_i16) br |= 1 << (i + 1);
+		if (ToBool(g_u8 == h_i16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u8 != h_i16) br |= 1 << (i + 2);
+		if (ToBool(g_u8 != h_i16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u8 < h_i16) br |= 1 << (i + 3);
+		if (ToBool(g_u8 < h_i16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u8 <= h_i16) br |= 1 << (i + 4);
+		if (ToBool(g_u8 <= h_i16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u8 > h_i16) br |= 1 << (i + 5);
+		if (ToBool(g_u8 > h_i16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u8 >= h_i16) br |= 1 << (i + 6);
+		if (ToBool(g_u8 >= h_i16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U8  I16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u8_i16;
+U0 C1_u8_u32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u8; y = h_u32; i = k * 7;
+		if (g_u8 & h_u32) br |= 1 << (i + 0);
+		if (ToBool(g_u8 & h_u32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u8 == h_u32) br |= 1 << (i + 1);
+		if (ToBool(g_u8 == h_u32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u8 != h_u32) br |= 1 << (i + 2);
+		if (ToBool(g_u8 != h_u32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u8 < h_u32) br |= 1 << (i + 3);
+		if (ToBool(g_u8 < h_u32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u8 <= h_u32) br |= 1 << (i + 4);
+		if (ToBool(g_u8 <= h_u32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u8 > h_u32) br |= 1 << (i + 5);
+		if (ToBool(g_u8 > h_u32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u8 >= h_u32) br |= 1 << (i + 6);
+		if (ToBool(g_u8 >= h_u32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U8  U32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u8_u32;
+U0 C1_u8_i32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u8; y = h_i32; i = k * 7;
+		if (g_u8 & h_i32) br |= 1 << (i + 0);
+		if (ToBool(g_u8 & h_i32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u8 == h_i32) br |= 1 << (i + 1);
+		if (ToBool(g_u8 == h_i32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u8 != h_i32) br |= 1 << (i + 2);
+		if (ToBool(g_u8 != h_i32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u8 < h_i32) br |= 1 << (i + 3);
+		if (ToBool(g_u8 < h_i32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u8 <= h_i32) br |= 1 << (i + 4);
+		if (ToBool(g_u8 <= h_i32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u8 > h_i32) br |= 1 << (i + 5);
+		if (ToBool(g_u8 > h_i32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u8 >= h_i32) br |= 1 << (i + 6);
+		if (ToBool(g_u8 >= h_i32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U8  I32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u8_i32;
+U0 C1_u8_i64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u8; y = h_i64; i = k * 7;
+		if (g_u8 & h_i64) br |= 1 << (i + 0);
+		if (ToBool(g_u8 & h_i64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u8 == h_i64) br |= 1 << (i + 1);
+		if (ToBool(g_u8 == h_i64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u8 != h_i64) br |= 1 << (i + 2);
+		if (ToBool(g_u8 != h_i64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u8 < h_i64) br |= 1 << (i + 3);
+		if (ToBool(g_u8 < h_i64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u8 <= h_i64) br |= 1 << (i + 4);
+		if (ToBool(g_u8 <= h_i64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u8 > h_i64) br |= 1 << (i + 5);
+		if (ToBool(g_u8 > h_i64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u8 >= h_i64) br |= 1 << (i + 6);
+		if (ToBool(g_u8 >= h_i64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U8  I64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u8_i64;
+U0 C1_u8_u64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u8; y = h_u64; i = k * 7;
+		if (g_u8 & h_u64) br |= 1 << (i + 0);
+		if (ToBool(g_u8 & h_u64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u8 == h_u64) br |= 1 << (i + 1);
+		if (ToBool(g_u8 == h_u64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u8 != h_u64) br |= 1 << (i + 2);
+		if (ToBool(g_u8 != h_u64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u8 < h_u64) br |= 1 << (i + 3);
+		if (ToBool(g_u8 < h_u64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u8 <= h_u64) br |= 1 << (i + 4);
+		if (ToBool(g_u8 <= h_u64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u8 > h_u64) br |= 1 << (i + 5);
+		if (ToBool(g_u8 > h_u64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u8 >= h_u64) br |= 1 << (i + 6);
+		if (ToBool(g_u8 >= h_u64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U8  U64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u8_u64;
+U0 C1_i8_u8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i8; y = h_u8; i = k * 7;
+		if (g_i8 & h_u8) br |= 1 << (i + 0);
+		if (ToBool(g_i8 & h_u8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i8 == h_u8) br |= 1 << (i + 1);
+		if (ToBool(g_i8 == h_u8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i8 != h_u8) br |= 1 << (i + 2);
+		if (ToBool(g_i8 != h_u8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i8 < h_u8) br |= 1 << (i + 3);
+		if (ToBool(g_i8 < h_u8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i8 <= h_u8) br |= 1 << (i + 4);
+		if (ToBool(g_i8 <= h_u8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i8 > h_u8) br |= 1 << (i + 5);
+		if (ToBool(g_i8 > h_u8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i8 >= h_u8) br |= 1 << (i + 6);
+		if (ToBool(g_i8 >= h_u8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I8  U8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i8_u8;
+U0 C1_i8_i8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i8; y = h_i8; i = k * 7;
+		if (g_i8 & h_i8) br |= 1 << (i + 0);
+		if (ToBool(g_i8 & h_i8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i8 == h_i8) br |= 1 << (i + 1);
+		if (ToBool(g_i8 == h_i8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i8 != h_i8) br |= 1 << (i + 2);
+		if (ToBool(g_i8 != h_i8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i8 < h_i8) br |= 1 << (i + 3);
+		if (ToBool(g_i8 < h_i8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i8 <= h_i8) br |= 1 << (i + 4);
+		if (ToBool(g_i8 <= h_i8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i8 > h_i8) br |= 1 << (i + 5);
+		if (ToBool(g_i8 > h_i8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i8 >= h_i8) br |= 1 << (i + 6);
+		if (ToBool(g_i8 >= h_i8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I8  I8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i8_i8;
+U0 C1_i8_u16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i8; y = h_u16; i = k * 7;
+		if (g_i8 & h_u16) br |= 1 << (i + 0);
+		if (ToBool(g_i8 & h_u16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i8 == h_u16) br |= 1 << (i + 1);
+		if (ToBool(g_i8 == h_u16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i8 != h_u16) br |= 1 << (i + 2);
+		if (ToBool(g_i8 != h_u16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i8 < h_u16) br |= 1 << (i + 3);
+		if (ToBool(g_i8 < h_u16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i8 <= h_u16) br |= 1 << (i + 4);
+		if (ToBool(g_i8 <= h_u16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i8 > h_u16) br |= 1 << (i + 5);
+		if (ToBool(g_i8 > h_u16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i8 >= h_u16) br |= 1 << (i + 6);
+		if (ToBool(g_i8 >= h_u16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I8  U16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i8_u16;
+U0 C1_i8_i16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i8; y = h_i16; i = k * 7;
+		if (g_i8 & h_i16) br |= 1 << (i + 0);
+		if (ToBool(g_i8 & h_i16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i8 == h_i16) br |= 1 << (i + 1);
+		if (ToBool(g_i8 == h_i16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i8 != h_i16) br |= 1 << (i + 2);
+		if (ToBool(g_i8 != h_i16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i8 < h_i16) br |= 1 << (i + 3);
+		if (ToBool(g_i8 < h_i16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i8 <= h_i16) br |= 1 << (i + 4);
+		if (ToBool(g_i8 <= h_i16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i8 > h_i16) br |= 1 << (i + 5);
+		if (ToBool(g_i8 > h_i16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i8 >= h_i16) br |= 1 << (i + 6);
+		if (ToBool(g_i8 >= h_i16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I8  I16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i8_i16;
+U0 C1_i8_u32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i8; y = h_u32; i = k * 7;
+		if (g_i8 & h_u32) br |= 1 << (i + 0);
+		if (ToBool(g_i8 & h_u32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i8 == h_u32) br |= 1 << (i + 1);
+		if (ToBool(g_i8 == h_u32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i8 != h_u32) br |= 1 << (i + 2);
+		if (ToBool(g_i8 != h_u32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i8 < h_u32) br |= 1 << (i + 3);
+		if (ToBool(g_i8 < h_u32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i8 <= h_u32) br |= 1 << (i + 4);
+		if (ToBool(g_i8 <= h_u32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i8 > h_u32) br |= 1 << (i + 5);
+		if (ToBool(g_i8 > h_u32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i8 >= h_u32) br |= 1 << (i + 6);
+		if (ToBool(g_i8 >= h_u32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I8  U32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i8_u32;
+U0 C1_i8_i32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i8; y = h_i32; i = k * 7;
+		if (g_i8 & h_i32) br |= 1 << (i + 0);
+		if (ToBool(g_i8 & h_i32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i8 == h_i32) br |= 1 << (i + 1);
+		if (ToBool(g_i8 == h_i32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i8 != h_i32) br |= 1 << (i + 2);
+		if (ToBool(g_i8 != h_i32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i8 < h_i32) br |= 1 << (i + 3);
+		if (ToBool(g_i8 < h_i32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i8 <= h_i32) br |= 1 << (i + 4);
+		if (ToBool(g_i8 <= h_i32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i8 > h_i32) br |= 1 << (i + 5);
+		if (ToBool(g_i8 > h_i32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i8 >= h_i32) br |= 1 << (i + 6);
+		if (ToBool(g_i8 >= h_i32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I8  I32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i8_i32;
+U0 C1_i8_i64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i8; y = h_i64; i = k * 7;
+		if (g_i8 & h_i64) br |= 1 << (i + 0);
+		if (ToBool(g_i8 & h_i64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i8 == h_i64) br |= 1 << (i + 1);
+		if (ToBool(g_i8 == h_i64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i8 != h_i64) br |= 1 << (i + 2);
+		if (ToBool(g_i8 != h_i64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i8 < h_i64) br |= 1 << (i + 3);
+		if (ToBool(g_i8 < h_i64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i8 <= h_i64) br |= 1 << (i + 4);
+		if (ToBool(g_i8 <= h_i64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i8 > h_i64) br |= 1 << (i + 5);
+		if (ToBool(g_i8 > h_i64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i8 >= h_i64) br |= 1 << (i + 6);
+		if (ToBool(g_i8 >= h_i64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I8  I64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i8_i64;
+U0 C1_i8_u64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i8; y = h_u64; i = k * 7;
+		if (g_i8 & h_u64) br |= 1 << (i + 0);
+		if (ToBool(g_i8 & h_u64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i8 == h_u64) br |= 1 << (i + 1);
+		if (ToBool(g_i8 == h_u64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i8 != h_u64) br |= 1 << (i + 2);
+		if (ToBool(g_i8 != h_u64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i8 < h_u64) br |= 1 << (i + 3);
+		if (ToBool(g_i8 < h_u64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i8 <= h_u64) br |= 1 << (i + 4);
+		if (ToBool(g_i8 <= h_u64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i8 > h_u64) br |= 1 << (i + 5);
+		if (ToBool(g_i8 > h_u64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i8 >= h_u64) br |= 1 << (i + 6);
+		if (ToBool(g_i8 >= h_u64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I8  U64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i8_u64;
+U0 C1_u16_u8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u16; y = h_u8; i = k * 7;
+		if (g_u16 & h_u8) br |= 1 << (i + 0);
+		if (ToBool(g_u16 & h_u8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u16 == h_u8) br |= 1 << (i + 1);
+		if (ToBool(g_u16 == h_u8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u16 != h_u8) br |= 1 << (i + 2);
+		if (ToBool(g_u16 != h_u8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u16 < h_u8) br |= 1 << (i + 3);
+		if (ToBool(g_u16 < h_u8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u16 <= h_u8) br |= 1 << (i + 4);
+		if (ToBool(g_u16 <= h_u8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u16 > h_u8) br |= 1 << (i + 5);
+		if (ToBool(g_u16 > h_u8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u16 >= h_u8) br |= 1 << (i + 6);
+		if (ToBool(g_u16 >= h_u8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U16 U8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u16_u8;
+U0 C1_u16_i8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u16; y = h_i8; i = k * 7;
+		if (g_u16 & h_i8) br |= 1 << (i + 0);
+		if (ToBool(g_u16 & h_i8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u16 == h_i8) br |= 1 << (i + 1);
+		if (ToBool(g_u16 == h_i8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u16 != h_i8) br |= 1 << (i + 2);
+		if (ToBool(g_u16 != h_i8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u16 < h_i8) br |= 1 << (i + 3);
+		if (ToBool(g_u16 < h_i8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u16 <= h_i8) br |= 1 << (i + 4);
+		if (ToBool(g_u16 <= h_i8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u16 > h_i8) br |= 1 << (i + 5);
+		if (ToBool(g_u16 > h_i8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u16 >= h_i8) br |= 1 << (i + 6);
+		if (ToBool(g_u16 >= h_i8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U16 I8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u16_i8;
+U0 C1_u16_u16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u16; y = h_u16; i = k * 7;
+		if (g_u16 & h_u16) br |= 1 << (i + 0);
+		if (ToBool(g_u16 & h_u16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u16 == h_u16) br |= 1 << (i + 1);
+		if (ToBool(g_u16 == h_u16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u16 != h_u16) br |= 1 << (i + 2);
+		if (ToBool(g_u16 != h_u16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u16 < h_u16) br |= 1 << (i + 3);
+		if (ToBool(g_u16 < h_u16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u16 <= h_u16) br |= 1 << (i + 4);
+		if (ToBool(g_u16 <= h_u16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u16 > h_u16) br |= 1 << (i + 5);
+		if (ToBool(g_u16 > h_u16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u16 >= h_u16) br |= 1 << (i + 6);
+		if (ToBool(g_u16 >= h_u16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U16 U16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u16_u16;
+U0 C1_u16_i16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u16; y = h_i16; i = k * 7;
+		if (g_u16 & h_i16) br |= 1 << (i + 0);
+		if (ToBool(g_u16 & h_i16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u16 == h_i16) br |= 1 << (i + 1);
+		if (ToBool(g_u16 == h_i16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u16 != h_i16) br |= 1 << (i + 2);
+		if (ToBool(g_u16 != h_i16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u16 < h_i16) br |= 1 << (i + 3);
+		if (ToBool(g_u16 < h_i16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u16 <= h_i16) br |= 1 << (i + 4);
+		if (ToBool(g_u16 <= h_i16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u16 > h_i16) br |= 1 << (i + 5);
+		if (ToBool(g_u16 > h_i16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u16 >= h_i16) br |= 1 << (i + 6);
+		if (ToBool(g_u16 >= h_i16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U16 I16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u16_i16;
+U0 C1_u16_u32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u16; y = h_u32; i = k * 7;
+		if (g_u16 & h_u32) br |= 1 << (i + 0);
+		if (ToBool(g_u16 & h_u32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u16 == h_u32) br |= 1 << (i + 1);
+		if (ToBool(g_u16 == h_u32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u16 != h_u32) br |= 1 << (i + 2);
+		if (ToBool(g_u16 != h_u32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u16 < h_u32) br |= 1 << (i + 3);
+		if (ToBool(g_u16 < h_u32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u16 <= h_u32) br |= 1 << (i + 4);
+		if (ToBool(g_u16 <= h_u32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u16 > h_u32) br |= 1 << (i + 5);
+		if (ToBool(g_u16 > h_u32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u16 >= h_u32) br |= 1 << (i + 6);
+		if (ToBool(g_u16 >= h_u32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U16 U32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u16_u32;
+U0 C1_u16_i32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u16; y = h_i32; i = k * 7;
+		if (g_u16 & h_i32) br |= 1 << (i + 0);
+		if (ToBool(g_u16 & h_i32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u16 == h_i32) br |= 1 << (i + 1);
+		if (ToBool(g_u16 == h_i32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u16 != h_i32) br |= 1 << (i + 2);
+		if (ToBool(g_u16 != h_i32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u16 < h_i32) br |= 1 << (i + 3);
+		if (ToBool(g_u16 < h_i32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u16 <= h_i32) br |= 1 << (i + 4);
+		if (ToBool(g_u16 <= h_i32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u16 > h_i32) br |= 1 << (i + 5);
+		if (ToBool(g_u16 > h_i32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u16 >= h_i32) br |= 1 << (i + 6);
+		if (ToBool(g_u16 >= h_i32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U16 I32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u16_i32;
+U0 C1_u16_i64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u16; y = h_i64; i = k * 7;
+		if (g_u16 & h_i64) br |= 1 << (i + 0);
+		if (ToBool(g_u16 & h_i64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u16 == h_i64) br |= 1 << (i + 1);
+		if (ToBool(g_u16 == h_i64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u16 != h_i64) br |= 1 << (i + 2);
+		if (ToBool(g_u16 != h_i64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u16 < h_i64) br |= 1 << (i + 3);
+		if (ToBool(g_u16 < h_i64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u16 <= h_i64) br |= 1 << (i + 4);
+		if (ToBool(g_u16 <= h_i64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u16 > h_i64) br |= 1 << (i + 5);
+		if (ToBool(g_u16 > h_i64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u16 >= h_i64) br |= 1 << (i + 6);
+		if (ToBool(g_u16 >= h_i64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U16 I64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u16_i64;
+U0 C1_u16_u64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u16; y = h_u64; i = k * 7;
+		if (g_u16 & h_u64) br |= 1 << (i + 0);
+		if (ToBool(g_u16 & h_u64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u16 == h_u64) br |= 1 << (i + 1);
+		if (ToBool(g_u16 == h_u64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u16 != h_u64) br |= 1 << (i + 2);
+		if (ToBool(g_u16 != h_u64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u16 < h_u64) br |= 1 << (i + 3);
+		if (ToBool(g_u16 < h_u64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u16 <= h_u64) br |= 1 << (i + 4);
+		if (ToBool(g_u16 <= h_u64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u16 > h_u64) br |= 1 << (i + 5);
+		if (ToBool(g_u16 > h_u64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u16 >= h_u64) br |= 1 << (i + 6);
+		if (ToBool(g_u16 >= h_u64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U16 U64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u16_u64;
+U0 C1_i16_u8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i16; y = h_u8; i = k * 7;
+		if (g_i16 & h_u8) br |= 1 << (i + 0);
+		if (ToBool(g_i16 & h_u8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i16 == h_u8) br |= 1 << (i + 1);
+		if (ToBool(g_i16 == h_u8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i16 != h_u8) br |= 1 << (i + 2);
+		if (ToBool(g_i16 != h_u8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i16 < h_u8) br |= 1 << (i + 3);
+		if (ToBool(g_i16 < h_u8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i16 <= h_u8) br |= 1 << (i + 4);
+		if (ToBool(g_i16 <= h_u8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i16 > h_u8) br |= 1 << (i + 5);
+		if (ToBool(g_i16 > h_u8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i16 >= h_u8) br |= 1 << (i + 6);
+		if (ToBool(g_i16 >= h_u8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I16 U8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i16_u8;
+U0 C1_i16_i8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i16; y = h_i8; i = k * 7;
+		if (g_i16 & h_i8) br |= 1 << (i + 0);
+		if (ToBool(g_i16 & h_i8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i16 == h_i8) br |= 1 << (i + 1);
+		if (ToBool(g_i16 == h_i8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i16 != h_i8) br |= 1 << (i + 2);
+		if (ToBool(g_i16 != h_i8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i16 < h_i8) br |= 1 << (i + 3);
+		if (ToBool(g_i16 < h_i8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i16 <= h_i8) br |= 1 << (i + 4);
+		if (ToBool(g_i16 <= h_i8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i16 > h_i8) br |= 1 << (i + 5);
+		if (ToBool(g_i16 > h_i8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i16 >= h_i8) br |= 1 << (i + 6);
+		if (ToBool(g_i16 >= h_i8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I16 I8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i16_i8;
+U0 C1_i16_u16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i16; y = h_u16; i = k * 7;
+		if (g_i16 & h_u16) br |= 1 << (i + 0);
+		if (ToBool(g_i16 & h_u16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i16 == h_u16) br |= 1 << (i + 1);
+		if (ToBool(g_i16 == h_u16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i16 != h_u16) br |= 1 << (i + 2);
+		if (ToBool(g_i16 != h_u16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i16 < h_u16) br |= 1 << (i + 3);
+		if (ToBool(g_i16 < h_u16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i16 <= h_u16) br |= 1 << (i + 4);
+		if (ToBool(g_i16 <= h_u16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i16 > h_u16) br |= 1 << (i + 5);
+		if (ToBool(g_i16 > h_u16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i16 >= h_u16) br |= 1 << (i + 6);
+		if (ToBool(g_i16 >= h_u16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I16 U16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i16_u16;
+U0 C1_i16_i16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i16; y = h_i16; i = k * 7;
+		if (g_i16 & h_i16) br |= 1 << (i + 0);
+		if (ToBool(g_i16 & h_i16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i16 == h_i16) br |= 1 << (i + 1);
+		if (ToBool(g_i16 == h_i16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i16 != h_i16) br |= 1 << (i + 2);
+		if (ToBool(g_i16 != h_i16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i16 < h_i16) br |= 1 << (i + 3);
+		if (ToBool(g_i16 < h_i16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i16 <= h_i16) br |= 1 << (i + 4);
+		if (ToBool(g_i16 <= h_i16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i16 > h_i16) br |= 1 << (i + 5);
+		if (ToBool(g_i16 > h_i16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i16 >= h_i16) br |= 1 << (i + 6);
+		if (ToBool(g_i16 >= h_i16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I16 I16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i16_i16;
+U0 C1_i16_u32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i16; y = h_u32; i = k * 7;
+		if (g_i16 & h_u32) br |= 1 << (i + 0);
+		if (ToBool(g_i16 & h_u32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i16 == h_u32) br |= 1 << (i + 1);
+		if (ToBool(g_i16 == h_u32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i16 != h_u32) br |= 1 << (i + 2);
+		if (ToBool(g_i16 != h_u32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i16 < h_u32) br |= 1 << (i + 3);
+		if (ToBool(g_i16 < h_u32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i16 <= h_u32) br |= 1 << (i + 4);
+		if (ToBool(g_i16 <= h_u32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i16 > h_u32) br |= 1 << (i + 5);
+		if (ToBool(g_i16 > h_u32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i16 >= h_u32) br |= 1 << (i + 6);
+		if (ToBool(g_i16 >= h_u32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I16 U32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i16_u32;
+U0 C1_i16_i32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i16; y = h_i32; i = k * 7;
+		if (g_i16 & h_i32) br |= 1 << (i + 0);
+		if (ToBool(g_i16 & h_i32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i16 == h_i32) br |= 1 << (i + 1);
+		if (ToBool(g_i16 == h_i32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i16 != h_i32) br |= 1 << (i + 2);
+		if (ToBool(g_i16 != h_i32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i16 < h_i32) br |= 1 << (i + 3);
+		if (ToBool(g_i16 < h_i32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i16 <= h_i32) br |= 1 << (i + 4);
+		if (ToBool(g_i16 <= h_i32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i16 > h_i32) br |= 1 << (i + 5);
+		if (ToBool(g_i16 > h_i32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i16 >= h_i32) br |= 1 << (i + 6);
+		if (ToBool(g_i16 >= h_i32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I16 I32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i16_i32;
+U0 C1_i16_i64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i16; y = h_i64; i = k * 7;
+		if (g_i16 & h_i64) br |= 1 << (i + 0);
+		if (ToBool(g_i16 & h_i64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i16 == h_i64) br |= 1 << (i + 1);
+		if (ToBool(g_i16 == h_i64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i16 != h_i64) br |= 1 << (i + 2);
+		if (ToBool(g_i16 != h_i64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i16 < h_i64) br |= 1 << (i + 3);
+		if (ToBool(g_i16 < h_i64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i16 <= h_i64) br |= 1 << (i + 4);
+		if (ToBool(g_i16 <= h_i64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i16 > h_i64) br |= 1 << (i + 5);
+		if (ToBool(g_i16 > h_i64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i16 >= h_i64) br |= 1 << (i + 6);
+		if (ToBool(g_i16 >= h_i64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I16 I64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i16_i64;
+U0 C1_i16_u64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i16; y = h_u64; i = k * 7;
+		if (g_i16 & h_u64) br |= 1 << (i + 0);
+		if (ToBool(g_i16 & h_u64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i16 == h_u64) br |= 1 << (i + 1);
+		if (ToBool(g_i16 == h_u64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i16 != h_u64) br |= 1 << (i + 2);
+		if (ToBool(g_i16 != h_u64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i16 < h_u64) br |= 1 << (i + 3);
+		if (ToBool(g_i16 < h_u64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i16 <= h_u64) br |= 1 << (i + 4);
+		if (ToBool(g_i16 <= h_u64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i16 > h_u64) br |= 1 << (i + 5);
+		if (ToBool(g_i16 > h_u64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i16 >= h_u64) br |= 1 << (i + 6);
+		if (ToBool(g_i16 >= h_u64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I16 U64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i16_u64;
+U0 C1_u32_u8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u32; y = h_u8; i = k * 7;
+		if (g_u32 & h_u8) br |= 1 << (i + 0);
+		if (ToBool(g_u32 & h_u8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u32 == h_u8) br |= 1 << (i + 1);
+		if (ToBool(g_u32 == h_u8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u32 != h_u8) br |= 1 << (i + 2);
+		if (ToBool(g_u32 != h_u8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u32 < h_u8) br |= 1 << (i + 3);
+		if (ToBool(g_u32 < h_u8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u32 <= h_u8) br |= 1 << (i + 4);
+		if (ToBool(g_u32 <= h_u8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u32 > h_u8) br |= 1 << (i + 5);
+		if (ToBool(g_u32 > h_u8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u32 >= h_u8) br |= 1 << (i + 6);
+		if (ToBool(g_u32 >= h_u8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U32 U8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u32_u8;
+U0 C1_u32_i8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u32; y = h_i8; i = k * 7;
+		if (g_u32 & h_i8) br |= 1 << (i + 0);
+		if (ToBool(g_u32 & h_i8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u32 == h_i8) br |= 1 << (i + 1);
+		if (ToBool(g_u32 == h_i8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u32 != h_i8) br |= 1 << (i + 2);
+		if (ToBool(g_u32 != h_i8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u32 < h_i8) br |= 1 << (i + 3);
+		if (ToBool(g_u32 < h_i8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u32 <= h_i8) br |= 1 << (i + 4);
+		if (ToBool(g_u32 <= h_i8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u32 > h_i8) br |= 1 << (i + 5);
+		if (ToBool(g_u32 > h_i8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u32 >= h_i8) br |= 1 << (i + 6);
+		if (ToBool(g_u32 >= h_i8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U32 I8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u32_i8;
+U0 C1_u32_u16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u32; y = h_u16; i = k * 7;
+		if (g_u32 & h_u16) br |= 1 << (i + 0);
+		if (ToBool(g_u32 & h_u16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u32 == h_u16) br |= 1 << (i + 1);
+		if (ToBool(g_u32 == h_u16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u32 != h_u16) br |= 1 << (i + 2);
+		if (ToBool(g_u32 != h_u16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u32 < h_u16) br |= 1 << (i + 3);
+		if (ToBool(g_u32 < h_u16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u32 <= h_u16) br |= 1 << (i + 4);
+		if (ToBool(g_u32 <= h_u16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u32 > h_u16) br |= 1 << (i + 5);
+		if (ToBool(g_u32 > h_u16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u32 >= h_u16) br |= 1 << (i + 6);
+		if (ToBool(g_u32 >= h_u16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U32 U16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u32_u16;
+U0 C1_u32_i16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u32; y = h_i16; i = k * 7;
+		if (g_u32 & h_i16) br |= 1 << (i + 0);
+		if (ToBool(g_u32 & h_i16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u32 == h_i16) br |= 1 << (i + 1);
+		if (ToBool(g_u32 == h_i16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u32 != h_i16) br |= 1 << (i + 2);
+		if (ToBool(g_u32 != h_i16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u32 < h_i16) br |= 1 << (i + 3);
+		if (ToBool(g_u32 < h_i16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u32 <= h_i16) br |= 1 << (i + 4);
+		if (ToBool(g_u32 <= h_i16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u32 > h_i16) br |= 1 << (i + 5);
+		if (ToBool(g_u32 > h_i16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u32 >= h_i16) br |= 1 << (i + 6);
+		if (ToBool(g_u32 >= h_i16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U32 I16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u32_i16;
+U0 C1_u32_u32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u32; y = h_u32; i = k * 7;
+		if (g_u32 & h_u32) br |= 1 << (i + 0);
+		if (ToBool(g_u32 & h_u32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u32 == h_u32) br |= 1 << (i + 1);
+		if (ToBool(g_u32 == h_u32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u32 != h_u32) br |= 1 << (i + 2);
+		if (ToBool(g_u32 != h_u32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u32 < h_u32) br |= 1 << (i + 3);
+		if (ToBool(g_u32 < h_u32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u32 <= h_u32) br |= 1 << (i + 4);
+		if (ToBool(g_u32 <= h_u32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u32 > h_u32) br |= 1 << (i + 5);
+		if (ToBool(g_u32 > h_u32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u32 >= h_u32) br |= 1 << (i + 6);
+		if (ToBool(g_u32 >= h_u32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U32 U32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u32_u32;
+U0 C1_u32_i32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u32; y = h_i32; i = k * 7;
+		if (g_u32 & h_i32) br |= 1 << (i + 0);
+		if (ToBool(g_u32 & h_i32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u32 == h_i32) br |= 1 << (i + 1);
+		if (ToBool(g_u32 == h_i32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u32 != h_i32) br |= 1 << (i + 2);
+		if (ToBool(g_u32 != h_i32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u32 < h_i32) br |= 1 << (i + 3);
+		if (ToBool(g_u32 < h_i32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u32 <= h_i32) br |= 1 << (i + 4);
+		if (ToBool(g_u32 <= h_i32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u32 > h_i32) br |= 1 << (i + 5);
+		if (ToBool(g_u32 > h_i32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u32 >= h_i32) br |= 1 << (i + 6);
+		if (ToBool(g_u32 >= h_i32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U32 I32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u32_i32;
+U0 C1_u32_i64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u32; y = h_i64; i = k * 7;
+		if (g_u32 & h_i64) br |= 1 << (i + 0);
+		if (ToBool(g_u32 & h_i64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u32 == h_i64) br |= 1 << (i + 1);
+		if (ToBool(g_u32 == h_i64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u32 != h_i64) br |= 1 << (i + 2);
+		if (ToBool(g_u32 != h_i64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u32 < h_i64) br |= 1 << (i + 3);
+		if (ToBool(g_u32 < h_i64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u32 <= h_i64) br |= 1 << (i + 4);
+		if (ToBool(g_u32 <= h_i64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u32 > h_i64) br |= 1 << (i + 5);
+		if (ToBool(g_u32 > h_i64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u32 >= h_i64) br |= 1 << (i + 6);
+		if (ToBool(g_u32 >= h_i64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U32 I64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u32_i64;
+U0 C1_u32_u64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u32; y = h_u64; i = k * 7;
+		if (g_u32 & h_u64) br |= 1 << (i + 0);
+		if (ToBool(g_u32 & h_u64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u32 == h_u64) br |= 1 << (i + 1);
+		if (ToBool(g_u32 == h_u64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u32 != h_u64) br |= 1 << (i + 2);
+		if (ToBool(g_u32 != h_u64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u32 < h_u64) br |= 1 << (i + 3);
+		if (ToBool(g_u32 < h_u64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u32 <= h_u64) br |= 1 << (i + 4);
+		if (ToBool(g_u32 <= h_u64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u32 > h_u64) br |= 1 << (i + 5);
+		if (ToBool(g_u32 > h_u64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u32 >= h_u64) br |= 1 << (i + 6);
+		if (ToBool(g_u32 >= h_u64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U32 U64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u32_u64;
+U0 C1_i32_u8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i32; y = h_u8; i = k * 7;
+		if (g_i32 & h_u8) br |= 1 << (i + 0);
+		if (ToBool(g_i32 & h_u8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i32 == h_u8) br |= 1 << (i + 1);
+		if (ToBool(g_i32 == h_u8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i32 != h_u8) br |= 1 << (i + 2);
+		if (ToBool(g_i32 != h_u8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i32 < h_u8) br |= 1 << (i + 3);
+		if (ToBool(g_i32 < h_u8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i32 <= h_u8) br |= 1 << (i + 4);
+		if (ToBool(g_i32 <= h_u8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i32 > h_u8) br |= 1 << (i + 5);
+		if (ToBool(g_i32 > h_u8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i32 >= h_u8) br |= 1 << (i + 6);
+		if (ToBool(g_i32 >= h_u8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I32 U8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i32_u8;
+U0 C1_i32_i8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i32; y = h_i8; i = k * 7;
+		if (g_i32 & h_i8) br |= 1 << (i + 0);
+		if (ToBool(g_i32 & h_i8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i32 == h_i8) br |= 1 << (i + 1);
+		if (ToBool(g_i32 == h_i8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i32 != h_i8) br |= 1 << (i + 2);
+		if (ToBool(g_i32 != h_i8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i32 < h_i8) br |= 1 << (i + 3);
+		if (ToBool(g_i32 < h_i8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i32 <= h_i8) br |= 1 << (i + 4);
+		if (ToBool(g_i32 <= h_i8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i32 > h_i8) br |= 1 << (i + 5);
+		if (ToBool(g_i32 > h_i8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i32 >= h_i8) br |= 1 << (i + 6);
+		if (ToBool(g_i32 >= h_i8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I32 I8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i32_i8;
+U0 C1_i32_u16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i32; y = h_u16; i = k * 7;
+		if (g_i32 & h_u16) br |= 1 << (i + 0);
+		if (ToBool(g_i32 & h_u16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i32 == h_u16) br |= 1 << (i + 1);
+		if (ToBool(g_i32 == h_u16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i32 != h_u16) br |= 1 << (i + 2);
+		if (ToBool(g_i32 != h_u16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i32 < h_u16) br |= 1 << (i + 3);
+		if (ToBool(g_i32 < h_u16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i32 <= h_u16) br |= 1 << (i + 4);
+		if (ToBool(g_i32 <= h_u16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i32 > h_u16) br |= 1 << (i + 5);
+		if (ToBool(g_i32 > h_u16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i32 >= h_u16) br |= 1 << (i + 6);
+		if (ToBool(g_i32 >= h_u16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I32 U16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i32_u16;
+U0 C1_i32_i16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i32; y = h_i16; i = k * 7;
+		if (g_i32 & h_i16) br |= 1 << (i + 0);
+		if (ToBool(g_i32 & h_i16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i32 == h_i16) br |= 1 << (i + 1);
+		if (ToBool(g_i32 == h_i16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i32 != h_i16) br |= 1 << (i + 2);
+		if (ToBool(g_i32 != h_i16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i32 < h_i16) br |= 1 << (i + 3);
+		if (ToBool(g_i32 < h_i16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i32 <= h_i16) br |= 1 << (i + 4);
+		if (ToBool(g_i32 <= h_i16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i32 > h_i16) br |= 1 << (i + 5);
+		if (ToBool(g_i32 > h_i16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i32 >= h_i16) br |= 1 << (i + 6);
+		if (ToBool(g_i32 >= h_i16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I32 I16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i32_i16;
+U0 C1_i32_u32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i32; y = h_u32; i = k * 7;
+		if (g_i32 & h_u32) br |= 1 << (i + 0);
+		if (ToBool(g_i32 & h_u32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i32 == h_u32) br |= 1 << (i + 1);
+		if (ToBool(g_i32 == h_u32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i32 != h_u32) br |= 1 << (i + 2);
+		if (ToBool(g_i32 != h_u32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i32 < h_u32) br |= 1 << (i + 3);
+		if (ToBool(g_i32 < h_u32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i32 <= h_u32) br |= 1 << (i + 4);
+		if (ToBool(g_i32 <= h_u32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i32 > h_u32) br |= 1 << (i + 5);
+		if (ToBool(g_i32 > h_u32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i32 >= h_u32) br |= 1 << (i + 6);
+		if (ToBool(g_i32 >= h_u32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I32 U32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i32_u32;
+U0 C1_i32_i32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i32; y = h_i32; i = k * 7;
+		if (g_i32 & h_i32) br |= 1 << (i + 0);
+		if (ToBool(g_i32 & h_i32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i32 == h_i32) br |= 1 << (i + 1);
+		if (ToBool(g_i32 == h_i32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i32 != h_i32) br |= 1 << (i + 2);
+		if (ToBool(g_i32 != h_i32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i32 < h_i32) br |= 1 << (i + 3);
+		if (ToBool(g_i32 < h_i32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i32 <= h_i32) br |= 1 << (i + 4);
+		if (ToBool(g_i32 <= h_i32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i32 > h_i32) br |= 1 << (i + 5);
+		if (ToBool(g_i32 > h_i32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i32 >= h_i32) br |= 1 << (i + 6);
+		if (ToBool(g_i32 >= h_i32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I32 I32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i32_i32;
+U0 C1_i32_i64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i32; y = h_i64; i = k * 7;
+		if (g_i32 & h_i64) br |= 1 << (i + 0);
+		if (ToBool(g_i32 & h_i64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i32 == h_i64) br |= 1 << (i + 1);
+		if (ToBool(g_i32 == h_i64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i32 != h_i64) br |= 1 << (i + 2);
+		if (ToBool(g_i32 != h_i64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i32 < h_i64) br |= 1 << (i + 3);
+		if (ToBool(g_i32 < h_i64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i32 <= h_i64) br |= 1 << (i + 4);
+		if (ToBool(g_i32 <= h_i64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i32 > h_i64) br |= 1 << (i + 5);
+		if (ToBool(g_i32 > h_i64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i32 >= h_i64) br |= 1 << (i + 6);
+		if (ToBool(g_i32 >= h_i64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I32 I64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i32_i64;
+U0 C1_i32_u64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i32; y = h_u64; i = k * 7;
+		if (g_i32 & h_u64) br |= 1 << (i + 0);
+		if (ToBool(g_i32 & h_u64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i32 == h_u64) br |= 1 << (i + 1);
+		if (ToBool(g_i32 == h_u64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i32 != h_u64) br |= 1 << (i + 2);
+		if (ToBool(g_i32 != h_u64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i32 < h_u64) br |= 1 << (i + 3);
+		if (ToBool(g_i32 < h_u64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i32 <= h_u64) br |= 1 << (i + 4);
+		if (ToBool(g_i32 <= h_u64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i32 > h_u64) br |= 1 << (i + 5);
+		if (ToBool(g_i32 > h_u64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i32 >= h_u64) br |= 1 << (i + 6);
+		if (ToBool(g_i32 >= h_u64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I32 U64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i32_u64;
+U0 C1_i64_u8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i64; y = h_u8; i = k * 7;
+		if (g_i64 & h_u8) br |= 1 << (i + 0);
+		if (ToBool(g_i64 & h_u8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i64 == h_u8) br |= 1 << (i + 1);
+		if (ToBool(g_i64 == h_u8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i64 != h_u8) br |= 1 << (i + 2);
+		if (ToBool(g_i64 != h_u8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i64 < h_u8) br |= 1 << (i + 3);
+		if (ToBool(g_i64 < h_u8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i64 <= h_u8) br |= 1 << (i + 4);
+		if (ToBool(g_i64 <= h_u8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i64 > h_u8) br |= 1 << (i + 5);
+		if (ToBool(g_i64 > h_u8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i64 >= h_u8) br |= 1 << (i + 6);
+		if (ToBool(g_i64 >= h_u8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I64 U8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i64_u8;
+U0 C1_i64_i8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i64; y = h_i8; i = k * 7;
+		if (g_i64 & h_i8) br |= 1 << (i + 0);
+		if (ToBool(g_i64 & h_i8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i64 == h_i8) br |= 1 << (i + 1);
+		if (ToBool(g_i64 == h_i8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i64 != h_i8) br |= 1 << (i + 2);
+		if (ToBool(g_i64 != h_i8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i64 < h_i8) br |= 1 << (i + 3);
+		if (ToBool(g_i64 < h_i8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i64 <= h_i8) br |= 1 << (i + 4);
+		if (ToBool(g_i64 <= h_i8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i64 > h_i8) br |= 1 << (i + 5);
+		if (ToBool(g_i64 > h_i8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i64 >= h_i8) br |= 1 << (i + 6);
+		if (ToBool(g_i64 >= h_i8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I64 I8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i64_i8;
+U0 C1_i64_u16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i64; y = h_u16; i = k * 7;
+		if (g_i64 & h_u16) br |= 1 << (i + 0);
+		if (ToBool(g_i64 & h_u16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i64 == h_u16) br |= 1 << (i + 1);
+		if (ToBool(g_i64 == h_u16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i64 != h_u16) br |= 1 << (i + 2);
+		if (ToBool(g_i64 != h_u16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i64 < h_u16) br |= 1 << (i + 3);
+		if (ToBool(g_i64 < h_u16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i64 <= h_u16) br |= 1 << (i + 4);
+		if (ToBool(g_i64 <= h_u16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i64 > h_u16) br |= 1 << (i + 5);
+		if (ToBool(g_i64 > h_u16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i64 >= h_u16) br |= 1 << (i + 6);
+		if (ToBool(g_i64 >= h_u16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I64 U16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i64_u16;
+U0 C1_i64_i16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i64; y = h_i16; i = k * 7;
+		if (g_i64 & h_i16) br |= 1 << (i + 0);
+		if (ToBool(g_i64 & h_i16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i64 == h_i16) br |= 1 << (i + 1);
+		if (ToBool(g_i64 == h_i16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i64 != h_i16) br |= 1 << (i + 2);
+		if (ToBool(g_i64 != h_i16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i64 < h_i16) br |= 1 << (i + 3);
+		if (ToBool(g_i64 < h_i16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i64 <= h_i16) br |= 1 << (i + 4);
+		if (ToBool(g_i64 <= h_i16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i64 > h_i16) br |= 1 << (i + 5);
+		if (ToBool(g_i64 > h_i16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i64 >= h_i16) br |= 1 << (i + 6);
+		if (ToBool(g_i64 >= h_i16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I64 I16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i64_i16;
+U0 C1_i64_u32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i64; y = h_u32; i = k * 7;
+		if (g_i64 & h_u32) br |= 1 << (i + 0);
+		if (ToBool(g_i64 & h_u32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i64 == h_u32) br |= 1 << (i + 1);
+		if (ToBool(g_i64 == h_u32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i64 != h_u32) br |= 1 << (i + 2);
+		if (ToBool(g_i64 != h_u32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i64 < h_u32) br |= 1 << (i + 3);
+		if (ToBool(g_i64 < h_u32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i64 <= h_u32) br |= 1 << (i + 4);
+		if (ToBool(g_i64 <= h_u32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i64 > h_u32) br |= 1 << (i + 5);
+		if (ToBool(g_i64 > h_u32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i64 >= h_u32) br |= 1 << (i + 6);
+		if (ToBool(g_i64 >= h_u32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I64 U32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i64_u32;
+U0 C1_i64_i32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i64; y = h_i32; i = k * 7;
+		if (g_i64 & h_i32) br |= 1 << (i + 0);
+		if (ToBool(g_i64 & h_i32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i64 == h_i32) br |= 1 << (i + 1);
+		if (ToBool(g_i64 == h_i32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i64 != h_i32) br |= 1 << (i + 2);
+		if (ToBool(g_i64 != h_i32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i64 < h_i32) br |= 1 << (i + 3);
+		if (ToBool(g_i64 < h_i32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i64 <= h_i32) br |= 1 << (i + 4);
+		if (ToBool(g_i64 <= h_i32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i64 > h_i32) br |= 1 << (i + 5);
+		if (ToBool(g_i64 > h_i32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i64 >= h_i32) br |= 1 << (i + 6);
+		if (ToBool(g_i64 >= h_i32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I64 I32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i64_i32;
+U0 C1_i64_i64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	I64 noreg x;
+	I64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i64; y = h_i64; i = k * 7;
+		if (g_i64 & h_i64) br |= 1 << (i + 0);
+		if (ToBool(g_i64 & h_i64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i64 == h_i64) br |= 1 << (i + 1);
+		if (ToBool(g_i64 == h_i64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i64 != h_i64) br |= 1 << (i + 2);
+		if (ToBool(g_i64 != h_i64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i64 < h_i64) br |= 1 << (i + 3);
+		if (ToBool(g_i64 < h_i64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i64 <= h_i64) br |= 1 << (i + 4);
+		if (ToBool(g_i64 <= h_i64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i64 > h_i64) br |= 1 << (i + 5);
+		if (ToBool(g_i64 > h_i64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i64 >= h_i64) br |= 1 << (i + 6);
+		if (ToBool(g_i64 >= h_i64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I64 I64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i64_i64;
+U0 C1_i64_u64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_i64; y = h_u64; i = k * 7;
+		if (g_i64 & h_u64) br |= 1 << (i + 0);
+		if (ToBool(g_i64 & h_u64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_i64 == h_u64) br |= 1 << (i + 1);
+		if (ToBool(g_i64 == h_u64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_i64 != h_u64) br |= 1 << (i + 2);
+		if (ToBool(g_i64 != h_u64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_i64 < h_u64) br |= 1 << (i + 3);
+		if (ToBool(g_i64 < h_u64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_i64 <= h_u64) br |= 1 << (i + 4);
+		if (ToBool(g_i64 <= h_u64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_i64 > h_u64) br |= 1 << (i + 5);
+		if (ToBool(g_i64 > h_u64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_i64 >= h_u64) br |= 1 << (i + 6);
+		if (ToBool(g_i64 >= h_u64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"I64 U64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_i64_u64;
+U0 C1_u64_u8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u64; y = h_u8; i = k * 7;
+		if (g_u64 & h_u8) br |= 1 << (i + 0);
+		if (ToBool(g_u64 & h_u8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u64 == h_u8) br |= 1 << (i + 1);
+		if (ToBool(g_u64 == h_u8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u64 != h_u8) br |= 1 << (i + 2);
+		if (ToBool(g_u64 != h_u8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u64 < h_u8) br |= 1 << (i + 3);
+		if (ToBool(g_u64 < h_u8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u64 <= h_u8) br |= 1 << (i + 4);
+		if (ToBool(g_u64 <= h_u8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u64 > h_u8) br |= 1 << (i + 5);
+		if (ToBool(g_u64 > h_u8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u64 >= h_u8) br |= 1 << (i + 6);
+		if (ToBool(g_u64 >= h_u8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U64 U8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u64_u8;
+U0 C1_u64_i8()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u64; y = h_i8; i = k * 7;
+		if (g_u64 & h_i8) br |= 1 << (i + 0);
+		if (ToBool(g_u64 & h_i8)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u64 == h_i8) br |= 1 << (i + 1);
+		if (ToBool(g_u64 == h_i8)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u64 != h_i8) br |= 1 << (i + 2);
+		if (ToBool(g_u64 != h_i8)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u64 < h_i8) br |= 1 << (i + 3);
+		if (ToBool(g_u64 < h_i8)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u64 <= h_i8) br |= 1 << (i + 4);
+		if (ToBool(g_u64 <= h_i8)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u64 > h_i8) br |= 1 << (i + 5);
+		if (ToBool(g_u64 > h_i8)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u64 >= h_i8) br |= 1 << (i + 6);
+		if (ToBool(g_u64 >= h_i8)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U64 I8  branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u64_i8;
+U0 C1_u64_u16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u64; y = h_u16; i = k * 7;
+		if (g_u64 & h_u16) br |= 1 << (i + 0);
+		if (ToBool(g_u64 & h_u16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u64 == h_u16) br |= 1 << (i + 1);
+		if (ToBool(g_u64 == h_u16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u64 != h_u16) br |= 1 << (i + 2);
+		if (ToBool(g_u64 != h_u16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u64 < h_u16) br |= 1 << (i + 3);
+		if (ToBool(g_u64 < h_u16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u64 <= h_u16) br |= 1 << (i + 4);
+		if (ToBool(g_u64 <= h_u16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u64 > h_u16) br |= 1 << (i + 5);
+		if (ToBool(g_u64 > h_u16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u64 >= h_u16) br |= 1 << (i + 6);
+		if (ToBool(g_u64 >= h_u16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U64 U16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u64_u16;
+U0 C1_u64_i16()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u64; y = h_i16; i = k * 7;
+		if (g_u64 & h_i16) br |= 1 << (i + 0);
+		if (ToBool(g_u64 & h_i16)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u64 == h_i16) br |= 1 << (i + 1);
+		if (ToBool(g_u64 == h_i16)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u64 != h_i16) br |= 1 << (i + 2);
+		if (ToBool(g_u64 != h_i16)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u64 < h_i16) br |= 1 << (i + 3);
+		if (ToBool(g_u64 < h_i16)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u64 <= h_i16) br |= 1 << (i + 4);
+		if (ToBool(g_u64 <= h_i16)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u64 > h_i16) br |= 1 << (i + 5);
+		if (ToBool(g_u64 > h_i16)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u64 >= h_i16) br |= 1 << (i + 6);
+		if (ToBool(g_u64 >= h_i16)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U64 I16 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u64_i16;
+U0 C1_u64_u32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u64; y = h_u32; i = k * 7;
+		if (g_u64 & h_u32) br |= 1 << (i + 0);
+		if (ToBool(g_u64 & h_u32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u64 == h_u32) br |= 1 << (i + 1);
+		if (ToBool(g_u64 == h_u32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u64 != h_u32) br |= 1 << (i + 2);
+		if (ToBool(g_u64 != h_u32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u64 < h_u32) br |= 1 << (i + 3);
+		if (ToBool(g_u64 < h_u32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u64 <= h_u32) br |= 1 << (i + 4);
+		if (ToBool(g_u64 <= h_u32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u64 > h_u32) br |= 1 << (i + 5);
+		if (ToBool(g_u64 > h_u32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u64 >= h_u32) br |= 1 << (i + 6);
+		if (ToBool(g_u64 >= h_u32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U64 U32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u64_u32;
+U0 C1_u64_i32()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u64; y = h_i32; i = k * 7;
+		if (g_u64 & h_i32) br |= 1 << (i + 0);
+		if (ToBool(g_u64 & h_i32)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u64 == h_i32) br |= 1 << (i + 1);
+		if (ToBool(g_u64 == h_i32)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u64 != h_i32) br |= 1 << (i + 2);
+		if (ToBool(g_u64 != h_i32)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u64 < h_i32) br |= 1 << (i + 3);
+		if (ToBool(g_u64 < h_i32)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u64 <= h_i32) br |= 1 << (i + 4);
+		if (ToBool(g_u64 <= h_i32)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u64 > h_i32) br |= 1 << (i + 5);
+		if (ToBool(g_u64 > h_i32)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u64 >= h_i32) br |= 1 << (i + 6);
+		if (ToBool(g_u64 >= h_i32)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U64 I32 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u64_i32;
+U0 C1_u64_i64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u64; y = h_i64; i = k * 7;
+		if (g_u64 & h_i64) br |= 1 << (i + 0);
+		if (ToBool(g_u64 & h_i64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u64 == h_i64) br |= 1 << (i + 1);
+		if (ToBool(g_u64 == h_i64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u64 != h_i64) br |= 1 << (i + 2);
+		if (ToBool(g_u64 != h_i64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u64 < h_i64) br |= 1 << (i + 3);
+		if (ToBool(g_u64 < h_i64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u64 <= h_i64) br |= 1 << (i + 4);
+		if (ToBool(g_u64 <= h_i64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u64 > h_i64) br |= 1 << (i + 5);
+		if (ToBool(g_u64 > h_i64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u64 >= h_i64) br |= 1 << (i + 6);
+		if (ToBool(g_u64 >= h_i64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U64 I64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u64_i64;
+U0 C1_u64_u64()
+{
+	I64 k, i, br = 0, vl = 0, rf = 0;
+	U64 noreg x;
+	U64 noreg y;
+	for (k = 0; k < 9; k++)
+	{
+		C1Set(k); x = g_u64; y = h_u64; i = k * 7;
+		if (g_u64 & h_u64) br |= 1 << (i + 0);
+		if (ToBool(g_u64 & h_u64)) vl |= 1 << (i + 0);
+		if (x & y) rf |= 1 << (i + 0);
+		if (g_u64 == h_u64) br |= 1 << (i + 1);
+		if (ToBool(g_u64 == h_u64)) vl |= 1 << (i + 1);
+		if (x == y) rf |= 1 << (i + 1);
+		if (g_u64 != h_u64) br |= 1 << (i + 2);
+		if (ToBool(g_u64 != h_u64)) vl |= 1 << (i + 2);
+		if (x != y) rf |= 1 << (i + 2);
+		if (g_u64 < h_u64) br |= 1 << (i + 3);
+		if (ToBool(g_u64 < h_u64)) vl |= 1 << (i + 3);
+		if (x < y) rf |= 1 << (i + 3);
+		if (g_u64 <= h_u64) br |= 1 << (i + 4);
+		if (ToBool(g_u64 <= h_u64)) vl |= 1 << (i + 4);
+		if (x <= y) rf |= 1 << (i + 4);
+		if (g_u64 > h_u64) br |= 1 << (i + 5);
+		if (ToBool(g_u64 > h_u64)) vl |= 1 << (i + 5);
+		if (x > y) rf |= 1 << (i + 5);
+		if (g_u64 >= h_u64) br |= 1 << (i + 6);
+		if (ToBool(g_u64 >= h_u64)) vl |= 1 << (i + 6);
+		if (x >= y) rf |= 1 << (i + 6);
+	}
+	"U64 U64 branch %016X value %016X wide %016X\n", br, vl, rf;
+}
+C1_u64_u64;
+"C1 done\n";

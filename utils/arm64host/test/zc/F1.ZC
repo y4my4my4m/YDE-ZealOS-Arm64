@@ -1,0 +1,12 @@
+U0 FaultInner(I64 *p)
+{
+	I64 a = 0x1111, b = 0x2222;
+	F64 f = 1.5;
+	"before\n";
+	a += *p;
+	b += a;
+	"after %X %X %f\n", a, b, f * 2.0;
+}
+"F1\n";
+FaultInner(0x123456789000);
+"F1 done\n";

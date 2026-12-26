@@ -1,0 +1,66 @@
+"C7\n";
+F64 c7_f[24];
+I64 C7V(F64 x)
+{//Drop the last 12 bits, rounded: the x87 functions carry 64-bit mantissas.
+	I64 i = x(I64);
+
+	if (i & 0x7FF0000000000000 == 0x7FF0000000000000)
+	{
+		if (i & 0xFFFFFFFFFFFFF)
+			return 0x7FF8;
+		return i;
+	}
+	return (i + 0x800) >> 12;
+}
+U0 C7Fill()
+{
+	c7_f[0](I64) = 0x7FF8000000000000;
+	c7_f[1](I64) = 0x7FF0000000000000;
+	c7_f[2](I64) = 0xFFF0000000000000;
+	c7_f[3] = 0.0;
+	c7_f[4](I64) = 0x8000000000000000;
+	c7_f[5] = 1.0;
+	c7_f[6] = -1.0;
+	c7_f[7] = 0.5;
+	c7_f[8] = -0.5;
+	c7_f[9] = 2.0;
+	c7_f[10] = -2.0;
+	c7_f[11] = 1.5;
+	c7_f[12] = 2.5;
+	c7_f[13] = -2.5;
+	c7_f[14] = 3.0;
+	c7_f[15] = 1000.0;
+	c7_f[16] = -1000.0;
+	c7_f[17](I64) = 0x7E37E43C8800759C; //1e300
+	c7_f[18](I64) = 0x01A56E1FC2F8F359; //1e-300
+	c7_f[19](I64) = 1; //Smallest denormal.
+	c7_f[20](I64) = 0x000FFFFFFFFFFFFF;
+	c7_f[21](I64) = 0x43E0000000000000; //2^63
+	c7_f[22](I64) = 0x4330000000000001; //2^52+1
+	c7_f[23](I64) = 0x3FEFFFFFFFFFFFFF;
+}
+U0 C7()
+{
+	I64	i, j;
+	F64	x, y;
+
+	for (i = 0; i < 24; i++)
+	{
+		x = c7_f[i];
+		"%2d A %X %X %X %X %X %X %X %X\n", i, C7V(Abs(x)), C7V(Sqr(x)), C7V(Sqrt(x)), C7V(Ceil(x)), C7V(Floor(x)), C7V(Round(x)), C7V(Trunc(x)), C7V(Sign(x));
+		"%2d B %X %X %X %X %X %X\n", i, C7V(Exp(x)), C7V(Ln(x)), C7V(Log2(x)), C7V(Log10(x)), C7V(Pow10(x)), C7V(ATan(x));
+		if (i < 15 || i > 17 && i < 21)
+			"%2d C %X %X %X\n", i, C7V(Sin(x)), C7V(Cos(x)), C7V(Tan(x));
+		"%2d D %d %X %X\n", i, x, ToI64(x), ToBool(x);
+	}
+	for (i = 0; i < 24; i++)
+		for (j = 0; j < 24; j++)
+		{
+			x = c7_f[i];
+			y = c7_f[j];
+			"%2d,%2d %X %X %X %X %X %X\n", i, j, C7V(x ` y), C7V(Arg(x, y)), C7V(x % y), C7V(x / y), C7V(Max(x, y)), C7V(Min(x, y));
+		}
+}
+C7Fill;
+C7;
+"C7 done\n";

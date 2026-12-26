@@ -1,0 +1,4 @@
+//The browser on serve.py's page, over TLS.
+Sys("ExeFile(\"::/DE/BrowserBoot\");");
+Sleep(3000);
+PopUp("ZincV3(\"https://10.0.2.2:18443/index.html\");");

@@ -1,0 +1,55 @@
+//Many downloads at once. Needs serve.py on the host.
+Cd("::/Home/Net");;
+ExeFile("Start");
+I64 n3_ok, n3_bad, n3_live;
+U8 *n3_url[4];
+F64 n3_max;
+U8 n3_log[2048];
+U0 N3Task(I64 k)
+{
+	I64 i;
+	F64 t;
+	CHttpResponse *r;
+
+	for (i = 0; i < 12; i++)
+	{
+		t = tS;
+		r = HttpGet(n3_url[(k + i) & 3]);
+		t = tS - t;
+		if (t > n3_max)
+			n3_max = t;
+		if (r && r->status == 200)
+			lock {n3_ok++;}
+		else
+		{
+			lock {n3_bad++;}
+			if (StrLen(n3_log) < 1900)
+				CatPrint(n3_log, "  bad task %d i %d after %5.3f s\n", k, i, t);
+		}
+		HttpResponseFree(r);
+	}
+	lock {n3_live--;}
+}
+U0 N3Run(I64 tasks)
+{
+	I64 i;
+	F64 t = tS;
+
+	n3_ok = n3_bad = 0;
+	n3_max = 0;
+	*n3_log = 0;
+	n3_live = tasks;
+	for (i = 0; i < tasks; i++)
+		Spawn(&N3Task, i, "N3");
+	while (n3_live > 0 && tS - t < 40)
+		Sleep(10);
+	"N3 tasks %d ok %d bad %d live %d in %5.2f s, slowest %5.3f s, queue drops %d\n%s", tasks, n3_ok, n3_bad, n3_live, tS - t, n3_max, net_queue_drops, n3_log;
+}
+n3_url[0] = "http://10.0.2.2:18080/s.js";
+n3_url[1] = "http://10.0.2.2:18080/t.png";
+n3_url[2] = "http://10.0.2.2:18080/t.jpg";
+n3_url[3] = "http://10.0.2.2:18080/s.css";
+N3Run(2);
+N3Run(4);
+N3Run(2);
+"N3 done\n";

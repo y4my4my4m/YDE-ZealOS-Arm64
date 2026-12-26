@@ -1,0 +1,47 @@
+I64 s1_sp[4];
+I64 S1R1(I64 n)
+{
+	if (n)
+		return 1 + CallStackGrow(0x800, 0x10000, &S1R1, n - 1);
+	else
+		return 0;
+}
+I64 S1R3(I64 n, I64 lo, I64 hi)
+{
+	if (lo <= n < hi)
+		return 1 + S1R3(n - 1, lo, hi);
+	else if (n)
+		return S1R3(n - 1, lo, hi);
+	else
+		return 0;
+}
+I64 S1Sum(I64 a, I64 b, I64 c, I64 d, I64 e)
+{
+	return a + b * 10 + c * 100 + d * 1000 + e * 10000;
+}
+I64 S1None()
+{
+	return 77;
+}
+U0 S1()
+{
+	I64 i, t = 0;
+	U8 *st = "I64 RFa(I64 a, I64 b, I64 c)\n{\n\treturn a * 10000 + b * 100 + c;\n}\n";
+	"S1\n";
+	"r1 %d\n", S1R1(100000);
+	"r3 %d\n", CallStackGrow(0x1000000, 0x1000000, &S1R3, 100000, 1000, 2000);
+	"grow %d\n", CallStackGrow(0x7FFFFFFF, 0x2000, &S1Sum, 1, 2, 3, 4, 5);
+	"tail %d\n", CallStackGrow(0x10, 0x2000, &S1Sum, 1, 2, 3, 4, 5);
+	"none %d %d\n", CallStackGrow(0x7FFFFFFF, 0x2000, &S1None), CallStackGrow(0x10, 0x2000, &S1None);
+	for (i = 0; i < 1000; i++)
+		t += CallStackGrow(0x7FFFFFFF, 0x2000, &S1Sum, i, 2, 3, 4, 5) - CallStackGrow(0x10, 0x2000, &S1Sum, 0, 2, 3, 4, 5);
+	"loop %d\n", t;
+	FileWrite("/RF.ZC", st, StrLen(st));
+	i = RunFile("/RF.ZC", 0, 12, 34, 56);
+	"run %d\n", i;
+	i = RunFile2("/RF.ZC", 0, 1, 2, 3);
+	"run2 %d\n", i;
+	Del("/RF.ZC");
+	"S1 done\n";
+}
+S1;

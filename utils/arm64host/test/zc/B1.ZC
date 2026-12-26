@@ -1,0 +1,15 @@
+I64 bp_count = 0;
+I64 BptFun(I64 x)
+{
+	I64 y = x * 3;
+	bp_count++;
+	return y + 1;
+}
+U0 BptTest()
+{
+	I64 i, s = 0;
+	for (i = 0; i < 3; i++)
+		s += BptFun(i);
+	"s=%d count=%d\n", s, bp_count;
+}
+"B1 loaded\n";

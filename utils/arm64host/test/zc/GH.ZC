@@ -1,0 +1,6 @@
+Cd("::/Apps/HL1");;
+ExeFile("RunLib");;;
+#include "HL1"
+"GH\n";
+HLTest;
+"GH done\n";

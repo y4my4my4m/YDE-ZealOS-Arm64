@@ -1,0 +1,7 @@
+U0 MC1Crash(I64 v)
+{
+	U8 *p = 0x7FFFFFFF0000;
+	Sleep(100);
+	*p = v;
+}
+Spawn(&MC1Crash, 5, "MC1Crash", 1);

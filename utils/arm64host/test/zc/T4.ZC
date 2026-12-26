@@ -1,0 +1,67 @@
+//Self-checking: an assignment used as a value equals the lvalue read back, and
+//no assignment touches a neighbour. x86 fails both on narrow lvalues.
+"T4\n";
+class CP4 { U8 a, b, c, d; I16 e, f; I32 g, h; U8 i, j, k, l, m, n, o, p; I64 q; F64 r, s; };
+CP4 g4, w4;
+I64 bad4; bad4 = 0;
+U0 Fill4() { I64 i; for (i = 0; i < sizeof(CP4); i++) (&g4)(U8 *)[i] = (&w4)(U8 *)[i] = 0x11 * (i & 7 + 1); }
+U0 Chk4(U8 *st, I64 x, I64 y)
+{
+	I64 i;
+	if (x != y) { "BAD value %s %X %X\n", st, x, y; bad4++; }
+	for (i = 0; i < sizeof(CP4); i++)
+		if ((&g4)(U8 *)[i] != (&w4)(U8 *)[i]) { "BAD bytes %s at %d\n", st, i; bad4++; break; }
+	Fill4;
+}
+U0 T4a(CP4 *s, CP4 *w)
+{
+	I64 x, y = 7;
+	Fill4;
+	s->b = s->a = 0xF0; w->a = 0xF0; w->b = 0xF0; Chk4("1", 0, 0);
+	s->e = s->f = -2; w->f = -2; w->e = -2; Chk4("2", 0, 0);
+	s->g = s->h = -3; w->h = -3; w->g = -3; Chk4("3", 0, 0);
+	x = s->b = 0x1F0; w->b = 0x1F0; Chk4("4", x, w->b);
+	x = s->b = y; w->b = y; Chk4("5", x, w->b);
+	x = s->b += 0xF5; w->b += 0xF5; Chk4("6", x, w->b);
+	x = s->b += y; w->b += y; Chk4("7", x, w->b);
+	x = s->b -= 0x55; w->b -= 0x55; Chk4("8", x, w->b);
+	x = s->b *= 30; w->b *= 30; Chk4("9", x, w->b);
+	x = s->b *= y; w->b *= y; Chk4("10", x, w->b);
+	x = s->b /= 3; w->b /= 3; Chk4("11", x, w->b);
+	x = s->b %= 5; w->b %= 5; Chk4("12", x, w->b);
+	x = s->b <<= 5; w->b <<= 5; Chk4("13", x, w->b);
+	x = s->b >>= 2; w->b >>= 2; Chk4("14", x, w->b);
+	x = s->b <<= y; w->b <<= y; Chk4("15", x, w->b);
+	x = s->b &= 0x33; w->b &= 0x33; Chk4("16", x, w->b);
+	x = s->b |= 0x44; w->b |= 0x44; Chk4("17", x, w->b);
+	x = s->b ^= 0xFF; w->b ^= 0xFF; Chk4("18", x, w->b);
+	x = s->b ^= y; w->b ^= y; Chk4("19", x, w->b);
+	x = s->e += 0x7000; w->e += 0x7000; Chk4("20", x, w->e);
+	x = s->e *= 30; w->e *= 30; Chk4("21", x, w->e);
+	x = s->g += 0x70000000; w->g += 0x70000000; Chk4("22", x, w->g);
+	x = s->g *= y; w->g *= y; Chk4("23", x, w->g);
+	x = s->g <<= 4; w->g <<= 4; Chk4("24", x, w->g);
+	s->a = s->b += 5; w->b += 5; w->a = w->b; Chk4("25", 0, 0);
+	s->q = s->b *= 5; w->b *= 5; w->q = w->b; Chk4("26", 0, 0);
+	s->q = s->b <<= 5; w->b <<= 5; w->q = w->b; Chk4("27", 0, 0);
+	s->q = s->e <<= 5; w->e <<= 5; w->q = w->e; Chk4("28", 0, 0);
+	s->r = s->s = 2.5; w->s = 2.5; w->r = 2.5; Chk4("29", 0, 0);
+	s->r = s->s += 2; w->s += 2; w->r = w->s; Chk4("30", 0, 0);
+	s->q = s->q += 9; w->q += 9; Chk4("31", 0, 0);
+}
+T4a(&g4, &w4);
+U0 T4b()
+{
+	U8 noreg a, noreg b; I16 noreg c, noreg d; I32 noreg e, noreg f; I64 x, y = 7;
+	a = b = 0xF0; c = d = -2; e = f = -3;
+	x = b = 0x1F0; if (x != 0xF0 || a != 0xF0 || b != 0xF0) "BAD l1 %X %X %X\n", x, a, b;
+	x = b += 0x20; if (x != 0x10 || a != 0xF0 || b != 0x10) "BAD l2 %X %X %X\n", x, a, b;
+	x = b += y; if (x != 0x17 || a != 0xF0 || b != 0x17) "BAD l3 %X %X %X\n", x, a, b;
+	x = b *= 30; if (x != 0xB2 || a != 0xF0 || b != 0xB2) "BAD l4 %X %X %X\n", x, a, b;
+	x = d = 0x18765; if (x != 0xFFFFFFFFFFFF8765 || c != -2 || d != x) "BAD l5 %X %X %X\n", x, c, d;
+	x = f = 0x187654321; if (f != x || e != -3) "BAD l6 %X %X %X\n", x, e, f;
+	x = f <<= 3; if (f != x || e != -3) "BAD l7 %X %X %X\n", x, e, f;
+}
+T4b;
+"bad %d\n", bad4;
+"T4 done\n";

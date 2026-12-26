@@ -1,0 +1,77 @@
+"C6\n";
+F64 c6_f[7];
+F64 C6Id(F64 x)
+{
+	return x;
+}
+Bool C6R(F64 a, F64 b)
+{
+	return a < b;
+}
+U0 C6()
+{
+	I64	 i, j, r;
+	F64	 a, b;
+
+	c6_f[0](I64) = 0x7FF8000000000000; c6_f[1](I64) = 0xFFF8000000000001;
+	c6_f[2](I64) = 0x7FF0000000000000; c6_f[3](I64) = 0xFFF0000000000000;
+	c6_f[4] = 0.0; c6_f[5](I64) = 0x8000000000000000; c6_f[6] = 1.5;
+	for (i = 0; i < 7; i++)
+	{
+		a = c6_f[i];
+		for (j = 0; j < 7; j++)
+		{
+			b = c6_f[j];
+			"%d%d ", a < b, a <= b;
+			"%d%d%d%d ", a > b, a >= b, a == b, a != b;
+			r = 0;
+			if (a < b) r |= 1;
+			if (a <= b) r |= 2;
+			if (a > b) r |= 4;
+			if (a >= b) r |= 8;
+			if (a == b) r |= 16;
+			if (a != b) r |= 32;
+			"%X ", r;
+			r = 0;
+			if (!(a < b)) r |= 1;
+			if (!(a <= b)) r |= 2;
+			if (!(a > b)) r |= 4;
+			if (!(a >= b)) r |= 8;
+			if (!(a == b)) r |= 16;
+			if (!(a != b)) r |= 32;
+			"%X ", r;
+			r = 0;
+			if (0.5 < a <= b) r |= 1;
+			if (a < b < 2.0) r |= 2;
+			if (a <= b && b > 0.25) r |= 4;
+			if (a > b || b >= a) r |= 8;
+			if (c6_f[i] < C6Id(b)) r |= 16;
+			if (C6Id(a) >= c6_f[j]) r |= 32;
+			while (a < c6_f[j])
+			{
+				r |= 64;
+				break;
+			}
+			if (C6R(a, b)) r |= 128;
+			"%X ", r;
+			"%X %X ", Max(a, b)(I64), Min(a, b)(I64);
+			"\n";
+		}
+		"%d%d%d%d ", a < 1.0, 1.0 < a, a >= 1.0, 1.0 >= a;
+		r = 0;
+		if (a) r |= 1;
+		if (!a) r |= 2;
+		if (a < 0) r |= 4;
+		if (a > 0) r |= 8;
+		if (a == 0) r |= 16;
+		if (a <= 0) r |= 32;
+		if (a >= 0) r |= 64;
+		if (a < 1) r |= 128;
+		if (1 < a) r |= 256;
+		if (a != 0) r |= 512;
+		"%X %X %X %X ", r, Abs(a)(I64), Sign(a)(I64), Sqr(a)(I64);
+		"%X\n", Clamp(a, -1.0, 1.0)(I64);
+	}
+}
+C6;
+"C6 done\n";

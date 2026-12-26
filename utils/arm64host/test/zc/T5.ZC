@@ -1,0 +1,83 @@
+"T5\n";
+//Frames past the 12-bit immediate.
+I64 Big1(I64 n)
+{
+	I64 a[700], i, s = 0;
+	for (i = 0; i < 700; i++) a[i] = i * n;
+	for (i = 0; i < 700; i++) s += a[i];
+	if (n > 1) s += Big1(n - 1);
+	for (i = 0; i < 700; i++) s ^= a[i];
+	return s;
+}
+U0 Big2(U8 *st, I64 k)
+{
+	U8 buf[9000]; I64 noreg i; F64 f[600];
+	StrCopy(buf, st); buf[8999] = k; f[599] = k; i = StrLen(buf);
+	"%s %d %d %n\n", buf, buf[8999], i, f[599];
+}
+"big %d %d\n", Big1(1), Big1(5);
+Big2("large frame", 77);
+//Inheritance, unions, bit members, nested arrays, offsets.
+class CA5 { U8 a; I32 b; };
+class CB5:CA5 { I16 c[3]; F64 d; CA5 e[2]; };
+union UU5 { I64 q; U8 b[8]; U16 w[4]; I32 d[2]; F64 f; };
+class CL5 { CL5 *next, *last; I64 v; };
+U0 Cls()
+{
+	CB5 x, *p = &x; UU5 u; I64 i;
+	MemSet(p, 0, sizeof(CB5));
+	p->a = 200; p->b = -5; for (i = 0; i < 3; i++) p->c[i] = -i * 1000; p->d = 1.25;
+	p->e[1].b = 99; p->e[1].a = 7; MemCopy(&p->e[0], &p->e[1], sizeof(CA5));
+	"cls %d %d %d %d %d %n %d %d %d\n", sizeof(CA5), sizeof(CB5), p->a, p->b, p->c[2], p->d, p->e[0].b, p->e[0].a, offset(CB5.e);
+	u.q = 0x1122334455667788; "uni %X %X %X %X", u.b[1], u.w[3], u.d[1], u.q.u8[7]; u.q.i16[1] = -2; " %X\n", u.q;
+	u.f = 1.0; "uf %X\n", u.q;
+}
+Cls;
+U0 Q5()
+{
+	CL5 head, *t; I64 i;
+	QueueInit(&head);
+	for (i = 0; i < 5; i++) { t = CAlloc(sizeof(CL5)); t->v = i * i; if (i & 1) QueueInsert(t, head.last); else QueueInsert(t, &head); }
+	for (t = head.next; t != &head; t = t->next) "%d ", t->v;
+	"\nqcnt %d\n", QueueCount(&head);
+	QueueDel(&head);
+}
+Q5;
+I64 Stat() { static I64 n = 5; static U8 s[4] = {1, 2, 3, 4}; n++; s[n & 3]++; return n * 1000 + s[0] * 100 + s[1] * 10 + s[2] + s[3]; }
+"stat %d %d %d\n", Stat, Stat, Stat;
+U0 Fmt()
+{
+	"[%5d|%-5d|%05d|%x|%X|%b|%c|%s|%10s|%-10s|%.3f|%8.2f|%e|%g|%,d|%h6s|%z|%P]\n", 42, 42, 42, 255, 255, 5, 'A', "str", "right", "left", 3.14159, 2.71828, 12345.678, 0.001, 1234567, "ab", 1, "a\0b\0", NULL;
+	"%%|%q|%Q|%o|%D\n", "a\"b", "c\\d", 8, 0;
+	"%D %T\n", 0, 0;
+}
+Fmt;
+U0 Lk()
+{
+	I64 noreg a = 5; I32 noreg b = 7; U8 bits[8]; MemSet(bits, 0, 8);
+	lock { a++; b += 3; a |= 0x100; b--; a &= ~4; }
+	"lk %d %d %d %d %d %X\n", a, b, LBts(bits, 9), LBtr(bits, 9), LBtc(bits, 13), (&bits)(I64 *)[0];
+}
+Lk;
+F64 Fsw(I64 n) { switch (n) { case 0: return 1.5; case 1...3: return n; default: return Sqrt(n); } }
+"fsw %n %n %n\n", Fsw(0), Fsw(2), Fsw(16);
+U0 Fl()
+{
+	F64 a = 2.5, b = -3.75, c; I64 i = 7; Bool z;
+	c = a * b + i / 2; "fl %n", c; c = i / 2.0; " %n", c; c = -a; " %n", c; c = a ` 3; " %n", c;
+	z = a > b; " %d", z; z = a == 2.5 && b != 0; " %d", z; z = !c; " %d", z; i = a * 10; " %d", i; i = b; " %d\n", i;
+	"fm %n %n %n %n %n %n\n", Sin(0.5), Cos(0.5), Tan(0.5), ATan(0.5), Exp(1.0), Ln(10.0);
+	"fr %n %n %n %d %d %n\n", Round(b), Ceil(a), Floor(b), Trunc(a)(I64), ToI64(b), Abs(b);
+	"fc %d %d %d %d\n", a < b, a <= 2.5, b >= -3.75, b > a;
+	"mn %n %n %n %n\n", Min(a, b), Max(a, b), Clamp(9.0, a, 5.0), a % 0.7;
+}
+Fl;
+U0 Str()
+{
+	U8 b[64], *p; StrCopy(b, "The Quick Brown"); "st %d %s %s", StrLen(b), StrFind("Quick", b), StrFirstOcc(b, "B"); " %d %d", StrCompare("abc", "abd"), StrICompare("ABC", "abc");
+	p = MStrPrint("%d-%s", 9, "z"); " %s", p; Free(p); " %d %n", Str2I64("0x1F"), Str2F64("2.5e2"); " %d %d\n", MemCompare("abc", "abd", 3), StrMatch("quick", b) != NULL;
+}
+Str;
+U0 Gt() { I64 i = 0, s = 0; again: s += i; i++; if (i < 10) goto again; "gt %d\n", s; }
+Gt;
+"T5 done\n";

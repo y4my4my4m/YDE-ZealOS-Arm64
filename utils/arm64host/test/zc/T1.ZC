@@ -1,0 +1,189 @@
+//Compiler conformance. Every line of output must match between x86 and A64.
+"T1\n";
+class CTP { U8 a; I16 b; U32 c; I64 d; F64 e; U8 s[5]; I32 f; };
+class CTU { union { U8 u8a; U16 u16a; U32 u32a; I64 q; }; I8 i8; };
+
+I64 tg1 = 5; U8 tg2 = 250; I16 tg3 = -3; F64 tg4 = 1.5; U32 tg5 = 0xFFFFFFFF; I32 tg6 = -7;
+I64 tga[8]; F64 tgf[8]; U8 tgb[300]; I32 tgi[10]; CTP tgp[3];
+
+I64 TFact(I64 n) { if (n <= 1) return 1; return n * TFact(n - 1); }
+F64 TFSum(F64 a, F64 b, I64 c, F64 d=2.5) { return a * b + c - d; }
+I64 TVar(...) { I64 i, r = 0; for (i = 0; i < argc; i++) r = r * 31 + argv[i]; return r; }
+I64 TMany(I64 a, I64 b, I64 c, I64 d, I64 e, I64 f, I64 g, I64 h, I64 i, I64 j)
+{ return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h + 9 * i + 10 * j; }
+Bool TBool(I64 x) { return x > 3; }
+U8 TU8(I64 x) { return x; }
+I8 TI8(I64 x) { return x; }
+I16 TI16(I64 x) { return x; }
+U16 TU16(I64 x) { return x; }
+I32 TI32(I64 x) { return x; }
+U32 TU32(I64 x) { return x; }
+U0 TRef(I64 *p, F64 *q) { *p += 3; *q *= 2; }
+
+I64 TSw(I64 x)
+{
+	I64 r = 0;
+	switch (x)
+	{
+		case 0: r = 10; break;
+		case 1: r = 11;
+		case 2: r += 100; break;
+		case 5...9: r = 500 + x; break;
+		start:
+			r = 1000;
+			case 20: r += 1; break;
+			case 21: r += 2; break;
+		end:
+			r += 5000;
+			break;
+		default: r = -1;
+	}
+	return r;
+}
+I64 TSw2(I64 x)
+{
+	switch [x]
+	{
+		case 0: return 7;
+		case 1: return 8;
+		case 2: return 9;
+		case 3: return 10;
+	}
+	return 99;
+}
+
+U0 T1Int()
+{
+	I64 a = 0x123456789ABCDEF0, b = -17, c = 5, i, j;
+	U64 u = 0xFFFFFFFFFFFFFFF0;
+	U8 u8v = 200; I8 i8v = -100; I16 i16v = -30000; U16 u16v = 60000; I32 i32v = -2000000000; U32 u32v = 4000000000;
+
+	"add %X %X %X\n", a + b, a - b, b - a;
+	"mul %d %d %X\n", b * c, b * b, a * c;
+	"div %d %d %d %d\n", b / c, b % c, -b / c, -b % c;
+	"udiv %X %X %d\n", u / 7, u % 7, u / c;
+	"shl %X %X %X\n", a << 4, a << c, b << 60;
+	"shr %X %X %X %X\n", a >> 4, b >> 2, u >> 4, u >> c;
+	"and %X %X %X %X\n", a & 0xFF, a | 0xF, a ^ -1, ~a;
+	"cmp %d %d %d %d %d %d\n", b < c, b > c, b <= -17, b >= c, b == -17, b != c;
+	"ucmp %d %d %d %d\n", u > c, u < c, u >= 5, u <= 5;
+	"not %d %d %d\n", !b, !!b, !0;
+	"logic %d %d %d %d %d\n", b && c, b && 0, 0 || c, b ^^ c, b ^^ 0;
+	"sub %d %d %d %d %d %d\n", u8v, i8v, i16v, u16v, i32v, u32v;
+	u8v += 100; i8v -= 100; i16v -= 10000; u16v += 10000; i32v -= 2000000000; u32v += 1000000000;
+	"wrap %d %d %d %d %d %d\n", u8v, i8v, i16v, u16v, i32v, u32v;
+	u8v *= 3; i8v *= 3; i16v *= 3; u16v *= 3; i32v *= 3; u32v *= 3;
+	"wrapmul %d %d %d %d %d %d\n", u8v, i8v, i16v, u16v, i32v, u32v;
+	u8v /= 3; i8v /= 3; i16v /= 3; u16v /= 3; i32v /= 3; u32v /= 3;
+	"divs %d %d %d %d %d %d\n", u8v, i8v, i16v, u16v, i32v, u32v;
+	u8v %= 7; i8v %= 7; i16v %= 7; u16v %= 7; i32v %= 7; u32v %= 7;
+	"mods %d %d %d %d %d %d\n", u8v, i8v, i16v, u16v, i32v, u32v;
+	u8v <<= 7; i8v <<= 7; i16v <<= 13; u16v <<= 13; i32v <<= 29; u32v <<= 29;
+	"shls %d %d %d %d %d %d\n", u8v, i8v, i16v, u16v, i32v, u32v;
+	u8v >>= 2; i8v >>= 2; i16v >>= 2; u16v >>= 2; i32v >>= 2; u32v >>= 2;
+	"shrs %d %d %d %d %d %d\n", u8v, i8v, i16v, u16v, i32v, u32v;
+	u8v |= 0x5A; i8v |= 0x5A; i16v ^= 0x5A5A; u16v ^= 0x5A5A; i32v &= 0x5A5A5A5A; u32v &= 0x5A5A5A5A;
+	"bits %d %d %d %d %d %d\n", u8v, i8v, i16v, u16v, i32v, u32v;
+	i = 5; j = i++ + ++i; "inc %d %d\n", i, j;
+	i = 5; j = i-- - --i; "dec %d %d\n", i, j;
+	u8v = 255; u8v++; i8v = -128; i8v--; u16v = 65535; u16v++; i16v = -32768; i16v--;
+	"incs %d %d %d %d\n", u8v, i8v, u16v, i16v;
+	"chain %d %d %d\n", 1 < c < 10, 1 < c < 4, 10 > c > 1;
+	"prec %d %d %X\n", 2 + 3 << 2, 100 - 5 * 3 >> 1, 0xF0 | 0xF & 3 ^ 1;
+	"neg %d %d %X\n", -b, -(-b), -a;
+	"ToBool %d %d\n", ToBool(b), ToBool(0);
+	"abs %d %d %d %d\n", AbsI64(b), MinI64(b, c), MaxI64(b, c), SignI64(b);
+	"clamp %d %d %d\n", ClampI64(50, 0, 10), ClampI64(-50, 0, 10), ClampU64(50, 0, 100);
+	"minu %X %X\n", MinU64(u, c), MaxU64(u, c);
+	"bits %d %d %d %d\n", Bsf(0x1000), Bsr(0x1000), Bsf(0), Bsr(0);
+	"big %X %X\n", 0x8000000000000000 / -1, 0x7FFFFFFFFFFFFFFF * 2;
+}
+
+U0 T1Cast()
+{
+	I64 x = 0x123456789ABCDEF0, y = -1;
+	"cast %X %X %X %X %X %X\n", x(U8), x(I8), x(U16), x(I16), x(U32), x(I32);
+	"sub %X %X %X %X\n", x.u8[0], x.u8[7], x.u16[2], x.u32[1];
+	"subs %d %d %d %d\n", x.i8[0], x.i8[1], x.i16[0], x.i32[0];
+	x.u8[3] = 0x55; x.u16[3] = 0xAAAA; x.i32[0] = -1; "set %X\n", x;
+	"ret %d %d %d %d %d %d\n", TU8(300), TI8(200), TI16(40000), TU16(-1), TI32(0x80000000), TU32(-1);
+	"bool %d %d\n", TBool(3), TBool(4);
+	"u %d %d\n", y(U8), y(I8);
+	"f %n %n %n\n", x(I32), y(U32), y(I64);
+	"toi %d %d %d %d\n", 3.99(I64), -3.99(I64), ToI64(2.5), ToI64(-2.5);
+	"tof %n %n\n", ToF64(7), ToF64(-7);
+}
+
+U0 T1Float()
+{
+	F64 a = 1.5, b = -2.25, c = 1e10, d = 0.1, z = 0;
+	I64 i = 7, j = -3;
+	"f %n %n %n %n\n", a + b, a - b, a * b, a / b;
+	"fi %n %n %n %n\n", a + i, i - a, a * j, i / a;
+	"fcmp %d %d %d %d %d %d\n", a < b, a > b, a <= 1.5, a >= 1.5, a == 1.5, a != b;
+	"fchain %d %d\n", 1.0 < a < 2.0, b < a < 1.0;
+	"fneg %n %n %n\n", -a, -b, -(a + b);
+	"funs %n %n %n %n\n", Sqrt(2), Sin(1), Cos(1), Tan(1);
+	"funs2 %n %n %n %n\n", ATan(1), Exp(1), Ln(10), Log10(1000);
+	"funs3 %n %n %n %n\n", Pow(2, 10), Pow(2.5, 1.5), Abs(b), Sqr(a);
+	"funs4 %n %n %n %n\n", Floor(b), Ceil(b), Round(b), Trunc(b);
+	"funs5 %n %n %n %n\n", Min(a, b), Max(a, b), Clamp(5, 0, 1), Sign(b);
+	"fmod %n %n %n\n", 7.5 % 2, -7.5 % 2, 7.5 % -2;
+	a += 1; b -= 1; c *= 2; d /= 2;  "fass %n %n %n %n\n", a, b, c, d;
+	a += i; b -= i; c *= i; d /= i;  "fassi %n %n %n %n\n", a, b, c, d;
+	i += 1.9; j *= 1.5; "iassf %d %d\n", i, j;
+	a = i; i = b; "conv %n %d\n", a, i;
+	"mixed %n %n\n", TFSum(2, 3, 4), TFSum(1.5, 2.5, -4, 0.5);
+	a = 5; a++; b = 5; b--; "finc %n %n\n", a, b;
+	"farg %n %n\n", 1 + 2.5, 3 * 1.5;
+	"cmpi %d %d %d\n", a > 5, a == 6, 5 < a;
+	"fz %d %d %d\n", z == 0, !z, z < 0;
+	"arg %n %n\n", Arg(1, 1), Arg(-1, -1);
+	if (a) "ftrue\n";
+	if (!z) "fzfalse\n";
+}
+
+U0 T1Mem()
+{
+	I64 i, *p, x = 10; F64 f = 1.25, *q; U8 *s = "Hello", buf[64]; CTP t, *tp = &tgp; CTU u;
+	for (i = 0; i < 8; i++) { tga[i] = i * i - 5; tgf[i] = i / 4.0; }
+	for (i = 0; i < 300; i++) tgb[i] = i;
+	for (i = 0; i < 10; i++) tgi[i] = -i * 1000000007;
+	p = &tga[2]; q = tgf + 3;
+	"ptr %d %d %d %d\n", *p, p[1], *(p + 2), p[-1];
+	"ptrf %n %n\n", *q, q[-1];
+	"pinc %d %d %d\n", *p++, *p, *--p;
+	"pdiff %d\n", &tga[7] - &tga[2];
+	*p += 100; *p -= 1; *p *= 2; p[1] ^= 0xFF; p[2] |= 0x100; p[3] <<= 2; p[4] >>= 1; p[5] %= 7; "pass %d %d %d %d %d %d\n", p[0], p[1], p[2], p[3], p[4], p[5];
+	"arr %d %d %d\n", tgb[299], tgi[9], tgi[3];
+	tgi[2]++; tgi[3]--; ++tgb[255]; --tgb[0]; "ainc %d %d %d %d\n", tgi[2], tgi[3], tgb[255], tgb[0];
+	t.a = 300; t.b = 70000; t.c = -1; t.d = -1; t.e = 2.5; t.f = 5000000000;
+	"st %d %d %d %d %n %d %d\n", t.a, t.b, t.c, t.d, t.e, t.f, sizeof(CTP);
+	tp[1].d = 77; tp[1].e = t.e * 2; tp++; "stp %d %n %d\n", tp->d, tp->e, offset(CTP.f);
+	tp->a++; tp->b--; tp->c += 5; tp->d *= 3; tp->e += 0.5; tp->f -= 9; "stpi %d %d %d %d %n %d\n", tp->a, tp->b, tp->c, tp->d, tp->e, tp->f;
+	u.q = 0x1122334455667788; "un %X %X %X\n", u.u8a, u.u16a, u.u32a;
+	TRef(&x, &f); "ref %d %n\n", x, f;
+	StrCopy(buf, s); CatPrint(buf, " world"); "str %s %d %d\n", buf, StrLen(buf), StrCompare("abc", "abd");
+	StrPrint(buf, "%05d|%-6s|%6s|%x|%X|%c|%.3f|%10.4e|%,d", 42, "ab", "cd", 255, 255, 'Z', 3.14159, 12345.678, 1234567); "%s\n", buf;
+	"glob %d %d %d %n %d %d\n", tg1, tg2, tg3, tg4, tg5, tg6;
+	tg1 += 2; tg2 += 10; tg3 -= 5; tg4 *= 3; tg5++; tg6--; "glob %d %d %d %n %d %d\n", tg1, tg2, tg3, tg4, tg5, tg6;
+}
+
+U0 T1Flow()
+{
+	I64 i, j, k, r = 0;
+	for (i = 0; i < 10; i++) { if (i == 3) goto next1; if (i == 8) break; r = r * 10 + i; next1: k = i; }
+	"for %d %d\n", r, k;
+	i = 0; do i += 3; while (i < 20); "do %d\n", i;
+	while (i) { i--; if (i < 5) break; } "while %d\n", i;
+	for (i = -1; i <= 22; i++) "%d ", TSw(i); "\n";
+	for (i = 0; i < 4; i++) "%d ", TSw2(i); "\n";
+	"fact %d\n", TFact(15);
+	"var %d %d\n", TVar(1, 2, 3), TVar();
+	"many %d\n", TMany(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+	try { "try\n"; throw('Oops', TRUE); "no\n"; } catch { "catch %c%c\n", Fs->except_ch.u8[0], Fs->except_ch.u8[3]; Fs->catch_except = TRUE; }
+	r = 0; for (i = 0; i < 100; i++) for (j = 0; j < 100; j++) if (i & j) r += i ^ j; "nest %d\n", r;
+}
+"BEGIN\n";
+T1Int; T1Cast; T1Float; T1Mem; T1Flow;
+"T1 done\n";

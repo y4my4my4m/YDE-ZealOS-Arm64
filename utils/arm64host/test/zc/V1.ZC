@@ -1,0 +1,87 @@
+Cd("::/Home/MT");;
+I64 VHash(U8 *b, I64 n)
+{
+	I64 h = 0x4BF29CE484222325, i, *p = b;
+	for (i = 0; i < n >> 3; i++)
+		h = (h ^ p[i]) * 0x100000001B3;
+	return h;
+}
+U0 VT(U8 *name, I64 frames)
+{
+	CMediaCtx *m = MediaOpen(name);
+	CDC *dc;
+	F64 t, t0;
+	I64 i, v;
+	if (!m) { "%s: no open\n", name; return; }
+	"%s: %d tracks, %d ms\n", name, m->track_count, ToI64(m->duration * 1000.0);
+	for (i = 0; i < m->track_count; i++)
+		" track %d type %d codec %s %dx%d rate %d ch %d\n", m->track[i].num, m->track[i].type, m->track[i].codec_name,
+			m->track[i].width, m->track[i].height, m->track[i].rate, m->track[i].channels;
+	v = MediaTrackFind(m, MEDIA_TRACK_VIDEO);
+	if (v >= 0)
+	{
+		t0 = tS;
+		for (i = 0; i < frames; i++)
+		{
+			dc = MediaVideoNext(m, m->track[v].num, &t);
+			if (!dc) { " end at %d\n", i; break; }
+			" %d: %d ms %dx%d %X\n", i, ToI64(t * 1000.0), dc->width, dc->height, VHash(dc->body, dc->width_internal * dc->height * 4);
+			DCDel(dc);
+		}
+		"T %s %d frames in %d ms\n", name, i, ToI64((tS - t0) * 1000.0);
+	}
+	MediaClose(m);
+}
+U0 AStat(U8 *name, I16 *p, I64 count, I64 rate, I64 ch)
+{
+	I64 i, s, l, r, n;
+	"%s: %d frames, rate %d, ch %d\n", name, count, rate, ch;
+	if (!p) return;
+	for (s = 0; s < 12 && (s + 1) * rate <= count; s++)
+	{
+		l = 0; r = 0;
+		for (i = 0; i < rate; i++)
+		{
+			n = (s * rate + i) * ch;
+			l += AbsI64(p[n]);
+			r += AbsI64(p[n + ch - 1]);
+		}
+		" A %d %d %d\n", s, l, r;
+	}
+}
+U0 AT(U8 *name)
+{
+	I64 count, rate;
+	F64 t0 = tS;
+	U32 *f = MediaDecodeAudio(name, &count, &rate);
+	AStat(name, f, count, rate, 2);
+	"T %s audio in %d ms\n", name, ToI64((tS - t0) * 1000.0);
+	Free(f);
+}
+U0 MT(U8 *name)
+{
+	I64 size, count, rate, ch;
+	F64 t0 = tS;
+	U8 *b = FileRead(name, &size);
+	I16 *f = MP3Decode(b, size, &count, &rate, &ch);
+	AStat(name, f, count, rate, ch);
+	"T %s mp3 in %d ms\n", name, ToI64((tS - t0) * 1000.0);
+	Free(f);
+	Free(b);
+}
+"V1\n";
+VT("VP8T.WEBM", 12);
+VT("VP8K.WEBM", 6);
+VT("VP9K.WEBM", 6);
+VT("MJPG.MKV", 6);
+VT("AV1K.MP4", 4);
+VT("DRUM.WEBM", 16);
+VT("DRU7.WEBM", 8);
+VT("CYB4.WEBM", 12);
+VT("CYB.MP4", 16);
+VT("HENRY.WEBM", 12);
+AT("DRUM.WEBM");
+AT("CYB.MP4");
+AT("HENRY.WEBM");
+MT("JUG.MP3");
+"V1 done\n";

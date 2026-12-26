@@ -1,0 +1,7 @@
+Cd("::/Apps/UT99");;
+ExeFile("RunLib");;;
+ExeFile("RunLib2");;;
+#include "UT99"
+"GU\n";
+UTTest;
+"GU done\n";

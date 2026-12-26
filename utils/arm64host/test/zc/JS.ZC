@@ -1,0 +1,4 @@
+Sys("ExeFile(\"::/DE/BrowserBoot\");");
+Sleep(3000);
+JsTestRun("::/Home/Net/Programs/Zinc/Tests");
+"JS done\n";

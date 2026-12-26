@@ -1,0 +1,46 @@
+I64 m1_sum = 0, m1_done = 0, m1_slow = 0;
+F64 m1_f[8];
+U0 M1Job(I64 n)
+{
+	I64 i;
+	F64 f = 0;
+	for (i = 0; i < 100000; i++)
+	{
+		lock m1_sum += 1;
+		lock {m1_slow++;}
+	}
+	for (i = 1; i < 20000; i++)
+		f += Sin(i) / i;
+	m1_f[Gs->num] = f;
+	lock m1_done++;
+}
+I64 M1Fun(I64 n)
+{
+	return n * n + Gs->num * 1000000;
+}
+U0 M1()
+{
+	I64 i, j;
+	CJob *jobs[8];
+	U8 *p, *q[8];
+	"M1\n";
+	"cores %d\n", mp_count;
+	for (i = 0; i < mp_count; i++)
+		"cpu %d exec %z num %d\n", i, ToBool(cpu_structs[i].executive_task), "FALSE\0TRUE\0", cpu_structs[i].num;
+	for (i = 0; i < mp_count; i++)
+		JobQueue(&M1Job, i, i);
+	for (i = 0; i < 5000 && m1_done < mp_count; i++)
+		Sleep(1);
+	"done %d of %d, sum %d %d, want %d\n", m1_done, mp_count, m1_sum, m1_slow, mp_count * 100000;
+	for (i = 1; i < mp_count; i++)
+		"f%d same %d\n", i, m1_f[i] == m1_f[0];
+	for (i = 1; i < mp_count; i++)
+		jobs[i] = JobQueue(&M1Fun, 7 + i, i, 0);
+	for (i = 1; i < mp_count; i++)
+		"res%d %d\n", i, JobResGet(jobs[i]);
+	Sleep(300);
+	for (i = 0; i < mp_count; i++)
+		"cpu %d jiffies>200 %d\n", i, cpu_structs[i].total_jiffies > 200;
+	"M1 done\n";
+}
+M1;

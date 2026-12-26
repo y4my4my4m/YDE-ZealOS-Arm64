@@ -1,0 +1,47 @@
+//Labels on data are packed, a label before an instruction is reachable.
+asm {
+_A2_A::		DU8		1;
+_A2_B::		DU8		2, 3;
+_A2_C::		DU32	0x12345678;
+_A2_D::		DU64	0x123456789ABCDEF0;
+_A2_E::		DU8		9;
+_A2_F::
+_A2_G::
+#ifdef TARGET_HOST_A64
+			MOV		X0, 7
+			RET
+#else
+			MOV		RAX, 7
+			RET
+#endif
+_A2_H::		DU8		"abc", 0;
+_A2_I::		DU16	0xBEEF;
+_A2_J::		ALIGN	8, 0
+_A2_K::		DU64	0x55;
+}
+_extern _A2_A U8 a2_a;
+_extern _A2_B U8 a2_b;
+_extern _A2_C U32 a2_c;
+_extern _A2_D U64 a2_d;
+_extern _A2_E U8 a2_e;
+_extern _A2_F I64 A2F();
+_extern _A2_G I64 A2G();
+_extern _A2_H U8 a2_h;
+_extern _A2_I U16 a2_i;
+_extern _A2_J U8 a2_j;
+_extern _A2_K U64 a2_k;
+
+U0 A2()
+{
+	U8 *b = &a2_a;
+
+	"A2\n";
+	"%d %d %d %d\n", &a2_b - b, &a2_c(U8 *) - b, &a2_d(U8 *) - b, &a2_e - b;
+	"%X %X %X %X %X\n", a2_a, a2_b, a2_c, a2_d, a2_e;
+	"%d %d same %d\n", A2F, A2G, &A2F == &A2G;
+	"%s %X %d %X\n", &a2_h, a2_i, &a2_i(U8 *) - &a2_h, a2_k;
+	"%d %d\n", &a2_j - &a2_h, &a2_k & 7;
+	"A2 done\n";
+}
+
+A2;

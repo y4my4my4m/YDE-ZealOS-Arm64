@@ -1,0 +1,37 @@
+"XT\n";
+U0 XTTable(CHashTable *h)
+{//Functions and global variables declared extern and never defined.
+	CHashSrcSym		*s;
+	CHashFun		*f;
+	CHashGlobalVar	*g;
+	I64				 i, funs = 0, vars = 0;
+
+	while (h)
+	{
+		for (i = 0; i <= h->mask; i++)
+		{
+			s = h->body[i];
+			while (s)
+			{
+				f = g = s;
+				if (s->type & HTT_FUN)
+				{
+					funs++;
+					if (Bt(&f->flags, Cf_EXTERN) && s->use_count > 1)
+						"fun %s\n", s->str;
+				}
+				else if (s->type & HTT_GLOBAL_VAR && !(s->type & HTT_EXPORT_SYS_SYM))
+				{
+					vars++;
+					if (!g->data_addr)
+						"var %s\n", s->str;
+				}
+				s = s->next;
+			}
+		}
+		h = h->next;
+	}
+	"%d %d\n", funs > 1000, vars > 500;
+}
+XTTable(Fs->hash_table);
+"XT done\n";

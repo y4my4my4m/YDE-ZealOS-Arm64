@@ -1,0 +1,64 @@
+"P3\n";
+class CP3 { U8 a, b, c, d; I16 e, f; I32 g, h; U8 i, j, k, l, m, n, o, p; };
+CP3 gs;
+U0 Fill() { I64 i; for (i = 0; i < sizeof(CP3); i++) (&gs)(U8 *)[i] = 0x11 * (i & 7 + 1); }
+U0 Show(U8 *st) { I64 i; "%s:", st; for (i = 0; i < sizeof(CP3); i++) "%02X", (&gs)(U8 *)[i]; "\n"; Fill; }
+U0 S1(CP3 *s)
+{
+	I64 x, y = 7;
+	Fill;
+	s->b = s->a = 0xF0; Show("chain");
+	s->n = s->o = 0xF0; Show("chain2");
+	s->e = s->f = -2; Show("chain3");
+	s->g = s->h = -3; Show("chain4");
+	x = s->b = 0x1F0; "%X ", x; Show("asg");
+	x = s->b = y; "%X ", x; Show("asgr");
+	x = s->b += 5; "%X ", x; Show("addi");
+	x = s->b += y; "%X ", x; Show("addr");
+	x = s->b -= 0x55; "%X ", x; Show("subi");
+	x = s->b *= 3; "%X ", x; Show("muli");
+	x = s->b *= y; "%X ", x; Show("mulr");
+	x = s->b /= 3; "%X ", x; Show("divi");
+	x = s->b %= 5; "%X ", x; Show("modi");
+	x = s->b <<= 3; "%X ", x; Show("shli");
+	x = s->b >>= 2; "%X ", x; Show("shri");
+	x = s->b <<= y; "%X ", x; Show("shlr");
+	x = s->b &= 0x33; "%X ", x; Show("andi");
+	x = s->b |= 0x44; "%X ", x; Show("ori");
+	x = s->b ^= 0xFF; "%X ", x; Show("xori");
+	x = s->b ^= y; "%X ", x; Show("xorr");
+	x = s->e += 5; "%X ", x; Show("waddi");
+	x = s->e *= 3; "%X ", x; Show("wmuli");
+	x = s->g += 5; "%X ", x; Show("daddi");
+	x = s->g *= y; "%X ", x; Show("dmulr");
+	x = s->g <<= 4; "%X ", x; Show("dshli");
+	s->a = s->b += 5; Show("chadd");
+	s->a = s->b *= 5; Show("chmul");
+	s->a = s->b <<= 5; Show("chshl");
+	x = 1 + (s->b += 5); "%X ", x; Show("addi1");
+	x = 1 + (s->b *= 3); "%X ", x; Show("muli1");
+	x = 1 + (s->b = 0x1F0); "%X ", x; Show("asg1");
+	x = 1 + (s->e = 0x18765); "%X ", x; Show("wasg1");
+	x = y + (s->g = 0x187654321); "%X ", x; Show("dasg1");
+	x = s->b++; "%X ", x; Show("pp");
+	x = ++s->b; "%X ", x; Show("ppp");
+	x = s->e--; "%X ", x; Show("wmm");
+	x = --s->g; "%X ", x; Show("dmm");
+}
+S1(&gs);
+U0 S2()
+{
+	U8 noreg a, noreg b; I16 noreg c, noreg d; I32 noreg e, noreg f; I64 x, y = 7;
+	a = b = 0xF0; c = d = -2; e = f = -3; "%X %X %X %X %X %X\n", a, b, c, d, e, f;
+	x = b = 0x1F0; "%X %X %X\n", x, a, b;
+	x = b += 0x20; "%X %X %X\n", x, a, b;
+	x = b += y; "%X %X %X\n", x, a, b;
+	x = b *= 3; "%X %X %X\n", x, a, b;
+	x = d = 0x18765; "%X %X %X\n", x, c, d;
+	x = d *= y; "%X %X %X\n", x, c, d;
+	x = f = 0x187654321; "%X %X %X\n", x, e, f;
+	x = f <<= 3; "%X %X %X\n", x, e, f;
+	a = b += 3; c = d += 3; e = f += 3; "%X %X %X %X %X %X\n", a, b, c, d, e, f;
+}
+S2;
+"P3 done\n";

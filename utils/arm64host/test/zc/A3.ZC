@@ -1,0 +1,17 @@
+"A3\n";
+I64 a1_n = 0;
+I64 A1Add(I64 a, I64 b) { a1_n++; return a * 100 + b; }
+I64 A1Pins(I64 n)
+{
+	I64 a = 1, b = 2, c = 3, d = 4, e = 5, f = 6;
+	I64 g = 7, h = 8, i, j = 10, k = 11, l = 12, m = 13, o = 14;
+	for (i = 0; i < n; i++)
+	{
+		a += A1Add(b, c) % 97; b ^= a << 3; c += d * e; d -= f; e += g / 3; f ^= h; g += j; h -= k;
+		j += l * i; k ^= m + o; l += a & 0xFF; m += b & 0xF; o ^= c & 0x7;
+	}
+	"%X %X %X %X %X %X %X\n%X %X %X %X %X %X %X\n", a, b, c, d, e, f, g, h, i, j, k, l, m, o;
+	return a + b;
+}
+"pins %X\n", A1Pins(1000);
+"A3 done\n";

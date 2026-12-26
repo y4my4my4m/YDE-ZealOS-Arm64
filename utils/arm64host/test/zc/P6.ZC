@@ -1,0 +1,27 @@
+"P6\n";
+U0 BV0(U32 *src, U32 *dst, I64 w, I64 h, I64 r)
+{
+	I64 x, y, sr, sg, sb, cnt, i, c, y0, y1, rc;
+	for (x = 0; x < w; x++)
+	{
+		sr = 0; sg = 0; sb = 0; cnt = 0;
+		for (i = 0; i <= r && i < h; i++) { c = src[i * w + x]; sr += c >> 16 & 0xFF; sg += c >> 8 & 0xFF; sb += c & 0xFF; cnt++; }
+		for (y = 0; y < h; y++)
+		{
+			rc = gr_blur_recip[cnt];
+			dst[y * w + x] = ((sr * rc) >> 16) << 16 | ((sg * rc) >> 16) << 8 | ((sb * rc) >> 16);
+			y1 = y + r + 1; if (y1 < h) { c = src[y1 * w + x]; sr += c >> 16 & 0xFF; sg += c >> 8 & 0xFF; sb += c & 0xFF; cnt++; }
+			y0 = y - r; if (y0 >= 0) { c = src[y0 * w + x]; sr -= c >> 16 & 0xFF; sg -= c >> 8 & 0xFF; sb -= c & 0xFF; cnt--; }
+		}
+	}
+}
+U0 P6(I64 w, I64 h, I64 r)
+{
+	U32 *a = MAlloc(w * h * 4), *b = MAlloc(w * h * 4), *c = MAlloc(w * h * 4); I64 i, k = 12345, bad = 0;
+	for (i = 0; i < w * h; i++) { k = k * 6364136223846793005 + 1442695040888963407; a[i] = k >> 30; }
+	BV0(a, b, w, h, r); GrBlurV(a, c, w, h, r);
+	for (i = 0; i < w * h; i++) if (b[i] != c[i]) bad++;
+	"%d %d %d bad %d\n", w, h, r, bad; Free(a); Free(b); Free(c);
+}
+P6(50, 40, 8); P6(7, 5, 8); P6(64, 64, 1); P6(3, 90, 64); P6(1, 1, 3); P6(200, 100, 0);
+"P6 done\n";

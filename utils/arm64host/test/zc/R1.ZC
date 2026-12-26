@@ -1,0 +1,20 @@
+U0 R1Two()
+{
+	I64 a, b;
+	a = $$;
+	b = $$;
+	"two %d\n", b > a;
+}
+U0 R1Args()
+{
+	"args %d %d\n", $$ > 0, $$ > 0;
+}
+U0 R1Pair(U8 *a, U8 *b)
+{
+	"pair %d\n", b > a || a > b;
+}
+"R1\n";
+R1Two;
+R1Args;
+R1Pair($$, $$);
+"R1 done\n";

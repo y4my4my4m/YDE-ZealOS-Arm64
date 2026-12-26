@@ -1,0 +1,6 @@
+U0 MC2Panic(I64 v)
+{
+	Sleep(100);
+	Panic("From core", v);
+}
+Spawn(&MC2Panic, 7, "MC2Panic", 1);

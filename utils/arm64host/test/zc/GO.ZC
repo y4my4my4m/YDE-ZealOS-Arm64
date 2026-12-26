@@ -1,0 +1,26 @@
+Cd("::/Apps/OpenEmpire");;
+#include "OEFmt"
+#include "OEDrs"
+#include "OEPal"
+#include "OESlp"
+#include "OESnd"
+#include "OEGrid"
+#include "OEMeap"
+#include "OEType"
+#include "OEField"
+#include "OEDraw"
+#include "OEText"
+#include "OEOver"
+#include "OEFile"
+#include "OEMap"
+#include "OEBlend"
+#include "OEUnit"
+#include "OEUnits"
+#include "OENet"
+#include "OEVideo"
+#include "OEMenu"
+#include "OETest"
+#include "OpenEmpire"
+"GO\n";
+OETest;
+"GO done\n";

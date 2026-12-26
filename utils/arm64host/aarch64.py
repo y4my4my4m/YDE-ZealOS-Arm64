@@ -436,10 +436,8 @@ def rbit(rd, rn, sf=1):
 
 
 # --- Logical immediate ----------------------------------------------------
-# The N:immr:imms encoding names a rotated run of ones replicated across the
-# register. Rather than reimplement the forward search, decode all 2*64*64
-# encodings once and invert the map; the decode direction is short and matches
-# the ARM pseudocode (DecodeBitMasks) directly.
+# N:immr:imms names a rotated run of ones replicated across the register. All
+# 2*64*64 encodings are decoded once, as DecodeBitMasks does, and the map inverted.
 
 def _decode_logical(N, immr, imms, width):
     x = (N << 6) | (~imms & 0x3F)

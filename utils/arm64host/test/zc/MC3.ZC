@@ -1,0 +1,29 @@
+I64 mc3_n[8];
+U0 MC3Task(I64 i)
+{
+	mc3_n[i] = 100 + Gs->num;
+}
+U0 MC3()
+{
+	I64 i;
+
+	for (i = 0; i < mp_count; i++)
+		Spawn(&MC3Task, i, "MC3", i);
+	Sleep(300);
+	"mp_count %d:", mp_count;
+	for (i = 0; i < mp_count; i++)
+	{
+		" %d", mc3_n[i];
+		mc3_n[i] = 0;
+	}
+	"\n";
+}
+"MC3\n";
+MC3;
+"restart\n";
+Core0StartMP;
+MC3;
+"again\n";
+Core0StartMP;
+MC3;
+"MC3 done\n";

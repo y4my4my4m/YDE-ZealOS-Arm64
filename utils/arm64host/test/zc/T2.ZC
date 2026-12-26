@@ -1,0 +1,156 @@
+class T2C {I64 a; U8 b; I16 c; U32 d; F64 f; T2C *next;};
+class T2S {U8 a, b, c;};
+I64 g8[16]; U8 gb[16]; I8 gi[16]; U16 gw[16]; I16 gs[16]; U32 gd[16]; I32 gl[16]; F64 gf[16]; T2C gc[4]; T2S g3[8];
+I64 gx; U8 gxb; I8 gxi; U16 gxw; I32 gxl; U32 gxd;
+
+U0 Fill()
+{
+	I64 i;
+	for (i = 0; i < 16; i++)
+	{
+		g8[i] = i * 1000003 - 5000000;
+		gb[i] = i * 37 + 200;
+		gi[i] = i * 37 + 100;
+		gw[i] = i * 9973 + 60000;
+		gs[i] = i * 9973 + 30000;
+		gd[i] = i * 305419896 + 3000000000;
+		gl[i] = i * 305419896 + 2000000000;
+		gf[i] = i * 1.25 - 3.5;
+	}
+	for (i = 0; i < 4; i++)
+	{
+		gc[i].a = i * 11;
+		gc[i].b = i * 90;
+		gc[i].c = i * -7000;
+		gc[i].d = i * 2000000000;
+		gc[i].f = i / 3.0;
+		gc[i].next = &gc[(i + 1) & 3];
+	}
+	for (i = 0; i < 8; i++)
+	{
+		g3[i].a = i;
+		g3[i].b = i * 2;
+		g3[i].c = i * 3;
+	}
+}
+U0 Sums()
+{
+	I64 i, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0, k = 7;
+	F64 z = 0;
+	for (i = 0; i < 16; i++)
+	{
+		a += g8[i]; b += gb[i]; c += gi[i]; d += gw[i];
+		e += gs[i]; f += gd[i]; g += gl[i]; z += gf[i];
+		h ^= a << (i & 7); k = k * 31 + i;
+	}
+	"sums %d %d %d %d %d %d %d %n %d %d\n", a, b, c, d, e, f, g, z, h, k;
+}
+U0 Idx(I64 i, I64 j)
+{
+	U8 *pb = gb; I8 *qi = gi; U16 *pw = gw; I16 *ps = gs; U32 *pd = gd; I32 *pl = gl; I64 *p8 = g8;
+	"idx %d %d %d %d %d %d %d\n", pb[i], qi[i], pw[i], ps[i], pd[i], pl[i], p8[i];
+	"idxc %d %d %d %d %d %d %d\n", pb[i + 3], qi[i - 1], pw[i + 2], ps[i - 2], pd[i + 1], pl[i + 5], p8[i - 3];
+	"idxg %d %d %d %d %d %d %d\n", gb[j], gi[j], gw[j], gs[j], gd[j], gl[j], g8[j];
+	pb[i] = -1; qi[i] = 200; pw[i] = -2; ps[i] = 40000; pd[i] = -3; pl[i] = 0xFFFFFFFF; p8[i] = -4;
+	"idxs %d %d %d %d %d %d %d\n", pb[i], qi[i], pw[i], ps[i], pd[i], pl[i], p8[i];
+	"idxn %d %d %d %d %d %d %d\n", pb[i + 1], qi[i + 1], pw[i + 1], ps[i + 1], pd[i + 1], pl[i + 1], p8[i + 1];
+	pb[i]++; qi[i]--; pw[i] += 5; ps[i] -= 5; pd[i] *= 3; pl[i] <<= 3; p8[i] /= 2;
+	"idxo %d %d %d %d %d %d %d\n", pb[i], qi[i], pw[i], ps[i], pd[i], pl[i], p8[i];
+	"idxi %d %d %d %d\n", pb[i]++, --qi[i], pw[j]--, ++ps[j];
+	"idxj %d %d %d %d\n", pb[i], qi[i], pw[j], ps[j];
+}
+U0 Loc()
+{
+	I64 i, j, m[4][5], v[9]; U8 b[20]; T2C *p, *q;
+	for (i = 0; i < 4; i++)
+		for (j = 0; j < 5; j++)
+			m[i][j] = i * 10 + j;
+	for (i = 0; i < 9; i++) v[i] = i * i;
+	for (i = 0; i < 20; i++) b[i] = i * 13;
+	j = 0;
+	for (i = 0; i < 4; i++) j = j * 3 + m[i][i + 1] - m[3 - i][i];
+	"loc %d", j;
+	for (i = 8; i; i--) j += v[i] - v[i - 1] * b[i + 7];
+	" %d", j;
+	for (p = gc, i = 0; i < 7; i++, p = p->next)
+	{
+		q = p->next;
+		p->a += q->a; q->b -= p->b; p->c = q->c + i; q->d ^= p->d; p->f += q->f;
+	}
+	"\n";
+	for (i = 0; i < 4; i++)
+		"cls %d %d %d %d %n\n", gc[i].a, gc[i].b, gc[i].c, gc[i].d, gc[i].f;
+	for (i = 0, j = 0; i < 8; i++)
+		j += g3[i].a * 100 + g3[i].b * 10 + g3[i].c;
+	"s3 %d\n", j;
+}
+U0 Walk()
+{
+	I64 n = 0, x; U8 *p = gb, *e = gb + 16; I16 *w = gs; U32 *d = gd; I64 *q = g8;
+	while (p < e) n = n * 3 + *p++;
+	"walk %d %d", n, p - gb;
+	while (p > gb) n ^= *--p << (p - gb);
+	" %d %d", n, p - gb;
+	x = *w++; x += *w++; x -= *++w; x += *w--; x -= w - gs;
+	" %d", x;
+	x = (*d)++; x += ++(*d); x -= *d++; x += (*d)--;
+	" %d %d", x, d - gd;
+	*q++ = 5; *q++ = 6; *--q = 7; *++q = 8;
+	" %d %d %d %d %d\n", g8[0], g8[1], g8[2], g8[3], q - g8;
+	q = g8;
+	x = 3;
+	q[x++] = x; q[x--] = x; q[++x] = x * 100;
+	"wx %d %d %d %d %d\n", x, q[3], q[4], q[5], q[6];
+	p = "hello, world";
+	n = 0;
+	while (x = *p++) n = n << 5 ^ ToUpper(x);
+	"wh %X\n", n;
+}
+U0 Narrow(U8 a, I8 b, U16 c, I16 d, U32 e, I32 f, Bool g)
+{
+	U8 u = 250; I8 s = 120; U16 w = 65530; I32 l = 0x7FFFFFFF;
+	"nar %d %d %d %d %d %d %d\n", a, b, c, d, e, f, g;
+	u += 10; s += 10; w += 10; l += 10;
+	"nar2 %d %d %d %d\n", u, s, w, l;
+	a++; b--; c <<= 4; d *= 1000; e += 5; f -= 5;
+	"nar3 %d %d %d %d %d %d\n", a, b, c, d, e, f;
+}
+U0 Res()
+{
+	I64 x, i = 3; U8 *p = gb; I8 *q = gi; gxw = 5; gx = gxb = gxi = gxl = gxd = 0; U16 *w = gw; I32 *l = gl;
+	x = (p[i] = 300); "res %d", x;
+	x = (gxb = 300); " %d", x;
+	x = (p[i] += 300); " %d", x;
+	x = (gxb += 300); " %d", x;
+	x = (q[i] -= 300); " %d", x;
+	x = (gxi = 200); " %d", x;
+	x = (gxi += 100); " %d", x;
+	x = (*w *= 77); " %d", x;
+	x = (gxw <<= 9); " %d", x;
+	x = (*l |= 0x80000000); " %d", x;
+	x = ++p[i]; " %d", x;
+	x = p[i]++; " %d", x;
+	x = ++gxi; " %d", x;
+	x = --*q; " %d", x;
+	x = i += 4; " %d", x;
+	x = gx = i; " %d", x;
+	x = gxl = 0x1FFFFFFFF; " %d", x;
+	x = gxd = -1; " %d\n", x;
+}
+U0 Pre()
+{
+	I64 i = 5, j, k;
+	j = i++ + i++; "pre %d %d", i, j;
+	j = ++i * --i; " %d %d", i, j;
+	k = i-- - --i; " %d %d", i, k;
+	i = i++; " %d", i;
+	j = k = i = 9; " %d", i + j + k;
+	i = 10; j = 0; while (i--) j += i; " %d %d", i, j;
+	i = 10; j = 0; do j += i; while (--i); " %d %d", i, j;
+	for (i = 0, j = 100; i < j; i += 3, j -= 4); " %d %d\n", i, j;
+}
+"T2\n";
+Fill; Sums; Idx(3, 7); Idx(5, 0); Loc; Walk; Fill; Walk; Fill; Res; Pre;
+Narrow(300, 200, 70000, 40000, -1, 0x80000000, 5);
+Narrow(-1, -1, -1, -1, 5, 6, TRUE);
+"T2 done\n";
