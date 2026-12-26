@@ -1,6 +1,7 @@
 #define TCP_MAX_PORT	65535
 
 #define TCP_SRTT_ALPHA	0.9
+#define TCP_SRTT_INIT	0.5 // times TCP_RTO_BETA: a first RTO of 1 s, RFC 6298
 
 #define TCP_RTO_BETA	2
 #define TCP_RTO_MIN		0.2
@@ -77,6 +78,7 @@ class CTCPSocket
 
 	U64						 accept_queue_limit;
 	CTCPAcceptQueue			*accept_queue;
+	I64						 lock;	// ack_queue, accept_queue & state changes: tasks and the RX interrupt share them
 
 	U32						 max_segment_size;
 

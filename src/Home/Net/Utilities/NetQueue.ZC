@@ -24,7 +24,7 @@ CQueue *net_queue; // no QueueRemove the Head! only Entries!
 
 //net_queue is pushed from the NIC IRQ and pulled from NetHandler; both
 //mutate the list and net_queue_depth, so both take net_queue_lock.
-#define NETQUEUE_MAX	64
+#define NETQUEUE_MAX	256
 I64 net_queue_depth = 0;
 I64 net_queue_drops = 0;
 I64 net_queue_lock  = 0;
@@ -67,7 +67,7 @@ CNetQueueEntry *NetQueuePull()
 	return entry;
 }
 
-U0 NetQueuePush(U8 *data, I64 length)
+Bool NetQueueInsert(U8 *data, I64 length)
 {/*	Pushes a copy of the packet data and length
 	into the Net Queue. The NetQueueEntry is inserted
 	after the last entry of net_queue to keep new
@@ -76,11 +76,11 @@ U0 NetQueuePush(U8 *data, I64 length)
 	CNetQueueEntry *entry;
 
 	if (length < 1 || length > ETHERNET_FRAME_SIZE)
-		return;
+		return FALSE;
 
 	entry = CAlloc(sizeof(CNetQueueEntry));
 	if (!entry)
-		return;
+		return FALSE;
 
 	entry->packet_length = length;
 	MemCopy(entry->frame, data, length);
@@ -97,7 +97,7 @@ U0 NetQueuePush(U8 *data, I64 length)
 		POPFD
 
 		Free(entry);
-		return;
+		return FALSE;
 	}
 
 	QueueInsert(entry, net_queue->last);
@@ -106,7 +106,13 @@ U0 NetQueuePush(U8 *data, I64 length)
 	LBtr(&net_queue_lock, 0);
 	POPFD
 
-	MPInt(I_NETHANDLER, INT_DEST_CPU);
+	return TRUE;
+}
+
+U0 NetQueuePush(U8 *data, I64 length)
+{
+	if (NetQueueInsert(data, length))
+		MPInt(I_NETHANDLER, INT_DEST_CPU);
 }
 
 U0 NetQueueLazyPull()
@@ -127,13 +133,8 @@ U0 NetQueueLazyPush(U8 *data, I64 length)
 { // Push into NetQueue, don't trigger interrupt in this func.
   // Trigger interrupt by Spawn-ing another Task to check queue.
 
-	CNetQueueEntry *entry = CAlloc(sizeof(CNetQueueEntry));
-
-	entry->packet_length = length;
-	MemCopy(entry->frame, data, length);
-	QueueInsert(entry, net_queue->last);
-
-	Spawn(&NetQueueLazyPull,, "NetQueueLazyPull");
+	if (NetQueueInsert(data, length))
+		Spawn(&NetQueueLazyPull,, "NetQueueLazyPull");
 }
 
 NetQueueInit;

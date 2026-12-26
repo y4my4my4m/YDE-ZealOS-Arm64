@@ -12,6 +12,8 @@ class CUsbEcmNet
 	U8		*tx_buffers;					//USB_ECM_TX_BUFFERS * ETHERNET_FRAME_SIZE
 	I64		 tx_lengths[USB_ECM_TX_BUFFERS];
 	I64		 tx_index;
+	I64		 tx_lock;						//tasks and the RX interrupt both transmit
+	Bool	 tx_claimed[USB_ECM_TX_BUFFERS];
 	Bool	 running;
 	CTask	*rx_task;
 } usb_ecm_net;
@@ -36,6 +38,8 @@ I64 NetDriverTransmitPacketFinish(I64 de_index)
 	U8	*frame = usb_ecm_net.tx_buffers + de_index * ETHERNET_FRAME_SIZE;
 	I64	 len   = usb_ecm_net.tx_lengths[de_index];
 	I64	 error = UsbEcmSend(frame, len);
+
+	usb_ecm_net.tx_claimed[de_index] = FALSE;
 
 	if (error < 0)
 		NetErr("USB ECM NET TRANSMIT PACKET FINISH: TX ring full, frame dropped.");
@@ -62,8 +66,28 @@ I64 EthernetFrameAllocate(U8 **packet_buffer_out, U8 *source_address,
 	if (total > ETHERNET_FRAME_SIZE)
 		total = ETHERNET_FRAME_SIZE;
 
+	PUSHFD
+	CLI
+	while (LBts(&usb_ecm_net.tx_lock, 0))
+		PAUSE
+
 	de_index = usb_ecm_net.tx_index;
-	usb_ecm_net.tx_index = (usb_ecm_net.tx_index + 1) & (USB_ECM_TX_BUFFERS - 1);
+	if (usb_ecm_net.tx_claimed[de_index])
+		de_index = -1;
+	else
+	{
+		usb_ecm_net.tx_claimed[de_index] = TRUE;
+		usb_ecm_net.tx_index = (de_index + 1) & (USB_ECM_TX_BUFFERS - 1);
+	}
+
+	LBtr(&usb_ecm_net.tx_lock, 0);
+	POPFD
+
+	if (de_index < 0)
+	{
+		NetErr("USB ECM NET ALLOCATE TX PACKET: all TX buffers are being filled");
+		return -1;
+	}
 
 	frame = usb_ecm_net.tx_buffers + de_index * ETHERNET_FRAME_SIZE;
 	MemSet(frame, 0, ETHERNET_FRAME_SIZE);

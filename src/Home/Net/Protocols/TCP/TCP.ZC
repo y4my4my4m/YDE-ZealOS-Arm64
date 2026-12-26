@@ -132,8 +132,8 @@ U0 TCPPacketFinish(I64			  de_index,
 				   U32			  destination_ip,
 				   U8			 *frame,
 				   I64			  length,
-				   CTCPAckQueue **send_buffer_out=NULL)
-{
+				   CTCPSocket	 *tcp_socket=NULL)
+{ // With tcp_socket, the segment is also stored into its ACK Queue (Send Buffer), before it is sent: the ACK can arrive at once.
 	CTCPHeader		 *header		= frame - sizeof(CTCPHeader);
 	CTCPPseudoHeader *pseudoheader	= CAlloc(sizeof(CTCPPseudoHeader));
 	U32				  checksum;
@@ -148,7 +148,7 @@ U0 TCPPacketFinish(I64			  de_index,
 	checksum = TCPChecksumPartial(0, pseudoheader, sizeof(CTCPPseudoHeader));
 	header->checksum = TCPChecksumFinal(checksum, header, sizeof(CTCPHeader) + length);
 
-	if (send_buffer_out)
+	if (tcp_socket)
 	{
 		// sys_task heap: linked into tcp_socket->ack_queue, which the RX interrupt reaches
 		send_buffer = CAlloc(sizeof(CTCPAckQueue), sys_task);
@@ -156,13 +156,21 @@ U0 TCPPacketFinish(I64			  de_index,
 		send_buffer->time_sent			= tS;
 		send_buffer->retries			= 0;
 		send_buffer->start_seq_num		= EndianU32(header->seq_num);
-		send_buffer->end_seq_num		= 0; // must set this upstream
+		send_buffer->end_seq_num		= tcp_socket->next_send_seq_num;
 		send_buffer->tcp_packet_size	= sizeof(CTCPHeader) + length;
 		send_buffer->tcp_packet			= CAlloc(sizeof(CTCPHeader) + length, sys_task);
 
-		MemCopy(send_buffer->tcp_packet, frame, sizeof(CTCPHeader) + length);
+		MemCopy(send_buffer->tcp_packet, header, sizeof(CTCPHeader) + length);
 
-		*send_buffer_out = send_buffer; // set output param as new send buffer
+		PUSHFD
+		CLI
+		while (LBts(&tcp_socket->lock, 0))
+			PAUSE
+
+		QueueInsertRev(send_buffer, tcp_socket->ack_queue);
+
+		LBtr(&tcp_socket->lock, 0);
+		POPFD
 	}
 
 	Free(pseudoheader);
@@ -212,9 +220,8 @@ I64 TCPSendFlags(CTCPSocket *tcp_socket, U8 flags)
 	CSocketAddressIPV4		*source_ipv4;
 	CSocketAddressIPV6		*source_ipv6;
 	I64						 de_index;
-	CTCPAckQueue			*send_buffer	 = NULL;
-	CTCPAckQueue		   **send_buffer_ptr = NULL;
-	I64						 window			 = TCPReceiveWindow(tcp_socket);
+	CTCPSocket				*queue_socket	= NULL;
+	I64						 window			= TCPReceiveWindow(tcp_socket);
 
 	NetDebug("TCP SEND FLAGS: Attempting Send using param TCP socket");
 
@@ -280,7 +287,7 @@ I64 TCPSendFlags(CTCPSocket *tcp_socket, U8 flags)
 
 	if (Bt(&flags, TCPf_FIN) || Bt(&flags, TCPf_SYN))
 	{
-		send_buffer_ptr = &send_buffer;
+		queue_socket = tcp_socket;
 	}
 
 
@@ -299,16 +306,7 @@ I64 TCPSendFlags(CTCPSocket *tcp_socket, U8 flags)
 									dest_ipv4->address.address,
 									payload_frame,
 									0,
-									send_buffer_ptr);
-
-					if (send_buffer)
-					{ // modifying ptr should affect our send_buffer variable
-						send_buffer->end_seq_num = tcp_socket->next_send_seq_num;
-
-						// append it to the socket, ACK Queue needs to be ready (head)...
-						QueueInsertRev(send_buffer, tcp_socket->ack_queue);
-
-					}
+									queue_socket);
 
 					break;
 				case AF_INET6:
@@ -344,7 +342,6 @@ I64 TCPSendData(CTCPSocket *tcp_socket, U8 flags, U8 *data, I64 length)
 	CSocketAddressIPV4		*source_ipv4;
 	CSocketAddressIPV6		*source_ipv6;
 	I64						 de_index;
-	CTCPAckQueue			*send_buffer;
 	I64						 window = TCPReceiveWindow(tcp_socket);
 
 	NetDebug("TCP SEND DATA: Attempting Send using param TCP socket");
@@ -429,12 +426,7 @@ I64 TCPSendData(CTCPSocket *tcp_socket, U8 flags, U8 *data, I64 length)
 									dest_ipv4->address.address,
 									payload_frame,
 									length,
-									&send_buffer);
-
-					send_buffer->end_seq_num = tcp_socket->next_send_seq_num;
-
-					// append it to the socket, ACK Queue needs to be ready (head)...
-					QueueInsertRev(send_buffer, tcp_socket->ack_queue);
+									tcp_socket);
 
 					break;
 				case AF_INET6:
@@ -455,6 +447,8 @@ I64 TCPSendData(CTCPSocket *tcp_socket, U8 flags, U8 *data, I64 length)
 			NetErr("TCP SEND DATA: Error, TCP Send to AF_UNSPEC\n");
 			return -1;
 	}
+
+	return 0;
 }
 
 I64 TCPPacketParse(CTCPHeader **header_out,
@@ -510,12 +504,19 @@ U0 TCPAcknowledgePacket(CTCPSocket *tcp_socket, U32 segment_ack)
 {
 	F64				 time = tS;
 	F64				 rtt;
-	CTCPAckQueue	*send_buffer = tcp_socket->ack_queue->next;
+	CTCPAckQueue	*send_buffer;
 	CTCPAckQueue	*send_buffer_temp;
 	I64				 segment_ack_relative;
 	I64				 send_next_relative;
 
 	NetDebug("TCP ACKNOWLEDGE PACKET: Looking to see if there are any send buffers");
+
+	PUSHFD
+	CLI
+	while (LBts(&tcp_socket->lock, 0))
+		PAUSE
+
+	send_buffer = tcp_socket->ack_queue->next;
 
 	while (send_buffer != tcp_socket->ack_queue)
 	{
@@ -542,33 +543,74 @@ U0 TCPAcknowledgePacket(CTCPSocket *tcp_socket, U32 segment_ack)
 		else
 			send_buffer = send_buffer->next;
 	}
+
+	LBtr(&tcp_socket->lock, 0);
+	POPFD
 }
 
-U0 TCPCheckACKQueue(CTCPSocket *tcp_socket)
-{
-	F64						 time			= tS;
-	F64						 rto			= TCP_RTO_BETA * tcp_socket->srtt; // Retransmission Timeout, Smoothed Round-Trip Time
-	CTCPAckQueue			*send_buffer	= tcp_socket->ack_queue->next;
-	CTCPAckQueue			*first_buffer	= send_buffer;
+U0 TCPRetransmit(CTCPSocket *tcp_socket, U8 *tcp_packet, I64 tcp_packet_size)
+{ // tcp_packet: TCP Header + Data Payload as first sent.
 	U8						*tcp_frame;
 	I64						 de_index;
 	CSocketAddressStorage	*dest			= &tcp_socket->destination_address;
 	CSocketAddressStorage	*source			= &tcp_socket->source_address;
 	CSocketAddressIPV4		*dest_ipv4;
-	CSocketAddressIPV6		*dest_ipv6;
 	CSocketAddressIPV4		*source_ipv4;
-	CSocketAddressIPV6		*source_ipv6;
 	CTCPHeader				*retransmit_header;
 	CTCPPseudoHeader		 pseudoheader;
 	U32						 checksum;
 	I64						 window;
 
-
-	if (send_buffer == tcp_socket->ack_queue)
+	if (dest->family != AF_INET || source->family != AF_INET)
 	{
-//		NetWarn("TCP CHECK ACK QUEUE: ACK Queue empty, bailing early.");
+		NetErr("TCP RETRANSMIT: FIXME, only IPV4 is implemented");
 		return;
 	}
+
+	dest_ipv4	= dest;
+	source_ipv4	= source;
+
+	de_index = IPV4PacketAllocate(&tcp_frame,
+								  IP_PROTOCOL_TCP,
+								  source_ipv4->address.address,
+								  dest_ipv4->address.address,
+								  tcp_packet_size);
+	if (de_index < 0)
+	{
+		NetErr("TCP RETRANSMIT: IPV4 Packet Allocate failed.");
+		return;
+	}
+
+	MemCopy(tcp_frame, tcp_packet, tcp_packet_size);
+
+	// the stored copy carries the ACK and window of the first transmission; replaying a window the reader has since reopened leaves the peer waiting out its persist timer
+	retransmit_header				= tcp_frame;
+	retransmit_header->ack_num		= EndianU32(tcp_socket->next_recv_seq_num);
+	window							= TCPReceiveWindow(tcp_socket);
+	retransmit_header->window_size	= EndianU16(window);
+	retransmit_header->checksum		= 0;
+
+	tcp_socket->receive_window = window;
+
+	pseudoheader.source_address			= EndianU32(source_ipv4->address.address);
+	pseudoheader.destination_address	= EndianU32(dest_ipv4->address.address);
+	pseudoheader.zeros					= 0;
+	pseudoheader.protocol				= IP_PROTOCOL_TCP;
+	pseudoheader.tcp_length				= EndianU16(tcp_packet_size);
+
+	checksum = TCPChecksumPartial(0, &pseudoheader, sizeof(CTCPPseudoHeader));
+	retransmit_header->checksum = TCPChecksumFinal(checksum, retransmit_header, tcp_packet_size);
+
+	IPV4PacketFinish(de_index);
+}
+
+U0 TCPCheckACKQueue(CTCPSocket *tcp_socket)
+{ // Retransmit what has waited longer than the RTO.
+	F64				 time	= tS;
+	F64				 rto	= TCP_RTO_BETA * tcp_socket->srtt; // Retransmission Timeout, Smoothed Round-Trip Time
+	CTCPAckQueue	*send_buffer;
+	U8				*tcp_packet;
+	I64				 tcp_packet_size;
 
 	if (rto < TCP_RTO_MIN)
 		rto = TCP_RTO_MIN;
@@ -577,92 +619,40 @@ U0 TCPCheckACKQueue(CTCPSocket *tcp_socket)
 
 	do
 	{
-		if (time > send_buffer->time_sent + rto)
-		{
-			NetWarn("TCP CHECK ACK QUEUE: Retransmitting TCP packet in ACK Queue.");
+		tcp_packet = NULL;
 
-			switch (dest->family)
-			{
-				case AF_INET:
-					dest_ipv4 = dest;
+		PUSHFD
+		CLI
+		while (LBts(&tcp_socket->lock, 0))
+			PAUSE
 
-					switch (source->family)
-					{
-						case AF_INET:
-							source_ipv4 = source;
+		send_buffer = tcp_socket->ack_queue->next;
 
-							de_index = IPV4PacketAllocate(&tcp_frame,
-														  IP_PROTOCOL_TCP,
-														  source_ipv4->address.address,
-														  dest_ipv4->address.address,
-														  send_buffer->tcp_packet_size);
-
-							if (de_index < 0)
-							{
-								NetErr("TCP CHECK ACK QUEUE: IPV4 Packet Allocate failed.");
-								return;// de_index;
-							}
-
-							MemCopy(tcp_frame, send_buffer->tcp_packet, send_buffer->tcp_packet_size);
-
-							// the stored copy carries the ACK and window of the first transmission; replaying a window the reader has since reopened leaves the peer waiting out its persist timer
-							retransmit_header				= tcp_frame;
-							retransmit_header->ack_num		= EndianU32(tcp_socket->next_recv_seq_num);
-							window							= TCPReceiveWindow(tcp_socket);
-							retransmit_header->window_size	= EndianU16(window);
-							retransmit_header->checksum		= 0;
-
-							tcp_socket->receive_window = window;
-
-							pseudoheader.source_address			= EndianU32(source_ipv4->address.address);
-							pseudoheader.destination_address	= EndianU32(dest_ipv4->address.address);
-							pseudoheader.zeros					= 0;
-							pseudoheader.protocol				= IP_PROTOCOL_TCP;
-							pseudoheader.tcp_length				= EndianU16(send_buffer->tcp_packet_size);
-
-							checksum = TCPChecksumPartial(0, &pseudoheader, sizeof(CTCPPseudoHeader));
-							retransmit_header->checksum = TCPChecksumFinal(checksum,
-																			  retransmit_header,
-																			  send_buffer->tcp_packet_size);
-
-							IPV4PacketFinish(de_index);
-
-							break;
-
-						case AF_INET6:
-							source_ipv6 = source;
-							NetErr("TCP CHECK ACK QUEUE: FIXME, IPV6 not implemented yet");
-							return;// -1;
-						case AF_UNSPEC:
-							NetErr("TCP CHECK ACK QUEUE: Error, TCP Send from AF_UNSPEC\n");
-							return;// -1;
-					}
-
-					break;
-				case AF_INET6:
-					dest_ipv6 = dest;
-					NetErr("TCP CHECK ACK QUEUE: FIXME, IPV6 not implemented yet");
-					return;// -1;
-				case AF_UNSPEC:
-					NetErr("TCP CHECK ACK QUEUE: Error, TCP Send to AF_UNSPEC\n");
-					return;// -1;
-			}
+		if (send_buffer != tcp_socket->ack_queue && time > send_buffer->time_sent + rto)
+		{ // an ACK frees the entry from the RX interrupt, so a copy is what gets sent
+			tcp_packet_size	= send_buffer->tcp_packet_size;
+			tcp_packet		= MAlloc(tcp_packet_size);
+			MemCopy(tcp_packet, send_buffer->tcp_packet, tcp_packet_size);
 
 			send_buffer->time_sent = tS;
-
-			// If it gets here, retransmit was successful.
+			send_buffer->retries++;
 
 			// Move to the END OF THE CHAIN (BACK OF THE QUEUE. SO, REQUEUE.)
 			QueueRemove(send_buffer);
 			QueueInsertRev(send_buffer, tcp_socket->ack_queue);
-
-			send_buffer = tcp_socket->ack_queue->next;
-
 		}
-		else
-			break;
+
+		LBtr(&tcp_socket->lock, 0);
+		POPFD
+
+		if (tcp_packet)
+		{
+			NetWarn("TCP CHECK ACK QUEUE: Retransmitting TCP packet in ACK Queue.");
+			TCPRetransmit(tcp_socket, tcp_packet, tcp_packet_size);
+			Free(tcp_packet);
+		}
 	}
-	while (send_buffer != first_buffer);
+	while (tcp_packet);
 }
 
 CTCPSocket TCPSocket(U16 domain=AF_UNSPEC)
@@ -978,16 +968,35 @@ I64 TCPSocketClose(CTCPSocket *tcp_socket)
 
 	SocketClose(tcp_socket->socket); // TODO: testing on closing a socket while another task is using it
 
+	// the state moves before the FIN goes out: the peer's FIN can be handled before TCPSendFlags returns
+	PUSHFD
+	CLI
+	while (LBts(&tcp_socket->lock, 0))
+		PAUSE
+
 	switch (tcp_socket->state)
 	{
 		case TCP_STATE_ESTABLISHED:
+			tcp_socket->state = TCP_STATE_FIN_WAIT1;
+			break;
+
+		case TCP_STATE_CLOSE_WAIT:
+			tcp_socket->state = TCP_STATE_LAST_ACK;
+			break;
+	}
+
+	LBtr(&tcp_socket->lock, 0);
+	POPFD
+
+	switch (tcp_socket->state)
+	{
+		case TCP_STATE_FIN_WAIT1:
+		case TCP_STATE_TIME_WAIT:
 			while (TCPSendFlags(tcp_socket, TCPF_FIN | TCPF_ACK) < 0)
 			{
 				TCPCheckACKQueue(tcp_socket);
 				Sleep(1);
 			}
-
-			tcp_socket->state = TCP_STATE_FIN_WAIT1;
 
 			// Shrine has TODOs:	- What states are allowed here?
 			//						- This can block forever if our recv buffer fills up
@@ -1003,8 +1012,16 @@ I64 TCPSocketClose(CTCPSocket *tcp_socket)
 				Sleep(1);
 			}
 
+			PUSHFD
+			CLI
+			while (LBts(&tcp_socket->lock, 0))
+				PAUSE
+
 			if (tcp_socket->state == TCP_STATE_FIN_WAIT1)
 				tcp_socket->state = TCP_STATE_FIN_WAIT2;
+
+			LBtr(&tcp_socket->lock, 0);
+			POPFD
 
 			timeout = counts.jiffies + tcp_socket->timeout * JIFFY_FREQ / 1000;
 			while (tcp_socket->state == TCP_STATE_FIN_WAIT2 && counts.jiffies < timeout)
@@ -1012,15 +1029,12 @@ I64 TCPSocketClose(CTCPSocket *tcp_socket)
 
 			break;
 
-		case TCP_STATE_CLOSE_WAIT:
+		case TCP_STATE_LAST_ACK:
 			while (TCPSendFlags(tcp_socket, TCPF_FIN | TCPF_ACK) < 0)
 			{
 				TCPCheckACKQueue(tcp_socket);
 				Sleep(1);
 			}
-
-			if (tcp_socket->state == TCP_STATE_CLOSE_WAIT)
-				tcp_socket->state = TCP_STATE_LAST_ACK;
 
 			timeout = counts.jiffies + tcp_socket->timeout * JIFFY_FREQ / 1000;
 			while (tcp_socket->state == TCP_STATE_LAST_ACK &&
@@ -1299,6 +1313,7 @@ I64 TCPSocketConnect(CTCPSocket *tcp_socket, CSocketAddressStorage *address)
 	}
 
 	tcp_socket->connection_time = tS;
+	tcp_socket->srtt			= TCP_SRTT_INIT;
 	tcp_socket->receive_window	= TCP_WINDOW_SIZE;
 
 	tcp_socket->state = TCP_STATE_SYN_SENT;
@@ -1315,6 +1330,7 @@ I64 TCPSocketConnect(CTCPSocket *tcp_socket, CSocketAddressStorage *address)
 				break;
 
 			default:
+				TCPCheckACKQueue(tcp_socket);
 				Sleep(1);
 		}
 	}
@@ -1391,22 +1407,38 @@ CTCPSocket *TCPSocketAccept(CTCPSocket *tcp_socket)
 	}
 
 	timeout = counts.jiffies + tcp_socket->timeout * JIFFY_FREQ / 1000;
-	while ((pending = tcp_socket->accept_queue->next) == tcp_socket->accept_queue)
+	while (TRUE)
 	{
+		PUSHFD
+		CLI
+		while (LBts(&tcp_socket->lock, 0))
+			PAUSE
+
+		pending = tcp_socket->accept_queue->next;
+
+		if (pending != tcp_socket->accept_queue)
+			QueueRemove(pending); // whether successful accept() or not, remove pending connection.
+		else
+			pending = NULL;
+
+		LBtr(&tcp_socket->lock, 0);
+		POPFD
+
+		if (pending)
+			break;
+
 		if (counts.jiffies > timeout)
 			return NULL;
-		else
-			Sleep(1);
-			// Yield;
-	}
 
-	QueueRemove(pending); // whether successful accept() or not, remove pending connection.
+		Sleep(1);
+	}
 
 // TODO: rework accept logic to handle IPV6 addresses
 	new_socket = TCPSocket(AF_INET);
 
 	new_socket->next_recv_seq_num	= ++pending->segment_seq_num;
 	new_socket->connection_time		= tS;
+	new_socket->srtt				= TCP_SRTT_INIT;
 	new_socket->receive_window		= TCP_WINDOW_SIZE;
 	new_socket->timeout				= tcp_socket->timeout;
 
@@ -1447,6 +1479,7 @@ CTCPSocket *TCPSocketAccept(CTCPSocket *tcp_socket)
 				break;
 
 			default:
+				TCPCheckACKQueue(new_socket);
 				Sleep(1);
 		}
 	}

@@ -16,6 +16,9 @@
 
 // TODO: clean up entire driver
 
+#define E1000_CMDF_MEM			(1 << 1)	//PCI command register
+#define E1000_CMDF_BUS_MASTER	(1 << 2)
+
 #define E1000_REG_CTRL	0x0000
 #define E1000_REG_EERD	0x0014	// EEPROM Read
 #define E1000_REG_ICR	0x00C0  // Interrupt Cause Read
@@ -192,6 +195,11 @@ class CE1000
 	U64 rx_buffer_addr_phys;	// Physical address of actual receive buffers  (< 4 Gb)
 	U64 tx_buffer_addr_phys;	// Physical address of actual transmit buffers (< 4 Gb)
 
+	I64	 tx_lock;							// Tasks and the RX interrupt both transmit.
+	I64	 tx_oldest;							// First DE not yet back from the card.
+	I64	 tx_tail;							// TDT.
+	I64	 tx_used;							// Claimed or given to the card.
+	Bool tx_ready[E1000_TX_BUFF_COUNT];		// Filled, waiting for the DEs before it.
 
 } e1000; // e1000 is the global variable we store all of this into.
 
@@ -278,7 +286,7 @@ I64 E1000PacketReceive(U8 **packet_buffer_out, U16 *packet_length_out)
 		drop = TRUE;
 	}
 
-	if (PCIBt(&entry->status, E1000_RDESC_STATUSf_EOP))
+	if (!PCIBt(&entry->status, E1000_RDESC_STATUSf_EOP))
 	{
 		NetErr("E1000 PACKET RECEIVE: No EOP Set");
 		drop = TRUE;
@@ -311,7 +319,7 @@ U0 E1000ReceivePacketRelease(I64 de_index)
 	CE1000DescriptorEntryRX *entry = &e1000.rx_de_buffer[de_index * sizeof(CE1000DescriptorEntryRX)];
 	entry->status = 0;
 
-	E1000MMIOWrite(E1000_REG_RDT, e1000.current_rx_de_index);
+	E1000MMIOWrite(E1000_REG_RDT, de_index); // RDT == RDH reads as no free DE
 }
 
 Bool E1000DriverOwnsRX(CE1000DescriptorEntryRX *entry)
@@ -320,9 +328,38 @@ Bool E1000DriverOwnsRX(CE1000DescriptorEntryRX *entry)
 }
 
 I64 E1000TransmitPacketAllocate(U8 **packet_buffer_out, I64 length)
-{	I64 de_index = e1000.current_tx_de_index;
+{
+	I64						 de_index = -1;
+	CE1000DescriptorEntryTX	*entry = e1000.tx_de_buffer;
 
-	CE1000DescriptorEntryTX *entry = &e1000.tx_de_buffer[de_index * sizeof(CE1000DescriptorEntryTX)];
+	PUSHFD
+	CLI
+	while (LBts(&e1000.tx_lock, 0))
+		PAUSE
+
+	while (e1000.tx_oldest != e1000.tx_tail && entry[e1000.tx_oldest].sta & E1000_TDESC_STATUSF_DD)
+	{
+		e1000.tx_oldest = (e1000.tx_oldest + 1) & (E1000_TX_BUFF_COUNT - 1);
+		e1000.tx_used--;
+	}
+
+	if (e1000.tx_used < E1000_TX_BUFF_COUNT - 1) // TDT == TDH reads as an empty ring
+	{
+		de_index = e1000.current_tx_de_index;
+		e1000.current_tx_de_index = (de_index + 1) & (E1000_TX_BUFF_COUNT - 1);
+		e1000.tx_used++;
+	}
+
+	LBtr(&e1000.tx_lock, 0);
+	POPFD
+
+	if (de_index < 0)
+	{
+		NetErr("E1000 ALLOCATE TX PACKET: TX Ring Full");
+		return -1;
+	}
+
+	entry += de_index;
 
 	*packet_buffer_out = e1000.tx_buffer_addr + de_index * ETHERNET_FRAME_SIZE;
 
@@ -330,6 +367,7 @@ I64 E1000TransmitPacketAllocate(U8 **packet_buffer_out, I64 length)
 
 	entry->address	= *packet_buffer_out;
 	entry->length	= length;
+	entry->sta		= 0;
 	PCIBts(&entry->cmd, E1000_TDESC_CMDf_EOP);
 	PCIBts(&entry->cmd, E1000_TDESC_CMDf_IFCS);
 	PCIBts(&entry->cmd, E1000_TDESC_CMDf_RS);
@@ -339,22 +377,41 @@ I64 E1000TransmitPacketAllocate(U8 **packet_buffer_out, I64 length)
 }
 
 U0 E1000TransmitPacketFinish(I64 de_index)
-{
-	CE1000DescriptorEntryTX *entry = &e1000.tx_de_buffer[de_index * sizeof(CE1000DescriptorEntryTX)];
+{ // The card sends everything before TDT, so TDT stops at the first DE still being filled.
+	PUSHFD
+	CLI
+	while (LBts(&e1000.tx_lock, 0))
+		PAUSE
 
-	e1000.current_tx_de_index = (e1000.current_tx_de_index + 1) & (E1000_TX_BUFF_COUNT - 1);
-	E1000MMIOWrite(E1000_REG_TDT, e1000.current_tx_de_index);
+	e1000.tx_ready[de_index] = TRUE;
 
-	ClassRep(entry);
+	while (e1000.tx_ready[e1000.tx_tail])
+	{
+		e1000.tx_ready[e1000.tx_tail] = FALSE;
+		e1000.tx_tail = (e1000.tx_tail + 1) & (E1000_TX_BUFF_COUNT - 1);
+	}
 
-	while (!(entry->sta & (E1000_TDESC_STATUSF_DD | E1000_TDESC_STATUSF_EC |
-						   E1000_TDESC_STATUSF_LC | E1000_TDESC_STATUSF_TU)))  
-		Yield;
+	E1000MMIOWrite(E1000_REG_TDT, e1000.tx_tail);
+
+	LBtr(&e1000.tx_lock, 0);
+	POPFD
 
 	NetLog("E1000 FINISH TX PACKET: TX DE index: %X.", de_index);
 }
 
-U0 EthernetFrameFinish(I64 de_index)
+I64 NetDriverPacketBufferGet(I64 de_index)
+{
+	return e1000.tx_buffer_addr + de_index * ETHERNET_FRAME_SIZE;
+}
+
+I64 NetDriverPacketLengthGet(I64 de_index)
+{
+	CE1000DescriptorEntryTX *entry = &e1000.tx_de_buffer[de_index * sizeof(CE1000DescriptorEntryTX)];
+
+	return entry->length;
+}
+
+U0 NetDriverTransmitPacketFinish(I64 de_index)
 {//Alias for driver Finish TX function.
 	E1000TransmitPacketFinish(de_index);
 }
@@ -402,14 +459,15 @@ interrupt U0 E1000IRQ()
 			NetLog("$$BD,CYAN$$$$FD,WHITE$$"
 				   "E1000 IRQ: Saw owned RX DE index %d.", e1000.current_rx_de_index);
 
-			de_index = E1000PacketReceive(&packet_buffer, &packet_length);
+			de_index = e1000.current_rx_de_index;
 
-			if (de_index >= 0)
+			if (E1000PacketReceive(&packet_buffer, &packet_length) >= 0)
 			{
 				NetLog("E1000 IRQ: Pushing copy into Net Queue, releasing receive packet.");
 				NetQueuePush(packet_buffer, packet_length);
-				E1000ReceivePacketRelease(de_index);
 			}
+
+			E1000ReceivePacketRelease(de_index);
 
 		NetLog("E1000 IRQ: Exiting.\n"
 			   "$$BD,WHITE$$$$FD,LTGRAY$$"
@@ -419,14 +477,16 @@ interrupt U0 E1000IRQ()
 		}
 	}
 
-	E1000MMIORead(E1000_REG_ICR); // clear pending interrupts?
-
 	*(dev.uncached_alias + LAPIC_EOI)(U32*) = 0;
 }
 
 U0 PCIInterruptsReroute(I64 base)
 { // todo: comments explaining process, maybe better var names
 	I64	 i;
+#ifdef TARGET_HOST_A64
+	for (i = 0; i < 4; i++)
+		PCIIntRoute(i, base + i, INT_DEST_CPU);
+#else
 	U8	*da = dev.uncached_alias + IOAPIC_REG;
 	U32 *_d = dev.uncached_alias + IOAPIC_DATA;
 
@@ -437,6 +497,7 @@ U0 PCIInterruptsReroute(I64 base)
 		*da = IOREDTAB + i * 2;
 		*_d = 0x4000 + base + i;
 	}
+#endif
 }
 
 
@@ -468,7 +529,7 @@ U0 E1000InitRX()
 	CE1000DescriptorEntryRX *entry = e1000.rx_de_buffer;
 	for (de_index = 0; de_index < E1000_RX_BUFF_COUNT; de_index++)
 	{
-		entry->address = e1000.rx_buffer_addr + de_index * ETHERNET_FRAME_SIZE; // is this right? might need to change ?..
+		entry[de_index].address = e1000.rx_buffer_addr + de_index * ETHERNET_FRAME_SIZE; // is this right? might need to change ?..
 																				// 01000101 MAlloc's 8208 for each DE
 	}
 
@@ -481,10 +542,11 @@ U0 E1000InitRX()
 
 	// set head tail pointers
 	E1000MMIOWrite(E1000_REG_RDH, 0);
-	E1000MMIOWrite(E1000_REG_RDT, E1000_RX_BUFF_COUNT);
+	E1000MMIOWrite(E1000_REG_RDT, E1000_RX_BUFF_COUNT - 1);
 
 	// set receive control reg
-	E1000MMIOWrite(E1000_REG_RCTL,	E1000_RCTLF_SBP			|
+	E1000MMIOWrite(E1000_REG_RCTL,	E1000_RCTLF_EN			|
+									E1000_RCTLF_SBP			|
 //									E1000_RCTLF_UPE			|
 //									E1000_RCTLF_RDMTS_HALF	|
 //									E1000_RCTLF_BSIZE_2048	|
@@ -515,7 +577,7 @@ U0 E1000InitTX()
 
 	// set head tail pointers
 	E1000MMIOWrite(E1000_REG_TDH, 0);
-	E1000MMIOWrite(E1000_REG_TDT, E1000_RX_BUFF_COUNT);
+	E1000MMIOWrite(E1000_REG_TDT, 0);
 
 	// set transmit control reg
 	E1000MMIOWrite(E1000_REG_TCTL, E1000_TCTLF_EN | E1000_TCTLF_PSP);
@@ -528,7 +590,6 @@ U0 E1000Init()
 	I64 i;
 
 	MemSet(&e1000, 0, sizeof(CE1000)); // e1000 global var will hold member data the driver uses often.
-	"\nE1000 driver WIP\n\n";
 
 	e1000.pci = E1000PCIDevFind;
 	if (!e1000.pci)
@@ -541,6 +602,9 @@ U0 E1000Init()
 	"\nMMIO address: 0x%0X\n", e1000.mmio_address;
 
 	// init rx/tx addrs? (linux)
+
+	PCIWriteU16(e1000.pci->bus, e1000.pci->dev, e1000.pci->fun,
+				PCIR_COMMAND, E1000_CMDF_MEM | E1000_CMDF_BUS_MASTER);
 
 	// eeprom? MAC ?
 	E1000MACGet;
@@ -579,7 +643,6 @@ U0 E1000Init()
 	E1000InterruptsSetup;
 
 
-	NetErr("TODO E1000");
 	"\n";
 	ClassRep(&e1000);
 }

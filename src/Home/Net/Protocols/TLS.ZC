@@ -122,33 +122,6 @@ U0 TLSHexTo(U8 *hex, U8 *out)
 		out[i] = (TLSHexNib(hex[i * 2]) << 4) | TLSHexNib(hex[i * 2 + 1]);
 }
 
-U0 TLSCaptureLeaf(CTLS *tls, U8 *body, I64 len)
-{//Certificate, RFC 8446 4.4.2: a one byte request context, a three byte list
-//length, then each entry as a three byte length and its DER. The first entry
-//is the end-entity certificate.
-	I64		 pos, ctx_len, list_len, cert_len;
-	CSHA256	 c;
-
-	if (!tls || !body || len < 5)
-		return;
-	ctx_len = body[0];
-	pos     = 1 + ctx_len;
-	if (pos + 3 > len)
-		return;
-	list_len = (body[pos] << 16) | (body[pos + 1] << 8) | body[pos + 2];
-	pos += 3;
-	if (list_len < 3 || pos + 3 > len)
-		return;
-	cert_len = (body[pos] << 16) | (body[pos + 1] << 8) | body[pos + 2];
-	pos += 3;
-	if (cert_len < 1 || pos + cert_len > len)
-		return;
-	SHA256Init(&c);
-	SHA256Update(&c, body + pos, cert_len);
-	SHA256Final(&c, tls->cert_sha);
-	tls->cert_seen = TRUE;
-}
-
 I64 TLSPinLookup(U8 *host, U8 *sha_out)
 {//Reads the stored fingerprint for a host. TRUE when one exists.
 	U8	*txt, *line, *sp;
@@ -255,36 +228,6 @@ public U0 TLSPinForget(U8 *host)
 	Free(out);
 	Free(txt);
 	"TLS: pin for %s dropped.\n", host;
-}
-
-I64 TLSPinCheck(CTLS *tls, U8 *host)
-{//TLS_PIN_NEW, TLS_PIN_MATCH or TLS_PIN_MISMATCH.
-	U8	stored[32];
-	U8	a[72], b[72];
-
-	if (!tls->cert_seen)
-	{
-		NetLog("TLS: %s sent no certificate; nothing to pin.", host);
-		return TLS_PIN_MISMATCH;
-	}
-	if (!TLSPinLookup(host, stored))
-	{
-		TLSPinStore(host, tls->cert_sha);
-		TLSHexOf(tls->cert_sha, a);
-		NetLog("TLS: pinned %s on first use, %s.", host, a);
-		return TLS_PIN_NEW;
-	}
-	if (CryptoBytesEqual(stored, tls->cert_sha, 32))
-		return TLS_PIN_MATCH;
-	TLSHexOf(stored, a);
-	TLSHexOf(tls->cert_sha, b);
-	NetLog("TLS: CERTIFICATE CHANGED for %s.", host);
-	NetLog("TLS:   pinned  %s", a);
-	NetLog("TLS:   offered %s", b);
-	NetLog("TLS: refusing. If the certificate was renewed, run "
-		   "TLSPinForget(\"%s\"); and reconnect.", host);
-
-	return TLS_PIN_MISMATCH;
 }
 
 U0 TLSTicketWipe(CTLSTicket *t)
@@ -462,6 +405,63 @@ class CTLS
 	Bool		 failed;		// record stream desynced; all further reads fail
 	Bool		 peer_closed;	// close_notify seen
 };
+
+U0 TLSCaptureLeaf(CTLS *tls, U8 *body, I64 len)
+{//Certificate, RFC 8446 4.4.2: a one byte request context, a three byte list
+//length, then each entry as a three byte length and its DER. The first entry
+//is the end-entity certificate.
+	I64		 pos, ctx_len, list_len, cert_len;
+	CSHA256	 c;
+
+	if (!tls || !body || len < 5)
+		return;
+	ctx_len = body[0];
+	pos     = 1 + ctx_len;
+	if (pos + 3 > len)
+		return;
+	list_len = (body[pos] << 16) | (body[pos + 1] << 8) | body[pos + 2];
+	pos += 3;
+	if (list_len < 3 || pos + 3 > len)
+		return;
+	cert_len = (body[pos] << 16) | (body[pos + 1] << 8) | body[pos + 2];
+	pos += 3;
+	if (cert_len < 1 || pos + cert_len > len)
+		return;
+	SHA256Init(&c);
+	SHA256Update(&c, body + pos, cert_len);
+	SHA256Final(&c, tls->cert_sha);
+	tls->cert_seen = TRUE;
+}
+
+I64 TLSPinCheck(CTLS *tls, U8 *host)
+{//TLS_PIN_NEW, TLS_PIN_MATCH or TLS_PIN_MISMATCH.
+	U8	stored[32];
+	U8	a[72], b[72];
+
+	if (!tls->cert_seen)
+	{
+		NetLog("TLS: %s sent no certificate; nothing to pin.", host);
+		return TLS_PIN_MISMATCH;
+	}
+	if (!TLSPinLookup(host, stored))
+	{
+		TLSPinStore(host, tls->cert_sha);
+		TLSHexOf(tls->cert_sha, a);
+		NetLog("TLS: pinned %s on first use, %s.", host, a);
+		return TLS_PIN_NEW;
+	}
+	if (CryptoBytesEqual(stored, tls->cert_sha, 32))
+		return TLS_PIN_MATCH;
+	TLSHexOf(stored, a);
+	TLSHexOf(tls->cert_sha, b);
+	NetLog("TLS: CERTIFICATE CHANGED for %s.", host);
+	NetLog("TLS:   pinned  %s", a);
+	NetLog("TLS:   offered %s", b);
+	NetLog("TLS: refusing. If the certificate was renewed, run "
+		   "TLSPinForget(\"%s\"); and reconnect.", host);
+
+	return TLS_PIN_MISMATCH;
+}
 
 U0 TLSBuildNonce(U8 *iv, U64 seq, U8 *nonce_out)
 { // nonce = iv with the sequence number XOR'd into the low 8 bytes (big-endian)

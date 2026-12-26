@@ -33,6 +33,8 @@
 #define VRING_DESC_F_WRITE 2    // Buffer is write-only (otherwise read-only)
 #define VRING_DESC_F_INDIRECT 4 // Buffer contains a list of buffer descriptors
 
+#define VRING_AVAIL_F_NO_INTERRUPT 1
+
 class @virtio_queue_buf {
   U64 address;
   U32 length;
@@ -87,7 +89,11 @@ class @virtio_buf_info {
 I64 rx_buffer_ptr = 0;
 I64 tx_buffer_ptr = 0;
 I64 rx_buffer_count = 255;
-I64 tx_buffer_count = 256;
+I64 tx_buffer_count = 128; // a header and a data descriptor each
+I64 virtio_net_tx_lock = 0; // tasks and the RX interrupt both transmit
+I64 virtio_net_rx_lock = 0;
+Bool tx_buffer_busy[128];
+MemSet(tx_buffer_busy, FALSE, sizeof(tx_buffer_busy));
 U64 rx_buffers = MAlloc(ETHERNET_FRAME_SIZE * rx_buffer_count);
 U64 tx_buffers = MAlloc(ETHERNET_FRAME_SIZE * tx_buffer_count);
 
@@ -123,31 +129,66 @@ MemSet(&VirtioNet, 0, sizeof(@virtio_net));
 static I64 @virtio_net_alloc_tx_packet(U8 **buffer_out, I64 length/*, I64 flags*/) {
   // FIXME: validate length
 //  flags = flags;
-  I64 sq_idx = VirtioNet.sq->available.index % 256;
-  I64 sq_idx2 = sq_idx % 128;
-  I64 index = tx_buffer_ptr;
-  tx_buffer_ptr = (tx_buffer_ptr + 1) & (tx_buffer_count - 1);
+  @virtio_queue *sq = VirtioNet.sq;
+  I64 index;
+
+  PUSHFD
+  CLI
+  while (LBts(&virtio_net_tx_lock, 0))
+    PAUSE
+
+  while (VirtioNet.sq_index != sq->used.index) {
+    tx_buffer_busy[sq->used.ring[VirtioNet.sq_index % 256].index / 2] = FALSE;
+    VirtioNet.sq_index = (VirtioNet.sq_index + 1) & 0xFFFF;
+  }
+
+  index = tx_buffer_ptr;
+  if (tx_buffer_busy[index])
+    index = -1;
+  else {
+    tx_buffer_busy[index] = TRUE;
+    tx_buffer_ptr = (index + 1) & (tx_buffer_count - 1);
+    VirtioNet.tx_packets++;
+    VirtioNet.tx_bytes += length;
+  }
+
+  LBtr(&virtio_net_tx_lock, 0);
+  POPFD
+
+  if (index < 0) {
+    NetErr("VIRTIO NET ALLOCATE TX PACKET: TX ring full");
+    return -1;
+  }
+
   *buffer_out = tx_buffers + index * ETHERNET_FRAME_SIZE;
 
-  VirtioNet.sq->buffers[sq_idx2 * 2].address = def_pkt_hdr;
-  VirtioNet.sq->buffers[sq_idx2 * 2].length = sizeof(@virtio_net_header);
-  VirtioNet.sq->buffers[sq_idx2 * 2].flags = VRING_DESC_F_NEXT;
-  VirtioNet.sq->buffers[sq_idx2 * 2].next = (sq_idx2 * 2) + 1;
-  VirtioNet.sq->buffers[(sq_idx2 * 2) + 1].address = *buffer_out;
-  VirtioNet.sq->buffers[(sq_idx2 * 2) + 1].length = length;
-  VirtioNet.sq->buffers[(sq_idx2 * 2) + 1].flags = NULL;
-  VirtioNet.sq->buffers[(sq_idx2 * 2) + 1].next = 0;
-  VirtioNet.sq->available.ring[sq_idx] = sq_idx2 * 2;
-
-  VirtioNet.sq->available.index++;
-
-  VirtioNet.tx_packets++;
-  VirtioNet.tx_bytes += length;
+  sq->buffers[index * 2].address = def_pkt_hdr;
+  sq->buffers[index * 2].length = sizeof(@virtio_net_header);
+  sq->buffers[index * 2].flags = VRING_DESC_F_NEXT;
+  sq->buffers[index * 2].next = (index * 2) + 1;
+  sq->buffers[(index * 2) + 1].address = *buffer_out;
+  sq->buffers[(index * 2) + 1].length = length;
+  sq->buffers[(index * 2) + 1].flags = NULL;
+  sq->buffers[(index * 2) + 1].next = 0;
 
   return index;
 }
 
-static I64 @virtio_net_finish_tx_packet(I64) {
+// The card reads a frame as soon as available.index covers it.
+static I64 @virtio_net_finish_tx_packet(I64 index) {
+  @virtio_queue *sq = VirtioNet.sq;
+
+  PUSHFD
+  CLI
+  while (LBts(&virtio_net_tx_lock, 0))
+    PAUSE
+
+  sq->available.ring[sq->available.index % 256] = index * 2;
+  sq->available.index++;
+
+  LBtr(&virtio_net_tx_lock, 0);
+  POPFD
+
   OutU16(VirtioNet.port + VIRTIO_PCI_QUEUE_NOTIFY, 1);
   return 0;
 }
@@ -252,9 +293,9 @@ I64 @virtio_net_init() {
     VirtioNet.rq->buffers[(i * 2) + 1].flags = VRING_DESC_F_WRITE;
     VirtioNet.rq->buffers[(i * 2) + 1].next = 0;
     VirtioNet.rq->available.ring[i] = i * 2;
-    VirtioNet.rq->available.ring[i + 128] = i * 2;
   }
-  VirtioNet.rq->available.index = 1;
+  VirtioNet.rq->available.index = 128;
+  VirtioNet.sq->available.flags = VRING_AVAIL_F_NO_INTERRUPT;
 
   // Init OK
   OutU8(VirtioNet.port + VIRTIO_PCI_STATUS,
@@ -287,42 +328,61 @@ U0 @virtio_net_handle_net_fifo_entry(CNetFifoEntry *e) {
   }
 }
 */
-U0 @virtio_net_handler_task() {
-  I64 idx_used, idx_rec;
-  I64 i, j;
+U0 @virtio_net_rx_drain() {
+  @virtio_queue *rq = VirtioNet.rq;
   @virtio_used_item *item;
-  U8 *buffer;
+  I64 head;
   I64 length;
+
+  PUSHFD
+  CLI
+  while (LBts(&virtio_net_rx_lock, 0))
+    PAUSE
+
+  if (VirtioNet.rq_index != rq->used.index) {
+    while (VirtioNet.rq_index != rq->used.index) {
+      item = &rq->used.ring[VirtioNet.rq_index % 256];
+      head = item->index;
+      length = item->length - sizeof(@virtio_net_header);
+      NetQueuePush(rq->buffers[head + 1].address, length);
+      VirtioNet.rx_packets++;
+      VirtioNet.rx_bytes += length;
+
+      rq->available.ring[rq->available.index % 256] = head;
+      rq->available.index++;
+      VirtioNet.rq_index = (VirtioNet.rq_index + 1) & 0xFFFF;
+    }
+    OutU16(VirtioNet.port + VIRTIO_PCI_QUEUE_NOTIFY, 0);
+  }
+
+  LBtr(&virtio_net_rx_lock, 0);
+  POPFD
+}
+
+U0 @virtio_net_handler_task() {
   while (1) {
-    idx_rec = VirtioNet.rq_index;
-    idx_used = VirtioNet.rq->used.index;
-
-    if (idx_used < idx_rec) {
-      idx_used += 0x10000;
-    }
-
-    if (idx_rec != idx_used && idx_used) {
-
-      j = 0;
-      for (i = idx_rec; i < idx_used; i++) {
-        item = VirtioNet.rq->used.ring;
-        buffer = VirtioNet.rq->buffers[item[i % 256].index + 1];
-        length = item[i % 256].length;
-        NetQueuePush(buffer, length - 10);
-        j++;
-        VirtioNet.rx_packets++;
-        VirtioNet.rx_bytes += length - 10;
-      }
-      VirtioNet.rq_index = idx_used % 0x10000;
-      VirtioNet.rq->available.index += j;
-      OutU16(VirtioNet.port + VIRTIO_PCI_QUEUE_NOTIFY, 0);
-    }
-    CNetQueueEntry *e = NetQueuePull;
-    if (e) {
-//      @virtio_net_handle_net_fifo_entry(e);
-    }
+    @virtio_net_rx_drain;
     Sleep(30);
   }
 }
+
+#ifdef TARGET_HOST_A64
+interrupt U0 @virtio_net_irq() {
+  // Reading the register drops the interrupt line.
+  if (InU8(VirtioNet.port + VIRTIO_PCI_ISR))
+    @virtio_net_rx_drain;
+}
+
+U0 @virtio_net_irq_init() {
+  I64 i, base;
+
+  for (i = 0; i < 4; i++)
+    IntEntrySet((base = IntEntryAlloc), &@virtio_net_irq);
+  for (i = 0; i < 4; i++)
+    PCIIntRoute(i, base + i, INT_DEST_CPU);
+}
+
+@virtio_net_irq_init;
+#endif
 
 Spawn(&@virtio_net_handler_task,, "Virtio-net");

@@ -120,6 +120,11 @@ class CRTL8139
 	U32 rx_buffer_addr_phys;	// Uncached physical address of actual receive buffers  (< 4 Gb)
 	U32 tx_buffer_addr_phys;	// Uncached physical address of actual transmit buffers (< 4 Gb)
 
+	I64  tx_lock;					// Tasks and the RX interrupt both transmit.
+	I64  tx_tail;					// Next DE to give to the card.
+	Bool tx_claimed[NUM_TX_DESC];	// Being filled. OWN reads the same as for a free DE.
+	Bool tx_ready[NUM_TX_DESC];		// Filled, waiting for the DEs before it.
+
 } rtl8139; // rtl8139 is the global variable we store all of this into.
 
 class CRTL8139DescriptorEntry
@@ -245,27 +250,45 @@ I64 RTL8139DriverOwns(I64 de_index)
 
 I64 RTL8139TransmitPacketAllocate(U8 **packet_buffer_out, I64 length)
 {
-	I64 de_index = rtl8139.current_tx_de_index;
-	
-	CRTL8139DescriptorEntry	*entry = &rtl8139.tx_de_buffer[de_index * sizeof(CRTL8139DescriptorEntry)];
+	I64						 de_index;
+	CRTL8139DescriptorEntry	*entry;
 
-	if (!RTL8139DriverOwns(de_index))
-	{
-		NetErr("RTL8139 ALLOCATE TX PACKET: TX FIFO Full");
-		return -1; // Positive value expected. Functions calling this must factor this in.
-	}
-	else if (length > ETHERNET_FRAME_SIZE)
+	if (length > ETHERNET_FRAME_SIZE)
 	{
 		// Max packet length must fit into TX buffer.
 		NetErr("RTL8139 ALLOCATE TX PACKET: Invalid TX Packet Length");
 		throw('RTL8139');
 	}
 
+	PUSHFD
+	CLI
+	while (LBts(&rtl8139.tx_lock, 0))
+		PAUSE
+
+	de_index = rtl8139.current_tx_de_index;
+
+	if (rtl8139.tx_claimed[de_index] || !RTL8139DriverOwns(de_index))
+		de_index = -1;
+	else
+	{
+		rtl8139.tx_claimed[de_index] = TRUE;
+		rtl8139.current_tx_de_index = (de_index + 1) & (NUM_TX_DESC - 1);
+	}
+
+	LBtr(&rtl8139.tx_lock, 0);
+	POPFD
+
+	if (de_index < 0)
+	{
+		NetErr("RTL8139 ALLOCATE TX PACKET: TX FIFO Full");
+		return -1; // Positive value expected. Functions calling this must factor this in.
+	}
+
+	entry = &rtl8139.tx_de_buffer[de_index * sizeof(CRTL8139DescriptorEntry)];
+
 	OutU32(RTL8139IOBaseGet + TxAddr0 + (0x04 * de_index), entry->buffer_addr);
 
 	entry->tx_status = (TX_FIFO_THRESH << 11) & 0x003f0000 | length;
-	
-	rtl8139.current_tx_de_index = (rtl8139.current_tx_de_index + 1) & (NUM_TX_DESC - 1);
 
 	*packet_buffer_out = entry->buffer_addr;
 
@@ -278,9 +301,31 @@ U8 *EthernetMACGet()
 }
 
 U0 RTL8139TransmitPacketFinish(I64 de_index)
-{
-	CRTL8139DescriptorEntry *entry = &rtl8139.tx_de_buffer[de_index * sizeof(CRTL8139DescriptorEntry)];
-	OutU32(RTL8139IOBaseGet + TxStatus0 + (de_index*4), entry->tx_status);
+{/* The card takes the DEs in order. QEMU starts one frame per TxStatus write,
+	so a DE written before the one the card waits for is sent a frame late. */
+	CRTL8139DescriptorEntry *entry;
+
+	PUSHFD
+	CLI
+	while (LBts(&rtl8139.tx_lock, 0))
+		PAUSE
+
+	rtl8139.tx_ready[de_index] = TRUE;
+
+	while (rtl8139.tx_ready[rtl8139.tx_tail])
+	{
+		de_index = rtl8139.tx_tail;
+		entry	 = &rtl8139.tx_de_buffer[de_index * sizeof(CRTL8139DescriptorEntry)];
+
+		OutU32(RTL8139IOBaseGet + TxStatus0 + (de_index*4), entry->tx_status);
+
+		rtl8139.tx_ready[de_index]	 = FALSE;
+		rtl8139.tx_claimed[de_index] = FALSE;
+		rtl8139.tx_tail = (de_index + 1) & (NUM_TX_DESC - 1);
+	}
+
+	LBtr(&rtl8139.tx_lock, 0);
+	POPFD
 }
 
 U0 NetDriverTransmitPacketFinish(I64 de_index)
@@ -391,15 +436,13 @@ I64 TwoRTL8139PacketReceive(U8 **packet_buffer_out, U16 *packet_length_out)
 	*packet_buffer_out = rtl8139.rx_buffer_addr_phys + rtl8139.current_rx + 4;
 
 	rtl8139.current_rx = (rtl8139.current_rx + rx_size + 4 + 3) & ~3;
-	/* CAPR is 16-bit - see BufferConfigure. */
-	OutU16(RTL8139IOBaseGet + RxBufPtr, rtl8139.current_rx - 16);
 	return 1;
 }
 
 U0 RTL8139RxDrain()
 {/*	Called from the IRQ and from the poll task, both of which advance current_rx
 	and CAPR, so the ring read takes a lock; CLI masks only the local CPU.
-	NetQueuePush allocates, so it stays outside the lock. */
+	CAPR moves after the copy: the card writes into the space it frees. */
 	U8  *packet_buffer;
 	U16  packet_length;
 	Bool got;
@@ -417,13 +460,19 @@ U0 RTL8139RxDrain()
 			got = ToBool(TwoRTL8139PacketReceive(&packet_buffer,
 												 &packet_length));
 
+		if (got)
+		{
+			NetQueuePush(packet_buffer + dev.uncached_alias, packet_length);
+
+			/* CAPR is 16-bit - see BufferConfigure. */
+			OutU16(RTL8139IOBaseGet + RxBufPtr, rtl8139.current_rx - 16);
+		}
+
 		LBtr(&rtl8139_rx_lock, 0);
 		POPFD
 
 		if (!got)
 			break;
-
-		NetQueuePush(packet_buffer + dev.uncached_alias, packet_length);
 	}
 }
 
@@ -459,6 +508,10 @@ U0 RTL8139PollTask()
 U0 PCIInterruptsReroute(I64 base)
 { // todo: comments explaining process, maybe better var names
 	I64	 i;
+#ifdef TARGET_HOST_A64
+	for (i = 0; i < 4; i++)
+		PCIIntRoute(i, base + i, INT_DEST_CPU);
+#else
 	U8	*da = dev.uncached_alias + IOAPIC_REG;
 	U32 *_d = dev.uncached_alias + IOAPIC_DATA;
 
@@ -469,6 +522,7 @@ U0 PCIInterruptsReroute(I64 base)
 		*da = IOREDTAB + i * 2;
 		*_d = 0x4000 + base + i;
 	}
+#endif
 }
 
 U0 RTL8139InterruptsSetup()

@@ -98,6 +98,9 @@ class CPCNet
 	U32 rx_buffer_addr_phys;	// Physical address of actual receive buffers  (< 4 Gb)
 	U32 tx_buffer_addr_phys;	// Physical address of actual transmit buffers (< 4 Gb)
 
+	I64	 tx_lock;							// Tasks and the RX interrupt both transmit.
+	Bool tx_claimed[PCNET_TX_BUFF_COUNT];	// Being filled. OWN reads the same as for a free DE.
+
 } pcnet; // pcnet is the global variable we store all of this into.
 
 class CPCNetDescriptorEntry
@@ -531,8 +534,9 @@ I64 PCNetTransmitPacketAllocate(U8 **packet_buffer_out, I64 length)
 	value of incrementing it AND the max DE index-1. This will increment it
 	as well as wrap back to 0 if we hit the max DE index. */
 
-	U16 buffer_byte_count;
-	I64 de_index = pcnet.current_tx_de_index;
+	U16						 buffer_byte_count;
+	I64						 de_index;
+	CPCNetDescriptorEntry	*entry;
 
 	if (length > 0xFFF)
 	{ // Max packet length must fit into BCNT 12-bit register.
@@ -540,9 +544,26 @@ I64 PCNetTransmitPacketAllocate(U8 **packet_buffer_out, I64 length)
 		throw('PCNet');
 	}
 
-	CPCNetDescriptorEntry *entry = &pcnet.tx_de_buffer[de_index * sizeof(CPCNetDescriptorEntry)];
+	PUSHFD
+	CLI
+	while (LBts(&pcnet.tx_lock, 0))
+		PAUSE
 
-	if (!PCNetDriverOwns(entry))
+	de_index = pcnet.current_tx_de_index;
+	entry	 = &pcnet.tx_de_buffer[de_index * sizeof(CPCNetDescriptorEntry)];
+
+	if (pcnet.tx_claimed[de_index] || !PCNetDriverOwns(entry))
+		de_index = -1;
+	else
+	{
+		pcnet.tx_claimed[de_index] = TRUE;
+		pcnet.current_tx_de_index = (de_index + 1) & (PCNET_TX_BUFF_COUNT - 1);
+	}
+
+	LBtr(&pcnet.tx_lock, 0);
+	POPFD
+
+	if (de_index < 0)
 	{
 		NetErr("PCNET ALLOCATE TX PACKET: TX FIFO Full");
 		return -1; // Positive value expected. Functions calling this must factor this in.
@@ -569,8 +590,6 @@ I64 PCNetTransmitPacketAllocate(U8 **packet_buffer_out, I64 length)
 	entry->status1 |= buffer_byte_count;	// Sets BCNT reg (first 12 bits) in DE TMD1.
 	entry->status1 |= 0xF000;				// Sets bits 12-15 (ONES) in DE TMD1 as all ones.
 
-	pcnet.current_tx_de_index = (pcnet.current_tx_de_index + 1) & (PCNET_TX_BUFF_COUNT - 1);
-
 	*packet_buffer_out = pcnet.tx_buffer_addr_phys + de_index * ETHERNET_FRAME_SIZE;
 
 	NetLog("PCNET ALLOCATE TX PACKET: de_index: %X.", de_index);
@@ -589,6 +608,7 @@ U0 PCNetTransmitPacketFinish(I64 de_index)
 	CPCNetDescriptorEntry *entry = &pcnet.tx_de_buffer[de_index * sizeof(CPCNetDescriptorEntry)];
 
 	PCIBts(&entry->status1, PCNET_DESCRIPTORf_OWN);
+	pcnet.tx_claimed[de_index] = FALSE;
 	NetLog("PCNET FINISH TX PACKET: TX DE index: %X, OWN bit of entry at entry: %b.",
 				de_index, PCIBt(&entry->status1, PCNET_DESCRIPTORf_OWN));
 }
@@ -703,6 +723,10 @@ interrupt U0 PCNetIRQ()
 U0 PCIInterruptsReroute(I64 base)
 { // todo: comments explaining process, maybe better var names
 	I64	 i;
+#ifdef TARGET_HOST_A64
+	for (i = 0; i < 4; i++)
+		PCIIntRoute(i, base + i, INT_DEST_CPU);
+#else
 	U8	*da = dev.uncached_alias + IOAPIC_REG;
 	U32 *_d = dev.uncached_alias + IOAPIC_DATA;
 
@@ -713,6 +737,7 @@ U0 PCIInterruptsReroute(I64 base)
 		*da = IOREDTAB + i * 2;
 		*_d = 0x4000 + base + i;
 	}
+#endif
 }
 
 U0 PCNetInterruptsSetup()

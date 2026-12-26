@@ -6,6 +6,12 @@ Bool net_log_enabled = TRUE;
 // socket/MAC). Errors and warnings ALWAYS show.
 I64 net_log_v = 1;
 
+#define NET_LOG_RING	256 // lines, a power of two
+U8	*net_log_ring[NET_LOG_RING];
+I64	 net_log_ring_in	= 0;
+I64	 net_log_ring_out	= 0;
+I64	 net_log_ring_lock	= 0;
+
 
 I64 NetLogCat(U8 *msg)
 { // classify a log line by its leading keyword; lower number = higher level. "GET MAC FOR IP" is the per-packet ARP lookup and shares its first four bytes with an HTTP GET, so it is taken out before that test
@@ -108,6 +114,66 @@ U0 NetLogBottom()
 		DocUnlock(doc);
 }
 
+U0 NetLogFlush()
+{ // Task context only. Print the lines interrupts left in the ring.
+	U8 *line;
+
+	do
+	{
+		line = NULL;
+
+		PUSHFD
+		CLI
+		while (LBts(&net_log_ring_lock, 0))
+			PAUSE
+
+		if (net_log_ring_out != net_log_ring_in)
+			line = net_log_ring[net_log_ring_out++ & (NET_LOG_RING - 1)];
+
+		LBtr(&net_log_ring_lock, 0);
+		POPFD
+
+		if (line)
+		{
+			NetLogBottom;
+			DocPrint(net_log_task->put_doc, "%s", line);
+			Free(line);
+		}
+	}
+	while (line);
+}
+
+U0 NetLogLine(U8 *format, U8 *buf)
+{ // A Doc lock is waited for with Yield, so with interrupts masked the line goes into the ring and appears with the next line a task prints.
+	U8	*line, *temp;
+	I64	 flags = RFlagsGet;
+
+	if (Bt(&flags, RFLAGf_INT))
+	{
+		NetLogFlush;
+		NetLogBottom;
+		DocPrint(net_log_task->put_doc, format, buf);
+		return;
+	}
+
+	temp = MStrPrint(format, buf);
+	line = StrNew(temp, sys_task); // outlives the interrupted task
+	Free(temp);
+
+	while (LBts(&net_log_ring_lock, 0))
+		PAUSE
+
+	if (net_log_ring_in - net_log_ring_out < NET_LOG_RING)
+	{
+		net_log_ring[net_log_ring_in++ & (NET_LOG_RING - 1)] = line;
+		line = NULL;
+	}
+
+	LBtr(&net_log_ring_lock, 0);
+
+	Free(line);
+}
+
 U0 NetLog(U8 *format, ...)
 { // Output text to NetLogTask as Log.
     if (!net_log_enabled) return;
@@ -118,9 +184,8 @@ U0 NetLog(U8 *format, ...)
 		Free(buf);
 		return;
 	}
-	NetLogBottom;
 
-	DocPrint(net_log_task->put_doc, "%s\n", buf);
+	NetLogLine("%s\n", buf);
 
 	Free(buf);
 }
@@ -135,9 +200,8 @@ U0 NetWarn(U8 *format, ...)
 		Free(buf);
 		return;
 	}
-	NetLogBottom;
 
-	DocPrint(net_log_task->put_doc, "$$BG,BROWN$$$$WHITE$$%s$$BG$$$$FG$$\n", buf);
+	NetLogLine("$$BG,BROWN$$$$WHITE$$%s$$BG$$$$FG$$\n", buf);
 
 	Free(buf);
 }
@@ -147,9 +211,8 @@ U0 NetErr(U8 *format, ...)
     if (!net_log_enabled) return;
 	U8 *buf = StrPrintJoin(NULL, format, argc, argv);
 
-	NetLogBottom;
 
-	DocPrint(net_log_task->put_doc, "$$BG,RED$$$$WHITE$$%s$$BG$$$$FG$$\n", buf);
+	NetLogLine("$$BG,RED$$$$WHITE$$%s$$BG$$$$FG$$\n", buf);
 
 	Free(buf);
 }
@@ -164,9 +227,8 @@ U0 NetDebug(U8 *format, ...)
 		Free(buf);
 		return;
 	}
-	NetLogBottom;
 
-	DocPrint(net_log_task->put_doc, "$$BG,YELLOW$$$$DKGRAY$$%s$$BG$$$$FG$$\n", buf);
+	NetLogLine("$$BG,YELLOW$$$$DKGRAY$$%s$$BG$$$$FG$$\n", buf);
 
 	Free(buf);
 }

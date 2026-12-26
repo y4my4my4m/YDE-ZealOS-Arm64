@@ -79,6 +79,11 @@ Bool TCPHandleValidSEQ(CTCPSocket *tcp_socket, CTCPHeader *header, U32 segment_s
 				must_ack = TRUE;
 				tcp_socket->next_recv_seq_num++;
 
+				PUSHFD
+				CLI
+				while (LBts(&tcp_socket->lock, 0))
+					PAUSE
+
 				switch (tcp_socket->state)
 				{
 					case TCP_STATE_ESTABLISHED:
@@ -89,6 +94,9 @@ Bool TCPHandleValidSEQ(CTCPSocket *tcp_socket, CTCPHeader *header, U32 segment_s
 						tcp_socket->state = TCP_STATE_TIME_WAIT;
 						break;
 				} // review RFC, whether more state checks needed here.
+
+				LBtr(&tcp_socket->lock, 0);
+				POPFD
 			}
 
 
@@ -201,8 +209,19 @@ Bool TCPHandleReset(CTCPSocket *tcp_socket, CTCPHeader *header, Bool is_seq_vali
 U0 TCPHandleSocketListen(CTCPSocket *tcp_socket, CIPV4Packet *packet, CTCPHeader *header, U32 segment_seq_num)
 { // if SYN and socket listening, queue up the connection in the socket's accept queue.
 	CTCPAcceptQueue *new_connection;
+	I64				 pending;
 
-	if (Bt(&header->flags, TCPf_SYN) && QueueSize(tcp_socket->accept_queue) < tcp_socket->accept_queue_limit)
+	PUSHFD
+	CLI
+	while (LBts(&tcp_socket->lock, 0))
+		PAUSE
+
+	pending = QueueSize(tcp_socket->accept_queue);
+
+	LBtr(&tcp_socket->lock, 0);
+	POPFD
+
+	if (Bt(&header->flags, TCPf_SYN) && pending < tcp_socket->accept_queue_limit)
 	{
 		NetDebug("TCP HANDLE SOCKET LISTEN: Adding new connection to Socket accept queue");
 		// sys_task heap: the current task here is whichever task the RX interrupt hit
@@ -212,7 +231,15 @@ U0 TCPHandleSocketListen(CTCPSocket *tcp_socket, CIPV4Packet *packet, CTCPHeader
 		new_connection->ipv4_address	= packet->source_ip_address;
 		new_connection->port			= header->source_port;
 
+		PUSHFD
+		CLI
+		while (LBts(&tcp_socket->lock, 0))
+			PAUSE
+
 		QueueInsertRev(new_connection, tcp_socket->accept_queue);
+
+		LBtr(&tcp_socket->lock, 0);
+		POPFD
 	}
 	else
 	{ // refuse
