@@ -101,7 +101,7 @@ I64 CompOffset2Reg(I64 offset, COptReg *reg_offsets)
 {
 	I64 i;
 
-	for (i = 0; i < REG_REGS_NUM; i++)
+	for (i = 0; i < reg_model->regs_num; i++)
 		if (offset == reg_offsets[i].offset)
 			return i;
 

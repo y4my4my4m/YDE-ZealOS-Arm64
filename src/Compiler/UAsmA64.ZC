@@ -1,0 +1,668 @@
+//AArch64 unassembler. It reads the assembler's form table backwards: a word
+//belongs to the matching form with the fewest variable bits, so CMP, MUL and
+//CSET win over the SUBS, MADD and CSINC they abbreviate.
+
+U32 a64_uasm_mask[A64_FORMS_NUM];	//Variable bits of each form.
+
+I64 A64KindSlots(I64 kind)
+{//Bit set of the value slots an operand kind fills.
+	switch (kind)
+	{
+		case A64T_XD:
+		case A64T_WD:
+		case A64T_XDSP:
+		case A64T_WDSP:
+		case A64T_DD:
+		case A64T_SD:
+			return 1 << A64V_RD;
+
+		case A64T_XN:
+		case A64T_WN:
+		case A64T_XNSP:
+		case A64T_WNSP:
+		case A64T_DN:
+		case A64T_SN:
+		case A64T_MEMB:
+			return 1 << A64V_RN;
+
+		case A64T_XM:
+		case A64T_WM:
+		case A64T_XS:
+		case A64T_WS:
+		case A64T_DM:
+		case A64T_SM:
+			return 1 << A64V_RM;
+
+		case A64T_XA:
+		case A64T_WA:
+		case A64T_DA:
+			return 1 << A64V_RA;
+
+		case A64T_XT2:
+		case A64T_WT2:
+		case A64T_DT2:
+			return 1 << A64V_RT2;
+
+		case A64T_IMM12:
+			return 1 << A64V_IMM12 | 1 << A64V_SH12;
+
+		case A64T_IMM16:
+			return 1 << A64V_IMM16;
+
+		case A64T_IMM6:
+			return 1 << A64V_IMM6;
+
+		case A64T_IMM5:
+			return 1 << A64V_IMM5;
+
+		case A64T_IMM4:
+			return 1 << A64V_IMM4;
+
+		case A64T_NZCV:
+			return 1 << A64V_NZCV;
+
+		case A64T_IMM16SH:
+			return 1 << A64V_HW;
+
+		case A64T_LIMM:
+			return 1 << A64V_N | 1 << A64V_IMMR | 1 << A64V_IMMS;
+
+		case A64T_IMMR:
+			return 1 << A64V_IMMR;
+
+		case A64T_IMMS:
+			return 1 << A64V_IMMS;
+
+		case A64T_LSLIMM:
+		case A64T_LSRIMM:
+		case A64T_ASRIMM:
+			return 1 << A64V_IMMR | 1 << A64V_IMMS;
+
+		case A64T_SHIFT:
+			return 1 << A64V_SHTYPE | 1 << A64V_IMM6;
+
+		case A64T_EXTX:
+		case A64T_EXTW:
+			return 1 << A64V_OPTION | 1 << A64V_IMM3;
+
+		case A64T_BITNUM:
+			return 1 << A64V_B5 | 1 << A64V_B40;
+
+		case A64T_COND:
+			return 1 << A64V_COND;
+
+		case A64T_SYSREG:
+		case A64T_SYSOP:
+			return 1 << A64V_SYSREG;
+
+		case A64T_REL26:
+			return 1 << A64V_IMM26;
+
+		case A64T_REL19:
+		case A64T_LIT19:
+			return 1 << A64V_IMM19;
+
+		case A64T_REL14:
+			return 1 << A64V_IMM14;
+
+		case A64T_ADR:
+		case A64T_ADRP:
+			return 1 << A64V_ADRLO | 1 << A64V_ADRHI;
+
+		case A64T_MEMU:
+			return 1 << A64V_RN | 1 << A64V_IMM12;
+
+		case A64T_MEMS:
+		case A64T_MEMPRE:
+		case A64T_MEMPOST:
+			return 1 << A64V_RN | 1 << A64V_IMM9;
+
+		case A64T_MEMR:
+			return 1 << A64V_RN | 1 << A64V_RM | 1 << A64V_OPTION | 1 << A64V_S;
+
+		case A64T_MEMP:
+		case A64T_MEMPPRE:
+		case A64T_MEMPPOST:
+			return 1 << A64V_RN | 1 << A64V_IMM7;
+	}
+	return 0;
+}
+
+U0 UAsmA64Load()
+{
+	I64			 i, j, slots;
+	CA64Form	*f;
+	CA64Field	*fld;
+
+	for (i = 0; i < A64_FORMS_NUM; i++)
+	{
+		f = &a64_form_table[i];
+		slots = A64KindSlots(f->arg1) | A64KindSlots(f->arg2) |
+				A64KindSlots(f->arg3) | A64KindSlots(f->arg4);
+		a64_uasm_mask[i] = 0;
+		for (j = 0; j < A64V_NUM; j++)
+			if (Bt(&slots, j))
+			{
+				fld = &a64_field_table[j];
+				a64_uasm_mask[i] |= ((1 << fld->width) - 1) << fld->lsb;
+			}
+		a64_uasm_mask[i] &= ~f->base; //MRS and DC keep set bits inside the SYSREG field.
+	}
+}
+
+I64 A64Signed(I64 val, I64 width)
+{//Sign extends the low width bits.
+	val <<= 64 - width;
+	return val >> (64 - width);
+}
+
+Bool A64LogicalImmGet(I64 n, I64 immr, I64 imms, I64 width, I64 *_val)
+{//Inverse of A64LogicalImm.
+	I64 size = 64, elt, ones, i;
+
+	if (!n)
+	{
+		size = 32;
+		while (size > 1 && imms & size)
+			size >>= 1;
+	}
+	if (size < 2 || size > width)
+		return FALSE;
+	ones = imms & (size - 1) + 1;
+	if (ones == size)
+		return FALSE;
+	elt = A64Mask(ones);
+	immr &= size - 1;
+	if (immr)
+		elt = elt >> immr | (elt & A64Mask(immr)) << (size - immr);
+	for (i = size; i < width; i <<= 1)
+		elt |= elt << i;
+	*_val = elt;
+	return TRUE;
+}
+
+U8 *A64SimpleFind(CA64Simple *tmps, I64 val)
+{
+	while (tmps->str)
+	{
+		if (tmps->val == val)
+			return tmps->str;
+		tmps++;
+	}
+	return "NV";
+}
+
+CA64Name *A64NameFind(CA64Name *tmpn, I64 count, I64 val)
+{
+	while (count--)
+	{
+		if (tmpn->o0 << 14 + tmpn->op1 << 11 + tmpn->crn << 7 + tmpn->crm << 3 + tmpn->op2 == val)
+			return tmpn;
+		tmpn++;
+	}
+	return NULL;
+}
+
+U8 *A64SysOpMnemonic(CA64Name *tmpn)
+{
+	if (tmpn->crn == 8)
+		return "TLBI";
+	switch (tmpn->crm)
+	{
+		case 1:
+		case 5:
+			return "IC";
+
+		case 8:
+			return "AT";
+	}
+	return "DC";
+}
+
+U8 *A64Mnemonic(I64 idx)
+{
+	while (!a64_form_table[idx].str)
+		idx--;
+	return a64_form_table[idx].str;
+}
+
+Bool A64KindFits(I64 idx, I64 kind, I64 *v)
+{//Field values the form's mask lets through but the operand cannot hold.
+	CA64Form	*f = &a64_form_table[idx];
+	CA64Name	*tmpn;
+	I64			 w = 32 << (f->base >> 31), i;
+
+	switch (kind)
+	{
+		case A64T_IMM6:
+			return v[A64V_IMM6] < w;
+
+		case A64T_SHIFT:
+			return v[A64V_IMM6] < w && (v[A64V_SHTYPE] != A64SH_ROR || !A64FormIsAddSub(f));
+
+		case A64T_IMMR:
+			return v[A64V_IMMR] < w;
+
+		case A64T_IMMS:
+			return v[A64V_IMMS] < w;
+
+		case A64T_IMM16SH:
+			return v[A64V_HW] << 4 < w;
+
+		case A64T_LSLIMM:
+			return v[A64V_IMMS] + 1 == v[A64V_IMMR] && v[A64V_IMMR] < w;
+
+		case A64T_LSRIMM:
+		case A64T_ASRIMM:
+			return v[A64V_IMMS] == w - 1 && v[A64V_IMMR] < w;
+
+		case A64T_LIMM:
+			return A64LogicalImmGet(v[A64V_N], v[A64V_IMMR], v[A64V_IMMS], w, &i);
+
+		case A64T_EXTX:
+			return v[A64V_OPTION] & 3 == 3 && v[A64V_IMM3] <= 4;
+
+		case A64T_EXTW:
+			return v[A64V_OPTION] & 3 != 3 && v[A64V_IMM3] <= 4;
+
+		case A64T_MEMR:
+			return v[A64V_OPTION] & 2 != 0;
+
+		case A64T_COND:
+			return !(f->flags & A64F_INV_COND) || v[A64V_COND] < 14;
+
+		case A64T_SYSOP:
+			if (!(tmpn = A64NameFind(a64_sysop_table, A64_SYSOPS_NUM, v[A64V_SYSREG])))
+				return FALSE;
+			return !StrCompare(A64SysOpMnemonic(tmpn), A64Mnemonic(idx));
+
+		case A64T_XNSP:
+		case A64T_WNSP:	//ADD with 0 is a MOV only to or from SP.
+			return f->argc != 2 || f->arg1 != A64T_XDSP && f->arg1 != A64T_WDSP ||
+				v[A64V_RD] == 31 || v[A64V_RN] == 31;
+	}
+	return TRUE;
+}
+
+I64 A64FormFind(U32 w, I64 *v)
+{//Index of the form that shows w, or -1. v gets every field's value.
+	I64			 i, bits, best = -1, best_bits = 33;
+	CA64Form	*f;
+	CA64Field	*fld;
+
+	for (i = 0; i < A64V_NUM; i++)
+	{
+		fld = &a64_field_table[i];
+		v[i] = w >> fld->lsb & ((1 << fld->width) - 1);
+	}
+	for (i = 0; i < A64_FORMS_NUM; i++)
+		if (w & ~a64_uasm_mask[i] == a64_form_table[i].base)
+		{
+			f = &a64_form_table[i];
+			bits = PopCount(a64_uasm_mask[i]);
+			if (bits < best_bits && !(f->flags & A64F_ASM_ONLY) &&
+				A64KindFits(i, f->arg1, v) && A64KindFits(i, f->arg2, v) &&
+				A64KindFits(i, f->arg3, v) && A64KindFits(i, f->arg4, v))
+			{
+				best = i;
+				best_bits = bits;
+			}
+		}
+	return best;
+}
+
+U0 A64RegPrint(U8 *st, I64 type, I64 num, Bool sp=FALSE)
+{//type is 'X', 'W', 'D' or 'S'. Register 31 is SP where sp is set, else ZR.
+	if (num != 31 || type == 'D' || type == 'S')
+		CatPrint(st, "%c%d", type, num);
+	else if (sp && type == 'X')
+		CatPrint(st, "SP");
+	else if (sp)
+		CatPrint(st, "WSP");
+	else
+		CatPrint(st, "%cZR", type);
+}
+
+U0 A64ImmPrint(U8 *st, I64 val)
+{
+	if (val < 0)
+	{
+		CatPrint(st, "-");
+		val = -val;
+	}
+	if (val < 10)
+		CatPrint(st, "%d", val);
+	else
+		CatPrint(st, "0x%X", val);
+}
+
+U0 A64AddrPrint(U8 *st, I64 addr)
+{
+	U8 buf[512];
+
+	if (IsDebugMode)
+		CatPrint(st, "%p", addr);
+	else if (PutSrcLink(addr, 512, buf))
+		CatPrint(st, "%s", buf);
+	else
+		CatPrint(st, "%P", addr);
+}
+
+U0 A64MemPrint(U8 *st, I64 base, I64 disp, I64 kind)
+{
+	CatPrint(st, "[");
+	A64RegPrint(st, 'X', base, TRUE);
+	switch (kind)
+	{
+		case A64T_MEMPOST:
+		case A64T_MEMPPOST:
+			CatPrint(st, "],");
+			A64ImmPrint(st, disp);
+			break;
+
+		case A64T_MEMPRE:
+		case A64T_MEMPPRE:
+			CatPrint(st, ",");
+			A64ImmPrint(st, disp);
+			CatPrint(st, "]!");
+			break;
+
+		default:
+			if (disp)
+			{
+				CatPrint(st, ",");
+				A64ImmPrint(st, disp);
+			}
+			CatPrint(st, "]");
+	}
+}
+
+U0 A64ArgPrint(U8 *st, CA64Form *f, I64 kind, I64 *v, I64 rip, I64 *_jmp_dst)
+{
+	I64			 w = 32 << (f->base >> 31), val, type;
+	CA64Name	*tmpn;
+
+	switch (kind)
+	{
+		case A64T_XD:
+			A64RegPrint(st, 'X', v[A64V_RD]);
+			break;
+
+		case A64T_WD:
+			A64RegPrint(st, 'W', v[A64V_RD]);
+			break;
+
+		case A64T_DD:
+			A64RegPrint(st, 'D', v[A64V_RD]);
+			break;
+
+		case A64T_SD:
+			A64RegPrint(st, 'S', v[A64V_RD]);
+			break;
+
+		case A64T_XDSP:
+			A64RegPrint(st, 'X', v[A64V_RD], TRUE);
+			break;
+
+		case A64T_WDSP:
+			A64RegPrint(st, 'W', v[A64V_RD], TRUE);
+			break;
+
+		case A64T_XN:
+			A64RegPrint(st, 'X', v[A64V_RN]);
+			break;
+
+		case A64T_WN:
+			A64RegPrint(st, 'W', v[A64V_RN]);
+			break;
+
+		case A64T_DN:
+			A64RegPrint(st, 'D', v[A64V_RN]);
+			break;
+
+		case A64T_SN:
+			A64RegPrint(st, 'S', v[A64V_RN]);
+			break;
+
+		case A64T_XNSP:
+			A64RegPrint(st, 'X', v[A64V_RN], TRUE);
+			break;
+
+		case A64T_WNSP:
+			A64RegPrint(st, 'W', v[A64V_RN], TRUE);
+			break;
+
+		case A64T_XM:
+		case A64T_XS:
+			A64RegPrint(st, 'X', v[A64V_RM]);
+			break;
+
+		case A64T_WM:
+		case A64T_WS:
+			A64RegPrint(st, 'W', v[A64V_RM]);
+			break;
+
+		case A64T_DM:
+			A64RegPrint(st, 'D', v[A64V_RM]);
+			break;
+
+		case A64T_SM:
+			A64RegPrint(st, 'S', v[A64V_RM]);
+			break;
+
+		case A64T_XA:
+			A64RegPrint(st, 'X', v[A64V_RA]);
+			break;
+
+		case A64T_WA:
+			A64RegPrint(st, 'W', v[A64V_RA]);
+			break;
+
+		case A64T_DA:
+			A64RegPrint(st, 'D', v[A64V_RA]);
+			break;
+
+		case A64T_XT2:
+			A64RegPrint(st, 'X', v[A64V_RT2]);
+			break;
+
+		case A64T_WT2:
+			A64RegPrint(st, 'W', v[A64V_RT2]);
+			break;
+
+		case A64T_DT2:
+			A64RegPrint(st, 'D', v[A64V_RT2]);
+			break;
+
+		case A64T_IMM12:
+			A64ImmPrint(st, v[A64V_IMM12] << (12 * v[A64V_SH12]));
+			break;
+
+		case A64T_IMM16:
+			A64ImmPrint(st, v[A64V_IMM16]);
+			break;
+
+		case A64T_IMM6:
+			A64ImmPrint(st, v[A64V_IMM6]);
+			break;
+
+		case A64T_IMM5:
+			A64ImmPrint(st, v[A64V_IMM5]);
+			break;
+
+		case A64T_IMM4:
+			A64ImmPrint(st, v[A64V_IMM4]);
+			break;
+
+		case A64T_NZCV:
+			A64ImmPrint(st, v[A64V_NZCV]);
+			break;
+
+		case A64T_IMMR:
+		case A64T_LSRIMM:
+		case A64T_ASRIMM:
+			A64ImmPrint(st, v[A64V_IMMR]);
+			break;
+
+		case A64T_IMMS:
+			A64ImmPrint(st, v[A64V_IMMS]);
+			break;
+
+		case A64T_LSLIMM:
+			A64ImmPrint(st, w - v[A64V_IMMR]);
+			break;
+
+		case A64T_IMM16SH:
+			CatPrint(st, "LSL %d", v[A64V_HW] << 4);
+			break;
+
+		case A64T_LIMM:
+			A64LogicalImmGet(v[A64V_N], v[A64V_IMMR], v[A64V_IMMS], w, &val);
+			CatPrint(st, "0x%X", val);
+			break;
+
+		case A64T_SHIFT:
+			CatPrint(st, "%s %d", A64SimpleFind(a64_shift_table, v[A64V_SHTYPE]), v[A64V_IMM6]);
+			break;
+
+		case A64T_EXTX:
+		case A64T_EXTW:
+			CatPrint(st, A64SimpleFind(a64_extend_table, v[A64V_OPTION]));
+			if (v[A64V_IMM3])
+				CatPrint(st, " %d", v[A64V_IMM3]);
+			break;
+
+		case A64T_BITNUM:
+			CatPrint(st, "%d", v[A64V_B5] << 5 + v[A64V_B40]);
+			break;
+
+		case A64T_COND:
+			val = v[A64V_COND];
+			if (f->flags & A64F_INV_COND)
+				val ^= 1;
+			CatPrint(st, A64SimpleFind(a64_cond_table, val));
+			break;
+
+		case A64T_SYSREG:
+			val = v[A64V_SYSREG];
+			if (tmpn = A64NameFind(a64_sysreg_table, A64_SYSREGS_NUM, val))
+				CatPrint(st, tmpn->str);
+			else
+				CatPrint(st, "S%d_%d_C%d_C%d_%d", val >> 14 + 2, val >> 11 & 7,
+						val >> 7 & 15, val >> 3 & 15, val & 7);
+			break;
+
+		case A64T_SYSOP:
+			tmpn = A64NameFind(a64_sysop_table, A64_SYSOPS_NUM, v[A64V_SYSREG]);
+			CatPrint(st, tmpn->str);
+			break;
+
+		start:
+			case A64T_REL26:
+				val = rip + A64Signed(v[A64V_IMM26], 26) << 2;
+				break;
+
+			case A64T_REL19:
+				val = rip + A64Signed(v[A64V_IMM19], 19) << 2;
+				break;
+
+			case A64T_REL14:
+				val = rip + A64Signed(v[A64V_IMM14], 14) << 2;
+				break;
+		end:
+			A64AddrPrint(st, val);
+			if (_jmp_dst)
+				*_jmp_dst = val;
+			break;
+
+		case A64T_LIT19:
+			A64AddrPrint(st, rip + A64Signed(v[A64V_IMM19], 19) << 2);
+			break;
+
+		case A64T_ADR:
+			A64AddrPrint(st, rip + A64Signed(v[A64V_ADRHI] << 2 | v[A64V_ADRLO], 21));
+			break;
+
+		case A64T_ADRP:
+			A64AddrPrint(st, rip & ~0xFFF + A64Signed(v[A64V_ADRHI] << 2 | v[A64V_ADRLO], 21) << 12);
+			break;
+
+		case A64T_MEMB:
+			A64MemPrint(st, v[A64V_RN], 0, kind);
+			break;
+
+		case A64T_MEMU:
+			A64MemPrint(st, v[A64V_RN], v[A64V_IMM12] * f->size, kind);
+			break;
+
+		case A64T_MEMS:
+		case A64T_MEMPRE:
+		case A64T_MEMPOST:
+			A64MemPrint(st, v[A64V_RN], A64Signed(v[A64V_IMM9], 9), kind);
+			break;
+
+		case A64T_MEMP:
+		case A64T_MEMPPRE:
+		case A64T_MEMPPOST:
+			A64MemPrint(st, v[A64V_RN], A64Signed(v[A64V_IMM7], 7) * f->size, kind);
+			break;
+
+		case A64T_MEMR:
+			CatPrint(st, "[");
+			A64RegPrint(st, 'X', v[A64V_RN], TRUE);
+			CatPrint(st, ",");
+			if (v[A64V_OPTION] & 1)
+				type = 'X';
+			else
+				type = 'W';
+			A64RegPrint(st, type, v[A64V_RM]);
+			if (v[A64V_OPTION] != A64X_LSL)
+				CatPrint(st, ",%s", A64SimpleFind(a64_extend_table, v[A64V_OPTION]));
+			else if (v[A64V_S])
+				CatPrint(st, ",LSL");
+			if (v[A64V_S])
+				CatPrint(st, " %d", Bsf(f->size));
+			CatPrint(st, "]");
+			break;
+	}
+}
+
+U0 UiA64(U8 *buf, U8 **_rip, I64 *_jmp_dst=NULL, Bool just_ins=FALSE)
+{//Unassembles one AArch64 instruction. See $LK,"Ui",A="MN:Ui"$().
+	I64			 rip = (*_rip)(I64) & ~3, idx, i, v[A64V_NUM], arg[4];
+	U32			 w = *rip(U32 *);
+	U8			*st;
+	CA64Form	*f;
+
+	if (_jmp_dst)
+		*_jmp_dst = -1;
+	*_rip = rip + 4;
+	*buf = 0;
+	if (!just_ins)
+	{
+		if (!IsRaw && PutSrcLink(rip, 1, buf))
+			CatPrint(buf, "\n");
+		CatPrint(buf, "%24tp 0x%08X     ", rip, w);
+	}
+	if ((idx = A64FormFind(w, v)) < 0)
+	{
+		CatPrint(buf, "DU32         0x%08X\n", w);
+		return;
+	}
+	f = &a64_form_table[idx];
+	st = A64Mnemonic(idx);
+	CatPrint(buf, st);
+	arg[0] = f->arg1;
+	arg[1] = f->arg2;
+	arg[2] = f->arg3;
+	arg[3] = f->arg4;
+	for (i = 0; i < f->argc; i++)
+	{
+		if (i)
+			CatPrint(buf, ", ");
+		else
+			CatPrint(buf, "%h*c ", 12 - StrLen(st), ' ');
+		A64ArgPrint(buf, f, arg[i], v, rip, _jmp_dst);
+	}
+	CatPrint(buf, "\n");
+}

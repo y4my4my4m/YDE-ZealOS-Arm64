@@ -149,7 +149,7 @@ U0 ParseVarInit2(CCompCtrl *cc, U8 **_dst, CHashClass *tmpc, CArrayDim *tmpad,
 				if (data_heap)
 					*_base = MAlloc(i);
 				else
-					*_base = MAlloc(i, Fs->code_heap);
+					*_base = MAlloc(i, GlobalsHeap);
 				MemCopy(*_base, st, i);
 				*_dst = *_base + i;
 			}
@@ -192,7 +192,7 @@ U0 ParseVarInit2(CCompCtrl *cc, U8 **_dst, CHashClass *tmpc, CArrayDim *tmpad,
 				if (data_heap)
 					*_base = _b = MAlloc(i);
 				else
-					*_base = _b = MAlloc(i, Fs->code_heap);
+					*_base = _b = MAlloc(i, GlobalsHeap);
 				tmpvi = head.next;
 				while (tmpvi != &head)
 				{
@@ -293,13 +293,7 @@ U0 ParseArrayDims(CCompCtrl *cc, I64 mode, CArrayDim *dim)
 			}
 			tmpad = MAlloc(sizeof(CArrayDim));
 			tmpad->next = NULL;
-			//dim, not &dim: the walk starts at the head itself. &dim is the
-			//parameter's own slot read as a node, whose next field is dim and
-			//whose total_count is the word 16 bytes past the slot, in the
-			//caller's frame. The first pass then multiplied that word by the
-			//dimension. Both forms append to the same place, since dim is
-			//never null here -- the three stores above dereference it.
-			tmpad1 = dim;
+			tmpad1 = dim; //&dim as a node has its total_count in the caller's frame.
 			do
 			{
 				tmpad1->total_count *= j;
@@ -514,7 +508,7 @@ pvl_restart1:
 				_reg = REG_ALLOC;
 				if (Lex(cc) == TK_IDENT)
 				{
-					k = DefineMatch(cc->cur_str, "ST_U64_REGS");
+					k = CompRegPin(cc, cc->cur_str);
 					if (k >= 0)
 					{
 						_reg = k;
@@ -573,7 +567,7 @@ pvl_restart3:
 						LexPush(cc);
 						if (Lex(cc) == TK_IDENT)
 						{
-							k = DefineMatch(cc->cur_str, "ST_U64_REGS");
+							k = CompRegPin(cc, cc->cur_str);
 							if (k >= 0)
 							{
 								tmpm->reg = k;
@@ -619,7 +613,7 @@ pvl_restart3:
 					if (cc->flags & CCF_AOT_COMPILE)
 						tmpm->static_data = MAlloc(k);
 					else
-						tmpm->static_data = MAlloc(k, Fs->code_heap);
+						tmpm->static_data = MAlloc(k, GlobalsHeap);
 					if (cc->flags & CCF_AOT_COMPILE)
 					{
 						tmpm->static_data_rip = cc->aotc->rip;

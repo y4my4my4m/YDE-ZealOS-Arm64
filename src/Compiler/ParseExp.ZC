@@ -940,7 +940,7 @@ pu_ident_but_not_local_var:
 					LexExcept(cc, "Invalid lval at ");
 				tmpc = NULL;
 pu_new_sys_sym:
-				tmpex = CAlloc(sizeof(CHashExport), Fs->code_heap);
+				tmpex = CAlloc(sizeof(CHashExport), GlobalsHeap);
 				tmpex->str = cc->cur_str;
 				cc->cur_str = NULL;
 				if (!cc->htc.local_var_list && *tmpex->str == '@' && tmpex->str[1] == '@')

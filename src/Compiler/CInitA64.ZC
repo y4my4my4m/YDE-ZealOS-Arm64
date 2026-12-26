@@ -2,35 +2,37 @@ CRegModel	 reg_model_x86,
 			 reg_model_a64;
 CRegModel	*reg_model = NULL;
 
-//Cross compile switch.  Set by the AOT target selector, read only through
-//CompRegModelSet so an #exe block inside an A64 unit still gets x86.
+//COCTarget() of the unit being compiled.  An #exe block compiles for the host.
 Bool cmp_target_a64 = FALSE;
 
-//ST_U64_REGS index -> x86 register number.  Identity.
-U8 reg_pin_map_x86[REG_REGS_NUM] = {
-	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-
-//ST_U64_REGS index -> A64 register number.  Every x86 name keeps the register
-//class it had, so a pin that was scratch stays scratch and a pin that was
-//callee-saved stays callee-saved.  SP holds no variable, so RSP maps to
-//REG_NONE and 'reg RSP' behaves as 'noreg'.
+//ST_U64_REGS index -> A64 register number. The scratch names of x86 leave the
+//choice to pass 3: the code generator has its own uses for x0-x17.
 U8 reg_pin_map_a64[REG_REGS_NUM] = {
-	REGA64_X0,	//RAX
-	REGA64_X1,	//RCX
-	REGA64_X2,	//RDX
-	REGA64_X3,	//RBX
+	REG_ALLOC,	//RAX
+	REG_ALLOC,	//RCX
+	REG_ALLOC,	//RDX
+	REG_ALLOC,	//RBX
 	REG_NONE,	//RSP
-	REGA64_X29, //RBP
+	REG_NONE,	//RBP
 	REGA64_X19, //RSI
 	REGA64_X20, //RDI
-	REGA64_X8,	//R8
-	REGA64_X9,	//R9
+	REG_ALLOC,	//R8
+	REG_ALLOC,	//R9
 	REGA64_X21, //R10
 	REGA64_X22, //R11
 	REGA64_X23, //R12
 	REGA64_X24, //R13
 	REGA64_X25, //R14
 	REGA64_X26};//R15
+
+I64 A64Reg(I64 r)
+{//The shared passes name the frame and stack pointer by their x86 numbers.
+	if (r == REG_RBP)
+		return REGA64_FP;
+	if (r == REG_RSP)
+		return REGA64_SP;
+	return r;
+}
 
 U0 CompA64LoadDefines()
 {
@@ -113,7 +115,6 @@ U0 CompA64Init()
 	reg_model_x86.res_reg2			= REG_R8;
 	reg_model_x86.frame_reg 		= REG_RBP;
 	reg_model_x86.stack_reg 		= REG_RSP;
-	reg_model_x86.pin_map			= reg_pin_map_x86;
 	reg_model_x86.regs_dname		= "ST_U64_REGS";
 	CompRegModelMaps(&reg_model_x86);
 
@@ -128,7 +129,6 @@ U0 CompA64Init()
 	reg_model_a64.res_reg2			= REGA64_RES2;
 	reg_model_a64.frame_reg 		= REGA64_FP;
 	reg_model_a64.stack_reg 		= REGA64_SP;
-	reg_model_a64.pin_map			= reg_pin_map_a64;
 	reg_model_a64.regs_dname		= "ST_A64_REGS";
 	CompRegModelMaps(&reg_model_a64);
 
@@ -139,9 +139,8 @@ CRegModel *CompRegModelSet(CCompCtrl *cc)
 {//Returns the previous model.  Nested #exe compiles restore it on the way out.
 	CRegModel *old = reg_model;
 
-	if (cc->flags & CCF_EXE_BLK)
-		reg_model = &reg_model_x86;
-	else if (cmp_target_a64)
+	no_warn cc;
+	if (cmp_target_a64)
 		reg_model = &reg_model_a64;
 	else
 		reg_model = &reg_model_x86;
@@ -149,38 +148,26 @@ CRegModel *CompRegModelSet(CCompCtrl *cc)
 	return old;
 }
 
-I64 CompRegPin(U8 *name)
-{//'reg RAX' pin name -> target register number, -1 if unknown.
+I64 CompRegPin(CCompCtrl *cc, U8 *name)
+{//Register number of the name after 'reg', -1 if it is none. An x86 name works
+//on both targets.
 	I64 k = DefineMatch(name, "ST_U64_REGS");
 
-	if (!reg_model || !reg_model->pin_map)
-	{//Before CompA64Init the ST_U64_REGS index is the register number.
+	if (COCTarget(cc) != TARGET_A64)
 		return k;
-	}
 	if (k >= 0)
-	{
-		return reg_model->pin_map[k];
-	}
-	if (!reg_model->regs_dname)
-	{
-		return -1;
-	}
-	k = DefineMatch(name, reg_model->regs_dname);
-	if (0 <= k < reg_model->regs_num)
-	{
+		return reg_pin_map_a64[k];
+	k = DefineMatch(name, "ST_A64_REGS");
+	if (0 <= k < REGA64_REGS_NUM && k != REG_RSP && k != REG_RBP)
 		return k;
-	}
+
 	return -1;
 }
 
-//Module init. ZealC runs a file's top-level statements when it is included, and
-//nothing else called this: reg_model stayed null and pass 3 dereferenced it the
-//moment a function had a register-variable candidate.
 CompA64Init;
 
 #ifdef TARGET_HOST_A64
-//A #define does not survive the AOT compile into the ZXE. The target compiles
-//StartOS and the /System tree after this module loads, and they select their
-//A64 sources on this.
+//A #define does not survive the AOT compile into the ZXE. Sources compiled on
+//the target select their A64 parts on this one.
 DefineLoad("TARGET_HOST_A64", "");
 #endif

@@ -52,11 +52,11 @@
 #define REGA64_LR			REGA64_X30	//Return address. A64 has no push/pop form for it.
 #define REGA64_STACK		REGA64_SP	//RSP.
 
-//Register classes.  Bit n is register xn.  The six masks partition x0-x30.
+//Register classes.  Bit n is register xn.  The seven masks partition x0-x30.
 #define REGGA64_CLOBBERED			0x0003FDCF	//x0-x3, x6-x8, x10-x17
-//x4 and x5 are held out: the shared passes build frame-relative operands naming
-//REG_RSP and REG_RBP, which are 4 and 5, and A64Reg turns those into SP and x29.
-//Allocating them would put two different values in one register.
+//Never allocated: 4 and 5 are REG_RSP and REG_RBP in the operands the shared
+//passes build, and A64Reg makes SP and x29 of them.
+#define REGGA64_ALIASED 			0x00000030	//x4, x5
 #define REGGA64_STACK_TMP			0x00000200	//x9
 //x27 and x28 are reserved, not allocated: CExcept has eight callee-saved slots
 //and _SAVE_EXCEPT_REGS fills them from x19-x26, so anything the allocator put in
@@ -78,7 +78,7 @@
 //x9 is bit 9 so Bsf(REGG_STACK_TMP) and the OptPass6 assert hold on both
 //targets.
 #assert REGGA64_STACK_TMP == REGG_STACK_TMP
-#assert (REGGA64_CLOBBERED | REGGA64_STACK_TMP | REGGA64_RESERVED | REGGA64_LOCAL_VARS | REGGA64_LOCAL_NON_PTR_VARS | REGGA64_SAVED) == 0x7FFFFFFF
+#assert (REGGA64_CLOBBERED | REGGA64_ALIASED | REGGA64_STACK_TMP | REGGA64_RESERVED | REGGA64_LOCAL_VARS | REGGA64_LOCAL_NON_PTR_VARS | REGGA64_SAVED) == 0x7FFFFFFF
 #assert (REGGA64_CLOBBERED & REGGA64_LOCAL_VARS) == 0
 #assert (REGGA64_LOCAL_VARS & REGGA64_SAVED) == 0
 
@@ -126,8 +126,7 @@ public class CRegModel
 		 stack_reg;
 	U8	*to_reg_vars_map,
 		*non_ptr_vars_map,
-		*pin_map,		//ST_U64_REGS index -> target register number
-		*regs_dname;	//DefineList name for %Z display and native pin names
+		*regs_dname;	//DefineList name for %Z
 };
 
 

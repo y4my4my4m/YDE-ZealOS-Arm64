@@ -348,6 +348,9 @@ U0 CompFixUpJITAsm(CCompCtrl *cc, CAOT *tmpaot)
 		tmpie = tmpie1;
 	}
 	Free(str);
+#ifdef TARGET_HOST_A64
+	CodeSync(rip2, tmpaot->aot_U8s);
+#endif
 	if (!cc->aot_depth && Bt(&cc->opts, OPTf_TRACE))
 		Un(rip2, tmpaot->aot_U8s, 64);
 	QueueRemove(tmpaot);
@@ -810,6 +813,9 @@ U0 CInit()
 	AsmHashLoad;
 	A64HashLoad;
 	UAsmHashLoad;
+#ifdef TARGET_HOST_A64
+	UAsmA64Load;
+#endif
 }
 
 CInit;

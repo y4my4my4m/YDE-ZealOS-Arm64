@@ -190,11 +190,7 @@ U0 ParseFun(CCompCtrl *cc, CHashClass *tmp_return, U8 *name, I64 fsp_flags)
 	if (cc->flags & CCF_AOT_COMPILE)
 	{
 		if (COCTarget(cc) == TARGET_A64)
-		{//Instructions are words. Code and data share the AOT buffer, so a global
-		//of an odd size leaves rip unaligned and the next function starts mid
-		//word: DriveTextAttrGet landed at 0x43B6B, one byte into drv_text_attr.
-			A64CodeAlign(cc);
-		}
+			A64CodeAlign(cc); //Globals of odd size leave rip unaligned.
 		cc->htc.fun->exe_addr = cc->aotc->rip;
 		cc->htc.fun->type |= HTF_EXPORT | HTF_RESOLVE;
 		r = COCCompile(cc, &size, &cc->htc.fun->debug_info, NULL);
@@ -353,7 +349,7 @@ U0 ParseGlobalVarList(CCompCtrl *cc, I64 saved_mode, CHashClass *saved_tmpc, I64
 					}
 					else
 					{
-						tmpg = CAlloc(sizeof(CHashGlobalVar), Fs->code_heap);
+						tmpg = CAlloc(sizeof(CHashGlobalVar), GlobalsHeap);
 						tmpg->data_addr = val;
 						tmpg->type = HTT_GLOBAL_VAR;
 					}
@@ -383,8 +379,11 @@ U0 ParseGlobalVarList(CCompCtrl *cc, I64 saved_mode, CHashClass *saved_tmpc, I64
 					}
 					else
 					{
-						tmpg = CAlloc(sizeof(CHashGlobalVar), Fs->code_heap);
+						tmpg = CAlloc(sizeof(CHashGlobalVar), GlobalsHeap);
 						tmpg->type = HTT_GLOBAL_VAR | HTF_UNRESOLVED;
+						//Stays unresolved: a definition further on takes over the address.
+						if (tmpex && tmpex->type & HTT_GLOBAL_VAR)
+							tmpg->data_addr = tmpex(CHashGlobalVar *)->data_addr;
 					}
 					break;
 
@@ -431,14 +430,14 @@ U0 ParseGlobalVarList(CCompCtrl *cc, I64 saved_mode, CHashClass *saved_tmpc, I64
 					{
 						if (Bt(&cc->opts, OPTf_GLOBALS_ON_DATA_HEAP))
 						{
-							tmpg = CAlloc(sizeof(CHashGlobalVar), Fs->code_heap);
+							tmpg = CAlloc(sizeof(CHashGlobalVar), GlobalsHeap);
 							tmpg->data_addr = MAlloc(j);
 							tmpg->flags = GVF_DATA_HEAP;
 						}
 						else
 						{
-							tmpg = CAlloc(sizeof(CHashGlobalVar), Fs->code_heap);
-							tmpg->data_addr = MAlloc(j, Fs->code_heap);
+							tmpg = CAlloc(sizeof(CHashGlobalVar), GlobalsHeap);
+							tmpg->data_addr = MAlloc(j, GlobalsHeap);
 						}
 						tmpg->type = HTT_GLOBAL_VAR;
 						if (tmpex && tmpex->type & HTT_GLOBAL_VAR && tmpex->type & HTF_UNRESOLVED &&

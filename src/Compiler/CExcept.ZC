@@ -157,6 +157,13 @@ U0 ICClassPut(CHashClass *c)
 	'' CH_SPACE;
 }
 
+U0 ICRegPut(I64 r)
+{
+	if (cmp_target_a64)
+		r = A64Reg(r);
+	"%Z", r, reg_model->regs_dname;
+}
+
 U0 ICArgPut(CICArg *a, I64 type_pointed_to)
 {
 	if (type_pointed_to)
@@ -175,11 +182,13 @@ U0 ICArgPut(CICArg *a, I64 type_pointed_to)
 			break;
 
 		case MDf_REG:
-			"%Z", a->reg, "ST_U64_REGS";
+			ICRegPut(a->reg);
 			break;
 
 		case MDf_DISP:
-			"%X[%Z]", a->disp, a->reg, "ST_U64_REGS";
+			"%X[", a->disp;
+			ICRegPut(a->reg);
+			']';
 			break;
 
 		case MDf_RIP_DISP32:
@@ -192,8 +201,12 @@ U0 ICArgPut(CICArg *a, I64 type_pointed_to)
 			if (a->reg == REG_RIP)
 				'[';
 			else
-				"[%Z+", a->reg & 15, "ST_U64_REGS";
-			"%Z", a->reg >> 8 & 15, "ST_U64_REGS";
+			{
+				'[';
+				ICRegPut(a->reg & 31);
+				'+';
+			}
+			ICRegPut(a->reg >> 8 & 31);
 			switch (a->reg >> 14)
 			{
 				case 0:	"]";	break;

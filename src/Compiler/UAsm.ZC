@@ -294,6 +294,13 @@ U0 Ui(U8 *buf, U8 **_rip, I64 seg_size=64, I64 *_jmp_dst=NULL, Bool just_ins=FAL
 	U8			*rip = *_rip, *ptr, *reloced_arg1_st, *reloced_arg2_st, *bin_data_area1, *bin_data_area2,
 				 line1[512], line2[512], buf2[512], arg1_st[512], arg2_st[512], arg3_st[512], seg_overrides[32];
 
+#ifdef TARGET_HOST_A64
+	if (seg_size == 64)
+	{
+		UiA64(buf, _rip, _jmp_dst, just_ins);
+		return;
+	}
+#endif
 	if (_jmp_dst)
 		*_jmp_dst = -1;
 	if (seg_size == 16)

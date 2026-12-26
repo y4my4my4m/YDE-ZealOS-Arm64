@@ -37,8 +37,6 @@ relative to the branch itself.
 #define A64C_LE 	13
 #define A64C_AL 	14
 
-//option field of the register-offset load/store.
-
 //System registers, o0:op1:CRn:CRm:op2 packed into 16 bits as MRS/MSR take it.
 #define A64SR_NZCV				0x5A10
 #define A64SR_TPIDR_EL1 		0x4684
@@ -161,6 +159,11 @@ I64 A64CmpImm(I64 rn, I64 imm12, I64 sf=1, I64 sh=0)
 	return A64SubsImm(A64R_XZR, rn, imm12, sf, sh);
 }
 
+I64 A64CmnImm(I64 rn, I64 imm12, I64 sf=1, I64 sh=0)
+{//ADDS XZR,Rn,#imm12.
+	return A64AddsImm(A64R_XZR, rn, imm12, sf, sh);
+}
+
 //--- Add/sub shifted register ----------------------------------------------
 
 I64 A64AddSubReg(I64 op, I64 s, I64 rd, I64 rn, I64 rm, I64 sf, I64 shift, I64 imm6)
@@ -182,6 +185,16 @@ I64 A64AddsReg(I64 rd, I64 rn, I64 rm, I64 sf=1, I64 shift=0, I64 imm6=0)
 I64 A64SubReg(I64 rd, I64 rn, I64 rm, I64 sf=1, I64 shift=0, I64 imm6=0)
 {
 	return A64AddSubReg(1, 0, rd, rn, rm, sf, shift, imm6);
+}
+
+I64 A64AddExt(I64 rd, I64 rn, I64 rm)
+{//ADD Xd|SP,Xn|SP,Xm,UXTX. The shifted-register form reads register 31 as XZR.
+	return 0x8B206000 | (rm << 16) | (rn << 5) | rd;
+}
+
+I64 A64SubExt(I64 rd, I64 rn, I64 rm)
+{//SUB Xd|SP,Xn|SP,Xm,UXTX.
+	return 0xCB206000 | (rm << 16) | (rn << 5) | rd;
 }
 
 I64 A64SubsReg(I64 rd, I64 rn, I64 rm, I64 sf=1, I64 shift=0, I64 imm6=0)
@@ -588,9 +601,8 @@ I64 A64StrPost(I64 rt, I64 rn, I64 imm9, I64 sz=8)
 
 I64 A64LdstUnscaled(I64 sz, I64 opc, I64 rt, I64 rn, I64 imm9)
 {//size|111|V|00|opc|0|imm9|00|Rn|Rt. Indexed form with idx=00, no writeback.
-//imm9 is a signed byte count and is not scaled. ZealC locals live at negative
-//displacements from the frame pointer (ParseVar.ZC:673-681), so the scaled
-//unsigned form cannot address them.
+//imm9 is a signed byte count and is not scaled. Locals are at negative
+//displacements from the frame pointer, out of reach of the scaled form.
 	I64 size_field = A64LsSize(sz);
 
 	if (imm9 < -256 || imm9 > 255)

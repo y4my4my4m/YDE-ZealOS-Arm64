@@ -34,7 +34,10 @@
 #define A64V_B5 		25
 #define A64V_B40		26
 #define A64V_SH12		27
-#define A64V_NUM		28
+#define A64V_IMM3		28
+#define A64V_NZCV		29
+#define A64V_IMM5		30
+#define A64V_NUM		31
 
 //Operand kinds
 #define A64T_NONE		0
@@ -91,7 +94,13 @@
 #define A64T_MEMPPRE	51
 #define A64T_MEMPPOST	52
 #define A64T_MEMB		53
-#define A64T_NUM		54
+#define A64T_EXTX		54
+#define A64T_EXTW		55
+#define A64T_NZCV		56
+#define A64T_IMM5		57
+#define A64T_DA 		58
+#define A64T_DT2		59
+#define A64T_NUM		60
 
 //Parsed operand classes
 #define A64AC_NONE		0
@@ -145,6 +154,7 @@
 #define A64F_NONE		0x0000
 #define A64F_INV_COND	0x0001	//CSET/CSETM encode the inverse condition
 #define A64F_SECOND 	0x0002	//also emit pad, as a second word after base
+#define A64F_ASM_ONLY	0x0004	//x86 name or second spelling; the unassembler skips it
 
 #define A64_NOREG		(-1)
 
@@ -231,9 +241,12 @@ CA64Field a64_field_table[A64V_NUM] = {
 	{31,  1},	//A64V_B5
 	{19,  5},	//A64V_B40
 	{22,  1},	//A64V_SH12
+	{10,  3},	//A64V_IMM3
+	{ 0,  4},	//A64V_NZCV
+	{16,  5},	//A64V_IMM5
 };
 
-#define A64_FORMS_NUM	311
+#define A64_FORMS_NUM	413
 
 CA64Form a64_form_table[A64_FORMS_NUM] = {
 //	 mnemonic	base		flags			size argc arg1		arg2		arg3		arg4	 pad
@@ -266,6 +279,8 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x8B000000, A64F_NONE,		0,	4, A64T_XD,		A64T_XN,	A64T_XM,	A64T_SHIFT,	0},
 	{NULL,		0x0B000000, A64F_NONE,		0,	3, A64T_WD,		A64T_WN,	A64T_WM,	0,			0},
 	{NULL,		0x0B000000, A64F_NONE,		0,	4, A64T_WD,		A64T_WN,	A64T_WM,	A64T_SHIFT,	0},
+	{NULL,		0x8B200000, A64F_NONE,		0,	4, A64T_XDSP,	A64T_XNSP,	A64T_XM,	A64T_EXTX,	0},
+	{NULL,		0x8B200000, A64F_NONE,		0,	4, A64T_XDSP,	A64T_XNSP,	A64T_WM,	A64T_EXTW,	0},
 	{"ADDS",	0xB1000000, A64F_NONE,		0,	3, A64T_XD,		A64T_XNSP,	A64T_IMM12,	0,			0},
 	{NULL,		0x31000000, A64F_NONE,		0,	3, A64T_WD,		A64T_WNSP,	A64T_IMM12,	0,			0},
 	{NULL,		0xAB000000, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
@@ -278,6 +293,8 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0xCB000000, A64F_NONE,		0,	4, A64T_XD,		A64T_XN,	A64T_XM,	A64T_SHIFT,	0},
 	{NULL,		0x4B000000, A64F_NONE,		0,	3, A64T_WD,		A64T_WN,	A64T_WM,	0,			0},
 	{NULL,		0x4B000000, A64F_NONE,		0,	4, A64T_WD,		A64T_WN,	A64T_WM,	A64T_SHIFT,	0},
+	{NULL,		0xCB200000, A64F_NONE,		0,	4, A64T_XDSP,	A64T_XNSP,	A64T_XM,	A64T_EXTX,	0},
+	{NULL,		0xCB200000, A64F_NONE,		0,	4, A64T_XDSP,	A64T_XNSP,	A64T_WM,	A64T_EXTW,	0},
 	{"SUBS",	0xF1000000, A64F_NONE,		0,	3, A64T_XD,		A64T_XNSP,	A64T_IMM12,	0,			0},
 	{NULL,		0x71000000, A64F_NONE,		0,	3, A64T_WD,		A64T_WNSP,	A64T_IMM12,	0,			0},
 	{NULL,		0xEB000000, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
@@ -346,6 +363,12 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x1AC00C00, A64F_NONE,		0,	3, A64T_WD,		A64T_WN,	A64T_WM,	0,			0},
 	{"UDIV",	0x9AC00800, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
 	{NULL,		0x1AC00800, A64F_NONE,		0,	3, A64T_WD,		A64T_WN,	A64T_WM,	0,			0},
+	{"SMULH",	0x9B407C00, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
+	{"UMULH",	0x9BC07C00, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
+	{"ADC",		0x9A000000, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
+	{"ADCS",	0xBA000000, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
+	{"SBC",		0xDA000000, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
+	{"SBCS",	0xFA000000, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
 
 	//Register shift first; the immediate form differs only in operand class.
 	{"LSL", 	0x9AC02000, A64F_NONE,		0,	3, A64T_XD,		A64T_XN,	A64T_XM,	0,			0},
@@ -368,6 +391,11 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x13000000, A64F_NONE,		0,	4, A64T_WD,		A64T_WN,	A64T_IMMR,	A64T_IMMS,	0},
 	{"BFM", 	0xB3400000, A64F_NONE,		0,	4, A64T_XD,		A64T_XN,	A64T_IMMR,	A64T_IMMS,	0},
 	{NULL,		0x33000000, A64F_NONE,		0,	4, A64T_WD,		A64T_WN,	A64T_IMMR,	A64T_IMMS,	0},
+	{"SXTB",	0x93401C00, A64F_NONE,		0,	2, A64T_XD,		A64T_WN,	0,			0,			0},
+	{"SXTH",	0x93403C00, A64F_NONE,		0,	2, A64T_XD,		A64T_WN,	0,			0,			0},
+	{"SXTW",	0x93407C00, A64F_NONE,		0,	2, A64T_XD,		A64T_WN,	0,			0,			0},
+	{"UXTB",	0x53001C00, A64F_NONE,		0,	2, A64T_WD,		A64T_WN,	0,			0,			0},
+	{"UXTH",	0x53003C00, A64F_NONE,		0,	2, A64T_WD,		A64T_WN,	0,			0,			0},
 
 	{"CLZ", 	0xDAC01000, A64F_NONE,		0,	2, A64T_XD,		A64T_XN,	0,			0,			0},
 	{NULL,		0x5AC01000, A64F_NONE,		0,	2, A64T_WD,		A64T_WN,	0,			0,			0},
@@ -391,6 +419,10 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x1A9F07E0, A64F_INV_COND,	0,	2, A64T_WD,		A64T_COND,	0,			0,			0},
 	{"CSETM",	0xDA9F03E0, A64F_INV_COND,	0,	2, A64T_XD,		A64T_COND,	0,			0,			0},
 	{NULL,		0x5A9F03E0, A64F_INV_COND,	0,	2, A64T_WD,		A64T_COND,	0,			0,			0},
+	{"CCMP",	0xFA400000, A64F_NONE,		0,	4, A64T_XN,		A64T_XM,	A64T_NZCV,	A64T_COND,	0},
+	{NULL,		0x7A400000, A64F_NONE,		0,	4, A64T_WN,		A64T_WM,	A64T_NZCV,	A64T_COND,	0},
+	{NULL,		0xFA400800, A64F_NONE,		0,	4, A64T_XN,		A64T_IMM5,	A64T_NZCV,	A64T_COND,	0},
+	{NULL,		0x7A400800, A64F_NONE,		0,	4, A64T_WN,		A64T_IMM5,	A64T_NZCV,	A64T_COND,	0},
 
 	{"B",		0x14000000, A64F_NONE,		0,	1, A64T_REL26,	0,			0,			0,			0},
 	{"BL",		0x94000000, A64F_NONE,		0,	1, A64T_REL26,	0,			0,			0,			0},
@@ -438,6 +470,16 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x18000000, A64F_NONE,		0,	2, A64T_WD,		A64T_LIT19,	0,			0,			0},
 	{NULL,		0xFD400000, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0xBD400000, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMU,	0,			0,			0},
+	{NULL,		0xFC400C00, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMPRE, 0,			0,			0},
+	{NULL,		0xFC400400, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMPOST, 0,		0,			0},
+	{NULL,		0xFC600800, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0xBC400C00, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMPRE, 0,			0,			0},
+	{NULL,		0xBC400400, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMPOST, 0,		0,			0},
+	{NULL,		0xBC600800, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0xF8400000, A64F_ASM_ONLY,	8,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xB8400000, A64F_ASM_ONLY,	4,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xFC400000, A64F_ASM_ONLY,	8,	2, A64T_DD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xBC400000, A64F_ASM_ONLY,	4,	2, A64T_SD,		A64T_MEMS,	0,			0,			0},
 	{"STR", 	0xF9000000, A64F_NONE,		8,	2, A64T_XD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0xF8000C00, A64F_NONE,		8,	2, A64T_XD,		A64T_MEMPRE,0,			0,			0},
 	{NULL,		0xF8000400, A64F_NONE,		8,	2, A64T_XD,		A64T_MEMPOST,0,			0,			0},
@@ -448,32 +490,70 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0xB8200800, A64F_NONE,		4,	2, A64T_WD,		A64T_MEMR,	0,			0,			0},
 	{NULL,		0xFD000000, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0xBD000000, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMU,	0,			0,			0},
+	{NULL,		0xFC000C00, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMPRE, 0,			0,			0},
+	{NULL,		0xFC000400, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMPOST, 0,		0,			0},
+	{NULL,		0xFC200800, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0xBC000C00, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMPRE, 0,			0,			0},
+	{NULL,		0xBC000400, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMPOST, 0,		0,			0},
+	{NULL,		0xBC200800, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0xF8000000, A64F_ASM_ONLY,	8,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xB8000000, A64F_ASM_ONLY,	4,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xFC000000, A64F_ASM_ONLY,	8,	2, A64T_DD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xBC000000, A64F_ASM_ONLY,	4,	2, A64T_SD,		A64T_MEMS,	0,			0,			0},
 	{"LDRB",	0x39400000, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0x38400C00, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMPRE,0,			0,			0},
 	{NULL,		0x38400400, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMPOST,0,			0,			0},
 	{NULL,		0x38600800, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0x38400000, A64F_ASM_ONLY,	1,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
 	{"STRB",	0x39000000, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0x38000C00, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMPRE,0,			0,			0},
 	{NULL,		0x38000400, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMPOST,0,			0,			0},
 	{NULL,		0x38200800, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0x38000000, A64F_ASM_ONLY,	1,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
 	{"LDRH",	0x79400000, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0x78400C00, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMPRE,0,			0,			0},
 	{NULL,		0x78400400, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMPOST,0,			0,			0},
 	{NULL,		0x78600800, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0x78400000, A64F_ASM_ONLY,	2,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
 	{"STRH",	0x79000000, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0x78000C00, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMPRE,0,			0,			0},
 	{NULL,		0x78000400, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMPOST,0,			0,			0},
 	{NULL,		0x78200800, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0x78000000, A64F_ASM_ONLY,	2,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
 	{"LDRSW",	0xB9800000, A64F_NONE,		4,	2, A64T_XD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0xB8A00800, A64F_NONE,		4,	2, A64T_XD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0xB8800C00, A64F_NONE,		4,	2, A64T_XD,		A64T_MEMPRE, 0,			0,			0},
+	{NULL,		0xB8800400, A64F_NONE,		4,	2, A64T_XD,		A64T_MEMPOST, 0,		0,			0},
+	{NULL,		0xB8800000, A64F_ASM_ONLY,	4,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
 	{"LDRSB",	0x39800000, A64F_NONE,		1,	2, A64T_XD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0x39C00000, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMU,	0,			0,			0},
+	{NULL,		0x38A00800, A64F_NONE,		1,	2, A64T_XD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0x38E00800, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0x38800000, A64F_ASM_ONLY,	1,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0x38C00000, A64F_ASM_ONLY,	1,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
 	{"LDRSH",	0x79800000, A64F_NONE,		2,	2, A64T_XD,		A64T_MEMU,	0,			0,			0},
 	{NULL,		0x79C00000, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMU,	0,			0,			0},
+	{NULL,		0x78A00800, A64F_NONE,		2,	2, A64T_XD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0x78E00800, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMR,	0,			0,			0},
+	{NULL,		0x78800000, A64F_ASM_ONLY,	2,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0x78C00000, A64F_ASM_ONLY,	2,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
 	{"LDUR",	0xF8400000, A64F_NONE,		8,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
 	{NULL,		0xB8400000, A64F_NONE,		4,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xFC400000, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xBC400000, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMS,	0,			0,			0},
 	{"STUR",	0xF8000000, A64F_NONE,		8,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
 	{NULL,		0xB8000000, A64F_NONE,		4,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xFC000000, A64F_NONE,		8,	2, A64T_DD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0xBC000000, A64F_NONE,		4,	2, A64T_SD,		A64T_MEMS,	0,			0,			0},
+	{"LDURB",	0x38400000, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{"STURB",	0x38000000, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{"LDURH",	0x78400000, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{"STURH",	0x78000000, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{"LDURSB",	0x38800000, A64F_NONE,		1,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0x38C00000, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{"LDURSH",	0x78800000, A64F_NONE,		2,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
+	{NULL,		0x78C00000, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMS,	0,			0,			0},
+	{"LDURSW",	0xB8800000, A64F_NONE,		4,	2, A64T_XD,		A64T_MEMS,	0,			0,			0},
 
 	{"STP", 	0xA9000000, A64F_NONE,		8,	3, A64T_XD,		A64T_XT2,	A64T_MEMP,	0,			0},
 	{NULL,		0xA9800000, A64F_NONE,		8,	3, A64T_XD,		A64T_XT2,	A64T_MEMPPRE, 0,		0},
@@ -481,12 +561,18 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x29000000, A64F_NONE,		4,	3, A64T_WD,		A64T_WT2,	A64T_MEMP,	0,			0},
 	{NULL,		0x29800000, A64F_NONE,		4,	3, A64T_WD,		A64T_WT2,	A64T_MEMPPRE, 0,		0},
 	{NULL,		0x28800000, A64F_NONE,		4,	3, A64T_WD,		A64T_WT2,	A64T_MEMPPOST, 0,		0},
+	{NULL,		0x6D000000, A64F_NONE,		8,	3, A64T_DD,		A64T_DT2,	A64T_MEMP,	0,			0},
+	{NULL,		0x6D800000, A64F_NONE,		8,	3, A64T_DD,		A64T_DT2,	A64T_MEMPPRE, 0,		0},
+	{NULL,		0x6C800000, A64F_NONE,		8,	3, A64T_DD,		A64T_DT2,	A64T_MEMPPOST, 0,		0},
 	{"LDP", 	0xA9400000, A64F_NONE,		8,	3, A64T_XD,		A64T_XT2,	A64T_MEMP,	0,			0},
 	{NULL,		0xA9C00000, A64F_NONE,		8,	3, A64T_XD,		A64T_XT2,	A64T_MEMPPRE, 0,		0},
 	{NULL,		0xA8C00000, A64F_NONE,		8,	3, A64T_XD,		A64T_XT2,	A64T_MEMPPOST, 0,		0},
 	{NULL,		0x29400000, A64F_NONE,		4,	3, A64T_WD,		A64T_WT2,	A64T_MEMP,	0,			0},
 	{NULL,		0x29C00000, A64F_NONE,		4,	3, A64T_WD,		A64T_WT2,	A64T_MEMPPRE, 0,		0},
 	{NULL,		0x28C00000, A64F_NONE,		4,	3, A64T_WD,		A64T_WT2,	A64T_MEMPPOST, 0,		0},
+	{NULL,		0x6D400000, A64F_NONE,		8,	3, A64T_DD,		A64T_DT2,	A64T_MEMP,	0,			0},
+	{NULL,		0x6DC00000, A64F_NONE,		8,	3, A64T_DD,		A64T_DT2,	A64T_MEMPPRE, 0,		0},
+	{NULL,		0x6CC00000, A64F_NONE,		8,	3, A64T_DD,		A64T_DT2,	A64T_MEMPPOST, 0,		0},
 
 	{"LDXR",	0xC85F7C00, A64F_NONE,		8,	2, A64T_XD,		A64T_MEMB,	0,			0,			0},
 	{NULL,		0x885F7C00, A64F_NONE,		4,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
@@ -496,6 +582,22 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x88007C00, A64F_NONE,		4,	3, A64T_WS,		A64T_WD,	A64T_MEMB,	0,			0},
 	{"STLXR",	0xC800FC00, A64F_NONE,		8,	3, A64T_WS,		A64T_XD,	A64T_MEMB,	0,			0},
 	{NULL,		0x8800FC00, A64F_NONE,		4,	3, A64T_WS,		A64T_WD,	A64T_MEMB,	0,			0},
+	{"LDXRB",	0x085F7C00, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
+	{"LDXRH",	0x485F7C00, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
+	{"LDAXRB",	0x085FFC00, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
+	{"LDAXRH",	0x485FFC00, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
+	{"STXRB",	0x08007C00, A64F_NONE,		1,	3, A64T_WS,		A64T_WD,	A64T_MEMB,	0,			0},
+	{"STXRH",	0x48007C00, A64F_NONE,		2,	3, A64T_WS,		A64T_WD,	A64T_MEMB,	0,			0},
+	{"STLXRB",	0x0800FC00, A64F_NONE,		1,	3, A64T_WS,		A64T_WD,	A64T_MEMB,	0,			0},
+	{"STLXRH",	0x4800FC00, A64F_NONE,		2,	3, A64T_WS,		A64T_WD,	A64T_MEMB,	0,			0},
+	{"LDAR",	0xC8DFFC00, A64F_NONE,		8,	2, A64T_XD,		A64T_MEMB,	0,			0,			0},
+	{NULL,		0x88DFFC00, A64F_NONE,		4,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
+	{"LDARB",	0x08DFFC00, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
+	{"LDARH",	0x48DFFC00, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
+	{"STLR",	0xC89FFC00, A64F_NONE,		8,	2, A64T_XD,		A64T_MEMB,	0,			0,			0},
+	{NULL,		0x889FFC00, A64F_NONE,		4,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
+	{"STLRB",	0x089FFC00, A64F_NONE,		1,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
+	{"STLRH",	0x489FFC00, A64F_NONE,		2,	2, A64T_WD,		A64T_MEMB,	0,			0,			0},
 
 	{"MRS", 	0xD5300000, A64F_NONE,		0,	2, A64T_XD,		A64T_SYSREG,0,			0,			0},
 	{"MSR", 	0xD5100000, A64F_NONE,		0,	2, A64T_SYSREG,	A64T_XD,	0,			0,			0},
@@ -504,31 +606,24 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{"WFE", 	0xD503205F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 	{"SEV", 	0xD503209F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 	{"ISB", 	0xD5033FDF, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+	{"CLREX",	0xD5033F5F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+	{"YIELD",	0xD503203F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 	{"ERET",	0xD69F03E0, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
 
-//x86 mnemonics ZealC accepts as bare statements outside any asm block: 500 of
-//them across 48 kernel and system sources. Aliasing them here assembles those
-//sources for A64 unchanged.
-//
-//PUSHFD/POPFD carry the interrupt state across a critical section, which on
-//AArch64 is DAIF. x14 is outside A64Reg's image, so no allocated value is
-//clobbered, and the 16-byte push keeps SP aligned for SCTLR_EL1.SA.
-//
-//CLD is a NOP: AArch64 has no direction flag, its loads and stores only ascend.
-//MOV_RAX_CR2 reads the faulting address, which is FAR_EL1, into x0 = RAX.
-//WBINVD becomes DSB SY. AArch64 has no clean-and-invalidate-all instruction; a
-//real flush walks the cache levels by set and way, so this orders memory but
-//does not write back.
-	{"CLI",		0xD50342DF, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
-	{"STI",		0xD50342FF, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
-	{"PAUSE",	0xD503203F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
-	{"HLT",		0xD503207F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
-	{"IRET",	0xD69F03E0, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
-	{"PUSHFD",	0xD53B422E, A64F_SECOND,	0,	0, 0,			0,			0,			0,			0xF81F0FEE},
-	{"POPFD",	0xF84107EE, A64F_SECOND,	0,	0, 0,			0,			0,			0,			0xD51B422E},
-	{"CLD",		0xD503201F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
-	{"MOV_RAX_CR2",	0xD5386000, A64F_NONE,	0,	0, 0,			0,			0,			0,			0},
-	{"WBINVD",	0xD5033F9F, A64F_NONE,		0,	0, 0,			0,			0,			0,			0},
+//x86 mnemonics the shared sources use as bare statements.
+//PUSHFD and POPFD carry DAIF, through x14, which A64Reg never hands out.
+//CLD is a NOP, there is no direction flag. MOV_RAX_CR2 reads FAR_EL1 into x0.
+//WBINVD is DSB SY: it orders memory but writes nothing back.
+	{"CLI",		0xD50342DF, A64F_ASM_ONLY,	0,	0, 0,			0,			0,			0,			0},
+	{"STI",		0xD50342FF, A64F_ASM_ONLY,	0,	0, 0,			0,			0,			0,			0},
+	{"PAUSE",	0xD503203F, A64F_ASM_ONLY,	0,	0, 0,			0,			0,			0,			0},
+	{"HLT",		0xD503207F, A64F_ASM_ONLY,	0,	0, 0,			0,			0,			0,			0},
+	{"IRET",	0xD69F03E0, A64F_ASM_ONLY,	0,	0, 0,			0,			0,			0,			0},
+	{"PUSHFD",	0xD53B422E, A64F_ASM_ONLY | A64F_SECOND, 0,	0, 0,			0,			0,			0,			0xF81F0FEE},
+	{"POPFD",	0xF84107EE, A64F_ASM_ONLY | A64F_SECOND, 0,	0, 0,			0,			0,			0,			0xD51B422E},
+	{"CLD",		0xD503201F, A64F_ASM_ONLY,	0,	0, 0,			0,			0,			0,			0},
+	{"MOV_RAX_CR2",	0xD5386000, A64F_ASM_ONLY, 0,	0, 0,			0,			0,			0,			0},
+	{"WBINVD",	0xD5033F9F, A64F_ASM_ONLY,	0,	0, 0,			0,			0,			0,			0},
 	{"DMB", 	0xD50330BF, A64F_NONE,		0,	1, A64T_IMM4,	0,			0,			0,			0},
 	{"DSB", 	0xD503309F, A64F_NONE,		0,	1, A64T_IMM4,	0,			0,			0,			0},
 	{"DAIFSET",	0xD50340DF, A64F_NONE,		0,	1, A64T_IMM4,	0,			0,			0,			0},
@@ -542,6 +637,7 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0xD508001F, A64F_NONE,		0,	1, A64T_SYSOP,	0,			0,			0,			0},
 	{"TLBI",	0xD5080000, A64F_NONE,		0,	2, A64T_SYSOP,	A64T_XD,	0,			0,			0},
 	{NULL,		0xD508001F, A64F_NONE,		0,	1, A64T_SYSOP,	0,			0,			0,			0},
+	{"AT",		0xD5080000, A64F_NONE,		0,	2, A64T_SYSOP,	A64T_XD,	0,			0,			0},
 
 	{"FMOV",	0x1E604000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
 	{NULL,		0x9E670000, A64F_NONE,		0,	2, A64T_DD,		A64T_XN,	0,			0,			0},
@@ -559,6 +655,12 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x1E201800, A64F_NONE,		0,	3, A64T_SD,		A64T_SN,	A64T_SM,	0,			0},
 	{"FCMP",	0x1E602000, A64F_NONE,		0,	2, A64T_DN,		A64T_DM,	0,			0,			0},
 	{NULL,		0x1E202000, A64F_NONE,		0,	2, A64T_SN,		A64T_SM,	0,			0,			0},
+	{"FCSEL",	0x1E600C00, A64F_NONE,		0,	4, A64T_DD,		A64T_DN,	A64T_DM,	A64T_COND,	0},
+	{NULL,		0x1E200C00, A64F_NONE,		0,	4, A64T_SD,		A64T_SN,	A64T_SM,	A64T_COND,	0},
+	{"FMIN",	0x1E605800, A64F_NONE,		0,	3, A64T_DD,		A64T_DN,	A64T_DM,	0,			0},
+	{"FMAX",	0x1E604800, A64F_NONE,		0,	3, A64T_DD,		A64T_DN,	A64T_DM,	0,			0},
+	{"FMADD",	0x1F400000, A64F_NONE,		0,	4, A64T_DD,		A64T_DN,	A64T_DM,	A64T_DA,	0},
+	{"FMSUB",	0x1F408000, A64F_NONE,		0,	4, A64T_DD,		A64T_DN,	A64T_DM,	A64T_DA,	0},
 	{"FNEG",	0x1E614000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
 	{NULL,		0x1E214000, A64F_NONE,		0,	2, A64T_SD,		A64T_SN,	0,			0,			0},
 	{"FABS",	0x1E60C000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
@@ -569,6 +671,8 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{"FRINTZ",	0x1E65C000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
 	{"FSQRT",	0x1E61C000, A64F_NONE,		0,	2, A64T_DD,		A64T_DN,	0,			0,			0},
 	{NULL,		0x1E21C000, A64F_NONE,		0,	2, A64T_SD,		A64T_SN,	0,			0,			0},
+	{"FCVT",	0x1E22C000, A64F_NONE,		0,	2, A64T_DD,		A64T_SN,	0,			0,			0},
+	{NULL,		0x1E624000, A64F_NONE,		0,	2, A64T_SD,		A64T_DN,	0,			0,			0},
 	{"SCVTF",	0x9E620000, A64F_NONE,		0,	2, A64T_DD,		A64T_XN,	0,			0,			0},
 	{NULL,		0x1E620000, A64F_NONE,		0,	2, A64T_DD,		A64T_WN,	0,			0,			0},
 	{NULL,		0x9E220000, A64F_NONE,		0,	2, A64T_SD,		A64T_XN,	0,			0,			0},
@@ -577,6 +681,8 @@ CA64Form a64_form_table[A64_FORMS_NUM] = {
 	{NULL,		0x1E780000, A64F_NONE,		0,	2, A64T_WD,		A64T_DN,	0,			0,			0},
 	{NULL,		0x9E380000, A64F_NONE,		0,	2, A64T_XD,		A64T_SN,	0,			0,			0},
 	{NULL,		0x1E380000, A64F_NONE,		0,	2, A64T_WD,		A64T_SN,	0,			0,			0},
+	{"UCVTF",	0x9E630000, A64F_NONE,		0,	2, A64T_DD,		A64T_XN,	0,			0,			0},
+	{"FCVTZU",	0x9E790000, A64F_NONE,		0,	2, A64T_XD,		A64T_DN,	0,			0,			0},
 };
 
 CA64Simple a64_cond_table[18] = {
@@ -596,8 +702,8 @@ CA64Simple a64_extend_table[9] = {
 	{"SXTW", A64X_SXTW}, {"SXTX", A64X_SXTX}, {NULL, 0},
 };
 
-#define A64_SYSREGS_NUM 39
-#define A64_SYSOPS_NUM	13
+#define A64_SYSREGS_NUM 57
+#define A64_SYSOPS_NUM	25
 
 //op0 in the encoding is o0+2; MRS/MSR carry o0 = op0 - 2.
 CA64Name a64_sysreg_table[A64_SYSREGS_NUM] = {
@@ -642,6 +748,24 @@ CA64Name a64_sysreg_table[A64_SYSREGS_NUM] = {
 	{"ESR_EL2", 		1, 4,  5, 2, 0},
 	{"ELR_EL2", 		1, 4,  4, 0, 1},
 	{"SPSR_EL2",		1, 4,  4, 0, 0},
+	{"TPIDRRO_EL0",		1, 3, 13, 0, 3},
+	{"FPCR",			1, 3,  4, 4, 0},
+	{"FPSR",			1, 3,  4, 4, 1},
+	{"PAR_EL1",			1, 0,  7, 4, 0},
+	{"SPSEL",			1, 0,  4, 2, 0},
+	{"MIDR_EL1",		1, 0,  0, 0, 0},
+	{"MDSCR_EL1",		0, 0,  0, 2, 2},
+	{"OSLAR_EL1",		0, 0,  1, 0, 4},
+	{"ID_AA64MMFR0_EL1", 1, 0,  0, 7, 0},
+	{"ID_AA64PFR0_EL1",	1, 0,  0, 4, 0},
+	{"CNTPCT_EL0",		1, 3, 14, 0, 1},
+	{"CNTP_TVAL_EL0",	1, 3, 14, 2, 0},
+	{"CNTP_CTL_EL0",	1, 3, 14, 2, 1},
+	{"CNTP_CVAL_EL0",	1, 3, 14, 2, 2},
+	{"CNTKCTL_EL1",		1, 0, 14, 1, 0},
+	{"CNTHCTL_EL2",		1, 4, 14, 1, 0},
+	{"CNTVOFF_EL2",		1, 4, 14, 0, 3},
+	{"SP_EL1",			1, 4,  4, 1, 0},
 };
 
 //DC/IC/TLBI operation names. o0 is 0; the DC/IC/TLBI base word supplies it.
@@ -659,6 +783,18 @@ CA64Name a64_sysop_table[A64_SYSOPS_NUM] = {
 	{"VAE1",		0, 0, 8,  7, 1},
 	{"VAE1IS",		0, 0, 8,  3, 1},
 	{"VAAE1IS", 	0, 0, 8,  3, 3},
+	{"ISW",			0, 0, 7,  6, 2},
+	{"CSW",			0, 0, 7, 10, 2},
+	{"CISW",		0, 0, 7, 14, 2},
+	{"S1E1R",		0, 0, 7,  8, 0},
+	{"S1E1W",		0, 0, 7,  8, 1},
+	{"S1E0R",		0, 0, 7,  8, 2},
+	{"S1E0W",		0, 0, 7,  8, 3},
+	{"ASIDE1",		0, 0, 8,  7, 2},
+	{"ASIDE1IS",	0, 0, 8,  3, 2},
+	{"VAAE1",		0, 0, 8,  7, 3},
+	{"VALE1",		0, 0, 8,  7, 5},
+	{"VALE1IS",		0, 0, 8,  3, 5},
 };
 
 CHashTable	*a64_asm_hash = NULL;
@@ -667,6 +803,11 @@ U0 A64FieldSet(CA64Ins *ins, I64 slot, I64 val)
 {
 	ins->present |= 1 << slot;
 	ins->val[slot] = val;
+}
+
+Bool A64FormIsAddSub(CA64Form *f)
+{//Shifted-register ADD and SUB have no ROR, which AND and ORR do.
+	return f->base >> 24 & 0x1F == 0x0B;
 }
 
 U32 A64WordMake(CA64Ins *ins, U32 base)
@@ -726,8 +867,7 @@ I64 A64CountOnesFrom(I64 v, I64 start)
 }
 
 I64 A64CountTrailingZeros(I64 v)
-{//Index of the lowest set bit, 64 for zero. Bsf is avoided so the encoder
- //needs no intermediate code the A64 backend has not emitted yet.
+{//Index of the lowest set bit, 64 for zero.
 	I64 i = 0;
 
 	while (i < 64 && !((v >> i) & 1))
@@ -911,9 +1051,8 @@ U0 A64HashAddReg(U8 *name, I64 reg_type, I64 reg_num)
 }
 
 U0 A64HashLoad()
-{//Builds a hash table private to the A64 assembler. It is deliberately not
-//chained into sys_task->hash_table: ADD, SUB, CMP and AL collide with the x86
-//entries that #exe blocks still need.
+{//Not chained into sys_task->hash_table: ADD, SUB, CMP and AL collide with the
+//x86 entries that #exe blocks use.
 	I64			 i;
 	U8			 buf[16];
 	CA64Name	*tmpn;

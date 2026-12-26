@@ -9,11 +9,31 @@ Bool OptionGet(I64 num)
 }
 
 asm {
-//AArch64 _LAST_FUN. The x86 thunk copies argv onto the stack and calls
-//CTask.last_fun through FS; the AArch64 form needs the task pointer register and
-//the argument-marshalling convention settled first, so it traps.
-_LAST_FUN::
-				BRK			0xB100
+_LAST_FUN:: 		//See $LK,"_CALL_IND",A="MN:_CALL_IND"$
+				STP			X29, X30, [SP, -16]!
+				MOV			X29, SP
+				MRS			X9, TPIDR_EL1
+				MOVZ		X0, 0
+				LDR			X9, [X9, CTask.last_fun]
+				CBZ			X9, @@15
+				LDR			X9, [X9, CHashFun.exe_addr]
+				CBZ			X9, @@15
+				LDR			X1, [X29, 0x10]		// argc
+				LDR			X2, [X29, 0x18]		// argv
+				LSL			X4, X1, 3
+				MOV			X3, SP
+				SUB			X3, X3, X4
+				MOV			SP, X3
+				CBZ			X1, @@10
+@@05:			LDR			X4, [X2], 8
+				STR			X4, [X3], 8
+				SUBS		X1, X1, 1
+				BNE			@@05
+@@10:			BLR			X9
+@@15:			MOV			SP, X29
+				LDP			X29, X30, [SP], 16
+				ADD			SP, SP, 16
+				RET			X30
 }
 _extern _LAST_FUN I64 LastFun(I64 argc, I64 *argv); //Execute last function with args.
 

@@ -13,6 +13,10 @@ extern Bool	IsLexExpression2Bin(CCompCtrl *cc, U8 **_machine_code);
 extern I64	Lex(CCompCtrl *cc);
 extern I64	LexExpression(CCompCtrl *cc);
 extern I64	LexCharGet(CCompCtrl *cc);
+#ifdef TARGET_HOST_A64
+extern U0	UiA64(U8 *buf, U8 **_rip, I64 *_jmp_dst=NULL, Bool just_ins=FALSE);
+#endif
+extern I64					 COCTarget(CCompCtrl *cc);
 extern CCodeMisc			*OptLabelFwd(CCodeMisc *lb);
 extern CIntermediateCode	*OptPass012(CCompCtrl *cc);
 extern U0					 OptPass3(CCompCtrl *cc, COptReg *reg_offsets);

@@ -1,8 +1,4 @@
-//Register variables come from the target's model, not cmp's. cmp's maps are
-//built once from the x86 masks (CInit.ZC:466-479), so on AArch64 they placed
-//register variables in x6, x7, x10, x11, x14, x15 and non-pointer ones in x12
-//and x13 -- x10-x13 being A64R_T0..T3, the emitter's own scratch, which
-//destroyed a register variable on every operand it materialised.
+//Register variables come from reg_model: cmp's maps are x86's.
 U0 OptPass3(CCompCtrl *cc, COptReg *reg_offsets)
 {
 	CHashClass			*tmpc, *tmpc1, *tmpc2;
@@ -34,7 +30,7 @@ U0 OptPass3(CCompCtrl *cc, COptReg *reg_offsets)
 		while (tmpm)
 		{
 			tmpc = OptClassFwd(tmpm->member_class);
-			if (0 <= tmpm->reg < REG_REGS_NUM)
+			if (0 <= tmpm->reg < reg_model->regs_num)
 			{
 				if (Bts(&used_reg_mask, tmpm->reg))
 					PrintWarn("Reg in use\n $$LK,\"FL:%s,%d\"$$ '%s' in '%s'\n",
@@ -602,7 +598,7 @@ so we only use R12 and R13 as non-pointer register variables, such as index vari
 	if (cc->htc.fun)
 	{
 		cc->htc.fun->used_reg_mask = cc->htc.fun->used_reg_mask &
-									 ~(REGG_LOCAL_VARS | REGG_LOCAL_NON_PTR_VARS) | used_reg_mask;
+									 ~(reg_model->reg_vars_mask | reg_model->non_ptr_vars_mask) | used_reg_mask;
 		if (!Bt(&cc->opts, OPTf_NO_REG_VAR) && !(cc->flags & CCF_NO_REG_OPT))
 		{
 			QuickSort(mv, member_count, sizeof(COptMemberVar), &OptMVCompare);
@@ -646,7 +642,7 @@ so we only use R12 and R13 as non-pointer register variables, such as index vari
 								reg_offsets[tmpm->reg].offset = mv[i].offset_start;
 								reg_offsets[tmpm->reg].m = tmpm;
 								if (Bt(&cc->flags, CCf_PASS_TRACE_PRESENT))
-									"Reg %Z Var \"%-15ts\" %016X[RBP]\n", tmpm->reg, "ST_U64_REGS",
+									"Reg %Z Var \"%-15ts\" %016X[RBP]\n", tmpm->reg, reg_model->regs_dname,
 										tmpm->str, reg_offsets[tmpm->reg].offset;
 								mv[i].offset_start = 0; //flag as register variable
 								if (tmpm->size < 8 && !StrIMatch("Bool", tmpm->member_class->str) &&
@@ -674,7 +670,7 @@ so we only use R12 and R13 as non-pointer register variables, such as index vari
 							reg_offsets[tmpm->reg].offset = mv[i].offset_start;
 							reg_offsets[tmpm->reg].m = tmpm;
 							if (Bt(&cc->flags, CCf_PASS_TRACE_PRESENT))
-								"Reg %Z Var \"%-15ts\" %016X[RBP]\n",tmpm->reg,"ST_U64_REGS",
+								"Reg %Z Var \"%-15ts\" %016X[RBP]\n",tmpm->reg, reg_model->regs_dname,
 									tmpm->str, reg_offsets[tmpm->reg].offset;
 							if (tmpm->size < 8 && !StrIMatch("Bool", tmpm->member_class->str) &&
 									tmpm->member_class->type & HTT_INTERNAL_TYPE)

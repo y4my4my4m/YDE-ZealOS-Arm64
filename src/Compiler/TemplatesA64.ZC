@@ -1,11 +1,8 @@
-//AArch64 counterparts of the x86 compiler templates in Templates.ZC.
+//AArch64 counterparts of the templates in Templates.ZC.
 //
-//Structure mirrors Templates.ZC exactly: each table label resets @@ local scope, so
-//every table carries its own label block, and ICCopyTemplate sizes a template as
-//table[op+1] - table[op], which makes the label order load-bearing.
-//
-//The F64 group has no AArch64 lowering. Each template is a BRK carrying its label
-//number, so a float operation traps at the template it reached.
+//ICCopyTemplate sizes a template as table[op+1] - table[op], so the labels stay
+//in table order. A BRK carries the label number of a template with no AArch64
+//code; BackA64.ZC lowers those operations.
 asm {
 CMP_TEMPLATES::
 				DU32		@@05, @@10, @@15, @@25, @@30,

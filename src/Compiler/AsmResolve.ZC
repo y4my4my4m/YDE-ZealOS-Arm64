@@ -197,10 +197,7 @@ U0 AOTGlobalsResolve(CCompCtrl *cc, CAOT *tmpaot)
 					{
 						tmpeu8 = tmpeu->next;
 						if (COCTarget(cc) == TARGET_A64)
-						{//The site is a whole BL, not a displacement field: its
-						//immediate is 26 bits of word offset and no byte-wise
-						//patch can reach a bitfield, so the instruction is
-						//rebuilt here.
+						{//BL: a bitfield of 26 bits counts words.
 							j = 0x94000000 |
 								(((tmpf->exe_addr - tmpeu->rip) >> 2) & 0x3FFFFFF);
 						}

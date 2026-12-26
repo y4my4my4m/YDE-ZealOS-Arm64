@@ -35,6 +35,7 @@ CUAsmGlobals	uasm;
 #include "AsmInit"
 #include "AsmLib"
 #include "A64Tables"
+#include "UAsmA64"
 #include "AsmResolve"
 #include "Asm"
 #include "A64Asm"

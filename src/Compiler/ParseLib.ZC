@@ -40,6 +40,15 @@ I64 ParseKeyWord(CCompCtrl *cc)
 		return -1;
 }
 
+CHeapCtrl *GlobalsHeap()
+{//x86 code holds 32-bit addresses of globals, so there they need the code heap.
+#ifdef TARGET_HOST_A64
+	return Fs->data_heap;
+#else
+	return Fs->code_heap;
+#endif
+}
+
 CHashClass *ParseClassNew()
 {/*Pointers to classes are handled by
 allocating 5 structures for each
@@ -48,7 +57,7 @@ to a class by advancing 1 struct forward
 for one * and two forward for two **.
 */
 	I64			i;
-	CHashClass *res = CAlloc(sizeof(CHashClass) * (PTR_STARS_NUM + 1), Fs->code_heap), *tmpc = res;
+	CHashClass *res = CAlloc(sizeof(CHashClass) * (PTR_STARS_NUM + 1), GlobalsHeap), *tmpc = res;
 
 	for (i = 0; i <= PTR_STARS_NUM; i++)
 	{
@@ -67,7 +76,7 @@ for one * and two forward for two **.
 CHashFun *ParseFunNew()
 {
 	I64			 i;
-	CHashFun	*res = CAlloc(sizeof(CHashFun) * (PTR_STARS_NUM + 1), Fs->code_heap), *tmpf = res;
+	CHashFun	*res = CAlloc(sizeof(CHashFun) * (PTR_STARS_NUM + 1), GlobalsHeap), *tmpf = res;
 
 	for (i = 0; i <= PTR_STARS_NUM; i++)
 	{
@@ -287,13 +296,9 @@ U0 COCHeaderPut(CCompCtrl *cc, I64 pass, Bool put)
 }
 
 I64 COCTarget(CCompCtrl *cc)
-{//Target of the code about to be emitted.
-	//Code the compiler executes itself - JIT, exe blocks, folded constant
-	//expressions - is host code, whatever target the unit asked for. Host is
-	//the architecture this compiler is running on, not x86: the same source
-	//builds the cross-compiler on x86 and the kernel's own compiler on
-	//AArch64, and the second one has to emit code it can execute.
-	//TARGET_HOST_A64 comes from KernelA64.PRJ (mkkernelprj.py).
+{//Target of the code about to be emitted. Code the compiler executes itself (JIT,
+//exe blocks, folded constant expressions) is for the host, the architecture this
+//compiler runs on. KernelA64.PRJ and CompilerA64.PRJ define TARGET_HOST_A64.
 #ifdef TARGET_HOST_A64
 	I64 host = TARGET_A64;
 #else

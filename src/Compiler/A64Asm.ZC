@@ -74,7 +74,7 @@ Bool A64ArgStart(CCompCtrl *cc)
 
 	if (cc->token == '[' || cc->token == TK_I64 || cc->token == TK_CHAR_CONST ||
 		cc->token == '-' || cc->token == '+' || cc->token == '(' ||
-		cc->token == '~' || cc->token == '&')
+		cc->token == '~' || cc->token == '&' || cc->token == '$$')
 		return TRUE;
 	if (cc->token != TK_IDENT)
 		return FALSE;
@@ -88,18 +88,22 @@ Bool A64ArgStart(CCompCtrl *cc)
 	return TRUE;
 }
 
-Bool A64FormsWantArgs(CA64HashOpcode *tmpo)
-{//TRUE if any form of this mnemonic takes an operand.
+Bool A64FormsWantArgs(CCompCtrl *cc, CA64HashOpcode *tmpo)
+{//TRUE if this token can be the mnemonic's first operand.
 //
 //A64ArgStart cannot decide this alone: a ZealC keyword lexes as TK_IDENT with a
 //HTT_KEYWORD entry, so the statement after a zero-operand mnemonic reads as the
-//start of an operand.
-	I64 i;
+//start of an operand. After RET only a register is one, any other name is a
+//label on the next line.
+	I64	 i;
+	Bool none = FALSE, some = FALSE;
 
 	for (i = 0; i < tmpo->form_count; i++)
 		if (a64_form_table[tmpo->form_idx + i].argc)
-			return TRUE;
-	return FALSE;
+			some = TRUE;
+		else
+			none = TRUE;
+	return some && (!none || A64RegFind(cc));
 }
 
 U0 ParseA64Mem(CCompCtrl *cc, CA64Arg *arg)
@@ -296,6 +300,8 @@ Bool A64RelDeposit(CCompCtrl *cc, CA64Ins *ins, CA64Arg *arg,
 		ins->reloc_num	= &arg->num;
 		return TRUE;
 	}
+	if (!(cc->flags & CCF_AOT_COMPILE) && arg->num.abs_counts.c_address & 1)
+		LexExcept(cc, "Address is outside the asm block at ");
 	d = arg->num.i - cc->aotc->rip;
 	if (d & 3)
 		LexExcept(cc, "Branch target not 4-aligned at ");
@@ -378,6 +384,10 @@ Bool A64ArgDeposit(CCompCtrl *cc, CA64Ins *ins, CA64Arg *arg, I64 kind, CA64Form
 			return A64VecDeposit(ins, arg, A64V_RN, 32);
 		case A64T_SM:
 			return A64VecDeposit(ins, arg, A64V_RM, 32);
+		case A64T_DA:
+			return A64VecDeposit(ins, arg, A64V_RA, 64);
+		case A64T_DT2:
+			return A64VecDeposit(ins, arg, A64V_RT2, 64);
 
 		case A64T_IMM12:
 			if (arg->cls != A64AC_IMM || arg->num.machine_code)
@@ -419,6 +429,24 @@ Bool A64ArgDeposit(CCompCtrl *cc, CA64Ins *ins, CA64Arg *arg, I64 kind, CA64Form
 			if (!(0 <= v <= 15))
 				return FALSE;
 			A64FieldSet(ins, A64V_IMM4, v);
+			return TRUE;
+
+		case A64T_NZCV:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= 15))
+				return FALSE;
+			A64FieldSet(ins, A64V_NZCV, v);
+			return TRUE;
+
+		case A64T_IMM5:
+			if (arg->cls != A64AC_IMM || arg->num.machine_code)
+				return FALSE;
+			v = arg->num.i;
+			if (!(0 <= v <= 31))
+				return FALSE;
+			A64FieldSet(ins, A64V_IMM5, v);
 			return TRUE;
 
 		case A64T_IMM16SH:
@@ -486,8 +514,21 @@ Bool A64ArgDeposit(CCompCtrl *cc, CA64Ins *ins, CA64Arg *arg, I64 kind, CA64Form
 				return FALSE;
 			if (!(0 <= arg->shift_amt <= w - 1))
 				return FALSE;
+			if (arg->shift_type == A64SH_ROR && A64FormIsAddSub(f))
+				return FALSE;
 			A64FieldSet(ins, A64V_SHTYPE, arg->shift_type);
 			A64FieldSet(ins, A64V_IMM6, arg->shift_amt);
+			return TRUE;
+
+		case A64T_EXTX:	//LSL is UXTX here.
+		case A64T_EXTW:
+			if (arg->cls != A64AC_EXTEND &&
+				(arg->cls != A64AC_SHIFT || arg->shift_type != A64SH_LSL))
+				return FALSE;
+			if ((arg->ext_op & 3 == 3) != (kind == A64T_EXTX) || !(0 <= arg->shift_amt <= 4))
+				return FALSE;
+			A64FieldSet(ins, A64V_OPTION, arg->ext_op);
+			A64FieldSet(ins, A64V_IMM3, arg->shift_amt);
 			return TRUE;
 
 		case A64T_BITNUM:
@@ -661,6 +702,32 @@ U0 A64CodeAlign(CCompCtrl *cc)
 		AOTStoreCodeU8(cc, 0);
 }
 
+#define A64_ODD_LABELS	16
+
+U0 A64LabelsAlign(CCompCtrl *cc, CHashExport **odd, I64 *_count)
+{//A label before an instruction names the instruction, not the padding.
+	if (cc->aotc->rip & 3)
+	{
+		A64CodeAlign(cc);
+		while (*_count)
+			odd[--*_count]->val = cc->aotc->rip;
+	}
+	*_count = 0;
+}
+
+U0 A64LabelPlace(CCompCtrl *cc, CHashExport *label, CHashExport **odd, I64 *_count)
+{//Data follows data without a gap, as on x86.
+	if (cc->htc.local_var_list)
+		A64CodeAlign(cc);
+	else if (cc->aotc->rip & 3)
+	{
+		if (*_count == A64_ODD_LABELS)
+			LexExcept(cc, "Too many labels in one place at ");
+		odd[(*_count)++] = label;
+	}
+	label->val = cc->aotc->rip;
+}
+
 U0 A64Align(CCompCtrl *cc, I64 to_rip, I64 fill)
 {//A64 padding is the word 0xD503201F, not a byte. An explicit non-NOP fill
 //keeps the x86 byte semantics so 'ALIGN n, 0' still zero-fills data.
@@ -680,6 +747,99 @@ U0 A64Align(CCompCtrl *cc, I64 to_rip, I64 fill)
 		AOTStoreCodeU8(cc, 0);
 }
 
+U0 A64MovImm(CCompCtrl *cc, I64 rd, I64 width, I64 val)
+{//Shortest run of MOVZ or MOVN and MOVKs.
+	I64	 i, zeros = 0, ones = 0, sf = width >> 6 << 31, skip = 0, base = 0x52800000;
+	Bool first = TRUE;
+
+	for (i = 0; i < width >> 4; i++)
+		if (!val.u16[i])
+			zeros++;
+		else if (val.u16[i] == 0xFFFF)
+			ones++;
+	if (ones > zeros)
+	{
+		skip = 0xFFFF;
+		base = 0x12800000;
+	}
+	for (i = 0; i < width >> 4; i++)
+		if (val.u16[i] != skip || first && i == width >> 4 - 1)
+		{
+			if (first)
+				AOTStoreCodeU32(cc, sf | base | i << 21 | (val.u16[i] ^ skip) << 5 | rd);
+			else
+				AOTStoreCodeU32(cc, sf | 0x72800000 | i << 21 | val.u16[i] << 5 | rd);
+			first = FALSE;
+		}
+}
+
+Bool A64AddrGet(CCompCtrl *cc, CAsmNum *num, I64 *_addr)
+{//TRUE if a JIT block's operand is a symbol outside the block.
+	CHash		*tmph;
+	CHashExport	*tmpex;
+	U8			*st;
+
+	if (cc->flags & CCF_AOT_COMPILE)
+		return FALSE;
+	if (!num->machine_code)
+	{
+		*_addr = num->i;
+		return num->abs_counts.c_address & 1;
+	}
+	if (!num->global_asm_undef_hash)
+		return FALSE;
+	tmpex = num->global_asm_undef_hash->hash;
+	if (!(tmpex->type & HTF_IMPORT))
+		return FALSE;
+	if (!(st = tmpex->import_name))
+		st = tmpex->str;
+	if (!(tmph = HashFind(st, Fs->hash_table, HTT_FUN | HTT_GLOBAL_VAR | HTT_EXPORT_SYS_SYM)))
+		LexExcept(cc, "Import not found at ");
+	if (tmph->type & HTT_FUN)
+		*_addr = tmph(CHashFun *)->exe_addr;
+	else if (tmph->type & HTT_GLOBAL_VAR)
+		*_addr = tmph(CHashGlobalVar *)->data_addr;
+	else
+		*_addr = tmph(CHashExport *)->val;
+	Free(num->machine_code);
+	num->machine_code = NULL;
+	LinkedListDel(num->global_asm_undef_hash);
+	num->global_asm_undef_hash = NULL;
+	return TRUE;
+}
+
+Bool ParseA64Pseudo(CCompCtrl *cc, CA64HashOpcode *tmpo, CA64Arg *args, I64 argcount)
+{//Instructions one word cannot hold: MOV of any constant, and in a JIT block
+//MOV, B and BL of a symbol outside it. B and BL reach 128MB, and the block's
+//own address is not known yet. They go through X16.
+	CAsmNum	*num = &args[argcount - 1].num;
+	I64		 addr;
+
+	if (!argcount || args[argcount - 1].cls != A64AC_IMM)
+		return FALSE;
+	if (a64_form_table[tmpo->form_idx].arg1 == A64T_REL26)
+	{
+		if (!A64AddrGet(cc, num, &addr))
+			return FALSE;
+		A64MovImm(cc, 16, 64, addr);
+		if (a64_form_table[tmpo->form_idx].base >> 31)
+			AOTStoreCodeU32(cc, 0xD63F0200);	//BLR X16
+		else
+			AOTStoreCodeU32(cc, 0xD61F0200);	//BR X16
+		return TRUE;
+	}
+	if (StrCompare(tmpo->str, "MOV") || argcount != 2 || args[0].cls != A64AC_REG || args[0].is_sp)
+		return FALSE;
+	if (!A64AddrGet(cc, num, &addr))
+	{
+		if (num->machine_code || (num->abs_counts.abs_address | num->abs_counts.c_address) & 1)
+			LexExcept(cc, "Use ADR for a label at ");
+		addr = num->i;
+	}
+	A64MovImm(cc, args[0].reg, args[0].reg_width, addr);
+	return TRUE;
+}
+
 Bool ParseA64Inst(CCompCtrl *cc, CA64HashOpcode *tmpo, CA64Arg *args, I64 argcount)
 {
 	CAOTCtrl	*aotc = cc->aotc;
@@ -690,6 +850,8 @@ Bool ParseA64Inst(CCompCtrl *cc, CA64HashOpcode *tmpo, CA64Arg *args, I64 argcou
 	Bool		 ok;
 
 	A64CodeAlign(cc);
+	if (ParseA64Pseudo(cc, tmpo, args, argcount))
+		return TRUE;
 	for (i = 0; i < tmpo->form_count; i++)
 	{
 		f = &a64_form_table[tmpo->form_idx + i];
@@ -728,10 +890,10 @@ Bool ParseA64Inst(CCompCtrl *cc, CA64HashOpcode *tmpo, CA64Arg *args, I64 argcou
 U0 ParseA64Blk(CCompCtrl *cc, I64 comp_flags)
 {
 	CAOTCtrl		*aotc = cc->aotc;
-	I64				 i, j, k, argcount, old_flags = cc->flags & CCF_ASM_EXPRESSIONS;
+	I64				 i, j, k, argcount, odd_count = 0, old_flags = cc->flags & CCF_ASM_EXPRESSIONS;
 	CA64HashOpcode	*tmpo;
 	CHashGeneric	*tmph;
-	CHashExport 	*tmpex;
+	CHashExport 	*tmpex, *odd[A64_ODD_LABELS];
 	CCodeMisc		*g_lb;
 	U8				*next_last_label;
 	CA64Arg 		 args[4];
@@ -757,9 +919,10 @@ U0 ParseA64Blk(CCompCtrl *cc, I64 comp_flags)
 			LexExcept(cc, "Syntax error at ");
 		else if (tmpo = HashFind(cc->cur_str, a64_asm_hash, HTT_OPCODE))
 		{
+			A64LabelsAlign(cc, odd, &odd_count);
 			Lex(cc); //skip opcode
 			argcount = 0;
-			if (A64FormsWantArgs(tmpo) && A64ArgStart(cc))
+			if (A64FormsWantArgs(cc, tmpo) && A64ArgStart(cc))
 			{
 				ParseA64Arg(cc, &args[0]);
 				argcount = 1;
@@ -825,31 +988,38 @@ U0 ParseA64Blk(CCompCtrl *cc, I64 comp_flags)
 							LexExcept(cc, "In JIT mode, max ALIGN is 8 ");
 						if (j > aotc->max_align_bits)
 							aotc->max_align_bits = j;
-						i = CeilU64(aotc->rip, i);
 						if (cc->token != ',')
 							LexExcept(cc, "Expecting ',' at ");
 						Lex(cc);
 						k = AsmLexExpression(cc);
-						A64Align(cc, i, k);
+						if (k == OC_NOP)
+							A64LabelsAlign(cc, odd, &odd_count);
+						odd_count = 0;
+						A64Align(cc, CeilU64(aotc->rip, i), k);
 						break;
 
 					case AKW_DU8:
+						odd_count = 0;
 						ParseAsmDefine(cc, 1);
 						break;
 
 					case AKW_DU16:
+						odd_count = 0;
 						ParseAsmDefine(cc, 2);
 						break;
 
 					case AKW_DU32:
+						odd_count = 0;
 						ParseAsmDefine(cc, 4);
 						break;
 
 					case AKW_DU64:
+						odd_count = 0;
 						ParseAsmDefine(cc, 8);
 						break;
 
 					case AKW_BINLOAD:
+						odd_count = 0;
 						ParseBinLoad(cc);
 						break;
 
@@ -870,12 +1040,11 @@ U0 ParseA64Blk(CCompCtrl *cc, I64 comp_flags)
 			}
 			else if (tmph->type & HTT_EXPORT_SYS_SYM)
 			{
-				A64CodeAlign(cc);
 				if (Btr(&tmph->type, HTf_UNRESOLVED))
 				{
 					if (tmph->type & HTF_LOCAL)
 					{
-						tmph(CHashExport *)->val = aotc->rip;
+						A64LabelPlace(cc, tmph, odd, &odd_count);
 						if (Lex(cc) != ':')
 							LexExcept(cc, "Expecting ':' at ");
 						Lex(cc);
@@ -884,7 +1053,7 @@ U0 ParseA64Blk(CCompCtrl *cc, I64 comp_flags)
 					{
 						if (tmph->type & HTF_IMPORT)
 							LexExcept(cc, "attempt to define import at ");
-						tmph(CHashExport *)->val = aotc->rip;
+						A64LabelPlace(cc, tmph, odd, &odd_count);
 						next_last_label = tmph->str;
 						Lex(cc); //skip cur_str
 						if (cc->token != ':' && cc->token != TK_DBL_COLON)
@@ -914,12 +1083,11 @@ U0 ParseA64Blk(CCompCtrl *cc, I64 comp_flags)
 		}
 		else
 		{
-			A64CodeAlign(cc);
 			tmpex = CAlloc(sizeof(CHashExport));
 			tmpex->str = cc->cur_str;
 			cc->cur_str = 0;
 			tmpex->type = HTT_EXPORT_SYS_SYM;
-			tmpex->val = aotc->rip;
+			A64LabelPlace(cc, tmpex, odd, &odd_count);
 			Lex(cc); //skip cur_str
 			if (cc->token != ':' && cc->token != TK_DBL_COLON)
 				LexExcept(cc, "Expecting ':' at ");
@@ -972,15 +1140,16 @@ U0 ParseA64Blk(CCompCtrl *cc, I64 comp_flags)
 		}
 	}
 a64blk_done:
+	if (odd_count)
+		A64LabelsAlign(cc, odd, &odd_count);
 	AOTLocalsResolve(cc);
 	aotc->list = FALSE;
 	cc->flags &= cc->flags & ~CCF_ASM_EXPRESSIONS | old_flags;
 }
 
 U0 ParseAnyAsmBlk(CCompCtrl *cc, I64 comp_flags)
-{//COCTarget, not a local predicate: an asm block inside code the compiler is
-//about to run on the host must assemble for the host, which covers
-//LexExpression2Bin as well as exe blocks.
+{//Code the compiler runs itself, exe blocks and LexExpression2Bin, is for the
+//host.
 	if (COCTarget(cc) == TARGET_A64)
 		ParseA64Blk(cc, comp_flags);
 	else

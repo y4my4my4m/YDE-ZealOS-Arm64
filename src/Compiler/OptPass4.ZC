@@ -17,7 +17,7 @@ Bool OptIC4(CIntermediateCode *tmpi)
 			if ((tmpil2->ic_code == IC_REG || tmpil2->ic_code == IC_MOV) && tmpil2->arg1.type & MDF_REG)
 			{
 				i = tmpil1->ic_data;
-				if (I32_MIN <= i <= I32_MAX && !Bt(&cmp.non_ptr_vars_mask, tmpil2->arg1.reg))
+				if (I32_MIN <= i <= I32_MAX && !Bt(&reg_model->non_ptr_vars_mask, tmpil2->arg1.reg))
 				{
 					tmpil1->ic_flags |= tmpil2->ic_flags & ICG_NO_CONVERT_MASK;
 					tmpil1->ic_code = IC_LEA;
@@ -111,7 +111,7 @@ Bool OptIC4(CIntermediateCode *tmpi)
 			if (tmpil2->ic_code == IC_ADD_CONST && tmpil2->arg1.type & MDF_REG && tmpil1->arg1.type & MDF_STACK)
 			{
 				i = tmpil2->ic_data;
-				if (I32_MIN <= i <= I32_MAX && !Bt(&cmp.non_ptr_vars_mask, tmpil2->arg1.reg))
+				if (I32_MIN <= i <= I32_MAX && !Bt(&reg_model->non_ptr_vars_mask, tmpil2->arg1.reg))
 				{
 					tmpil1->ic_flags |= tmpil2->ic_flags;
 					tmpil1->ic_code = IC_MOV;
@@ -152,7 +152,7 @@ U0 OptPass4(CCompCtrl *cc, COptReg *reg_offsets, I64 *_type)
 {
 	CHashClass			*tmpc, *tmpc1, *tmpc2;
 	CIntermediateCode	*tmpi, *tmpi1, *tmpi2, *tmpil1, *tmpil2, *tmpil3, *tmpi_next;
-	I64					 code, i;
+	I64					 code, i, imm_rip_max = I32_MAX; //Largest constant address to reach through RIP.
 	Bool				 dead_code = FALSE;
 	CCodeMisc			*lb;
 	CParseStack			*ps = cc->ps;
@@ -162,6 +162,10 @@ U0 OptPass4(CCompCtrl *cc, COptReg *reg_offsets, I64 *_type)
 
 	if (_type)
 		*_type = RT_I64;
+	if (cc->flags & CCF_AOT_COMPILE)
+		imm_rip_max = -1; //RIP is relative to a module base not known yet.
+	else if (COCTarget(cc) == TARGET_A64)
+		imm_rip_max = I64_MAX; //No disp32: the operand is an address in MOVZ and MOVKs.
 
 	tmpi = cc->coc.coc_head.next;
 	while (code = tmpi->ic_code)
@@ -258,7 +262,7 @@ U0 OptPass4(CCompCtrl *cc, COptReg *reg_offsets, I64 *_type)
 					}
 					else if ((tmpi1->ic_code == IC_ABS_ADDR || tmpi1->ic_code == IC_MOV &&
 							tmpi1->arg1.type == MDF_IMM + RT_I64 &&
-							0 <= tmpi1->arg1.disp <= I32_MAX) && !(tmpi1->ic_flags & ICF_NO_RIP))
+							0 <= tmpi1->arg1.disp <= imm_rip_max) && !(tmpi1->ic_flags & ICF_NO_RIP))
 					{
 						if (tmpi1->ic_code == IC_ABS_ADDR)
 							tmpi->arg1.disp = tmpi1->ic_data;
@@ -311,7 +315,7 @@ p4_lea_gone:
 					}
 					else if ((tmpi1->ic_code == IC_ABS_ADDR || tmpi1->ic_code == IC_MOV &&
 							tmpi1->arg1.type==MDF_IMM + RT_I64 &&
-							0 <= tmpi1->arg1.disp <= I32_MAX)&& !(tmpi1->ic_flags & ICF_NO_RIP))
+							0 <= tmpi1->arg1.disp <= imm_rip_max)&& !(tmpi1->ic_flags & ICF_NO_RIP))
 					{
 						tmpi->ic_flags |= tmpi1->ic_flags;
 						if (tmpi1->ic_code == IC_ABS_ADDR)
@@ -458,10 +462,13 @@ p4_sib:
 							if (tmpi->res.type & MDF_STACK && tmpi2->arg2.type & MDF_STACK &&
 								code != IC_ASSIGN_PP && code != IC_ASSIGN_MM)
 							{
-								tmpi->res.type = tmpi->arg1.type;
+								if (tmpi->arg1.type & MDF_REG)
+									tmpi->res.type = tmpi->arg1.type;
+								else //arg1's raw type is the pointer's, not the lvalue's.
+									tmpi->res.type = tmpi->arg1.type & MDG_MASK + tmpi->arg1_type_pointed_to;
 								tmpi->res.reg = tmpi->arg1.reg;
 								tmpi->res.disp = tmpi->arg1.disp;
-								tmpi2->arg2.type = tmpi->arg1.type;
+								tmpi2->arg2.type = tmpi->res.type;
 								tmpi2->arg2.reg = tmpi->arg1.reg;
 								tmpi2->arg2.disp = tmpi->arg1.disp;
 								CompMinTypePointed(tmpi2, tmpi->arg1_type_pointed_to);
@@ -471,7 +478,7 @@ p4_sib:
 					}
 					else if ((tmpi1->ic_code == IC_ABS_ADDR || tmpi1->ic_code == IC_MOV &&
 							tmpi1->arg1.type == MDF_IMM + RT_I64 &&
-							0 <= tmpi1->arg1.disp <= I32_MAX) && !(tmpi1->ic_flags & ICF_NO_RIP))
+							0 <= tmpi1->arg1.disp <= imm_rip_max) && !(tmpi1->ic_flags & ICF_NO_RIP))
 					{
 						tmpi->ic_flags |= tmpi1->ic_flags;
 						if (tmpi1->ic_code == IC_ABS_ADDR)
@@ -555,7 +562,7 @@ p4_sib:
 										break;
 									}
 									else if (tmpil2->ic_code != IC_ABS_ADDR && !(tmpil2->ic_code == IC_MOV &&
-											tmpil2->arg1.type == MDF_IMM + RT_I64 && 0 <= tmpil2->arg1.disp <= I32_MAX) ||
+											tmpil2->arg1.type == MDF_IMM + RT_I64 && 0 <= tmpil2->arg1.disp <= imm_rip_max) ||
 											tmpil2->ic_flags & ICF_NO_RIP)
 										tmpil2 = NULL;
 									else
@@ -569,7 +576,7 @@ p4_sib:
 							}
 							else
 							{
-								if (tmpi2->arg1.type == MDF_IMM + RT_I64 && 0 <= tmpi2->arg1.disp <= I32_MAX &&
+								if (tmpi2->arg1.type == MDF_IMM + RT_I64 && 0 <= tmpi2->arg1.disp <= imm_rip_max &&
 									!(tmpi2->ic_flags & ICF_NO_RIP))
 								{
 									tmpil2 = tmpi2;
@@ -593,7 +600,7 @@ p4_sib:
 							}
 						}
 						else if (tmpi2->ic_code == IC_MOV && tmpi2->res.type & MDF_STACK &&
-								tmpi2->arg1.type == MDF_IMM + RT_I64 && 0 <= tmpi2->arg1.disp <= I32_MAX &&
+								tmpi2->arg1.type == MDF_IMM + RT_I64 && 0 <= tmpi2->arg1.disp <= imm_rip_max &&
 									!(tmpi2->ic_flags & ICF_NO_RIP))
 						{
 							tmpi->arg2.disp = tmpi2->arg1.disp;
