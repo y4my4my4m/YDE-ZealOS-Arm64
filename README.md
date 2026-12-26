@@ -73,6 +73,25 @@ Twenty minutes or so on the first run.
 creating that disk if it is absent. From the ISO, run `OSInstall;` to install
 onto it, then boot the disk and sync in either direction.
 
+## AArch64
+
+The same desktop for 64-bit ARM, on QEMU's `virt` machine. An x86 guest
+cross-compiles kernel and compiler; the rest is compiled on ARM at boot.
+
+```sh
+utils/arm64host/build-all.sh    # kernel, compiler, RAM disk, ISO
+build/launch-arm64.sh           # QEMU, UEFI, USB keyboard and tablet, virtio-net
+```
+
+Needs qemu for both architectures, KVM, aarch64 edk2 firmware, xorriso, mtools,
+clang and lld. A minute from a clean clone, ten seconds after that.
+
+The system runs from a RAM disk. `DISK=file build/launch-arm64.sh` adds a drive
+`K:` that keeps files; `DiskPart('K',1.0);` prepares it once.
+
+[docs/ARM64_PORT.md](docs/ARM64_PORT.md) describes the port,
+[utils/arm64host/NEXT.md](utils/arm64host/NEXT.md) how to work on it.
+
 ## Layout
 
 ```

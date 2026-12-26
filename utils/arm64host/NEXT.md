@@ -1,115 +1,174 @@
-# Where the AArch64 boot stops
+# Working on the AArch64 port
 
-The kernel renders its own console and runs its whole init sequence: banner,
-TimerInit through BlkDevsInitAll, the RAM distro mounting as drive B:, the
-device probes reporting no AHCI/NVMe/xHCI, the drive table, Home Dir "B:/Home",
-Core0StartMP, KbdMouseInit, MouseInit, KbdInit, MouseHardDriverInstall, and the
-MouseRawWatcher and USB spawns. It loads the AArch64 compiler, which parses and compiles ZealC natively and
-executes the code it generates.
+`docs/ARM64_PORT.md` describes the design. This file covers building, running,
+debugging, testing and what is open.
 
-## Getting there
+## State
 
-`_CALL` runs a loaded module's top-level code, and the stock distro's
-`/Compiler/Compiler.ZXE` is x86 machine code, so that used to be a PC alignment
-fault on an address that was not even 4-aligned.
+The desktop, the applications, the games, sound, network and disks run on QEMU
+`virt` at 60 frames a second at 800x600, with one to four cores and 1 to 6 GB.
+Nothing has run on real hardware.
 
-`utils/arm64host/mkdistro.sh` builds an AArch64 one. It compiles
-`src/Compiler/CompilerA64.PRJ` (Compiler.PRJ plus `#define TARGET_HOST_A64`, and
-TemplatesA64/CMiscA64 in place of the two compiler sources carrying x86 assembly)
-with TARGET_A64 inside the x86 guest, installs the result over
-`/Compiler/Compiler.ZXE`, and snapshots the tree with DoDistroRAM.ZC. Everything
-KMain reaches after `Load("Compiler")` -- StartOS and the whole desktop -- is
-source compiled on the target, so this was the last binary blocker.
+## Build
 
-## Reproducing
+    utils/arm64host/build-all.sh [kernel|compiler|distro|iso]...
 
-    ./utils/arm64host/bootcycle.sh                  # regen, compile, ISO, boot
-    SKIP_COMPILE=1 ./utils/arm64host/bootcycle.sh   # boot the existing image
-    ./utils/arm64host/mkdistro.sh                   # rebuild build/RAMDistro.BIN
+Without arguments it builds everything: about 10 s, about a minute from a clean
+clone, which installs an x86 guest first. Output is in `build/`: `KernelA64.ZXE`,
+`CompilerA64.ZXE`, `RAMDistro.BIN` and `YDE-arm64-DATE.iso`. Compiler messages are
+in `build/guest-NAME.log`.
 
-The boot screendumps to /tmp/bc_screen.ppm through the QEMU monitor. Trap
-immediates resolve through stubmap.txt; whereis.py turns an ELR into
-symbol+offset; dis.py disassembles a symbol out of the ZXE.
+- `FRESH=1` reinstalls the cached x86 guest, `build/.cache-guest.raw`.
+- `RES=1024x768 build/build-iso-arm64.sh` packs the same build for another
+  screen size.
 
-## Tools that name a cause rather than a symptom
+Needs qemu for x86_64 (KVM) and aarch64, edk2 firmware for aarch64, xorriso,
+mtools, clang, lld, python3, git. The debugging tools need llvm and Pillow.
 
-Six wrong theories preceded each of the last few fixes, and in every case what
-ended it was reading the machine rather than the source.
+## Run
 
-- `watch.sh <addr>` breaks on whoever writes an address, over QEMU's gdbstub.
-  This is what found the narrow-store bug: three writes to a queue head showed
-  QueueInit, the correct QueueInsert, then KbdMouseInit clobbering it.
-- `probe.sh <addr> [hits]` prints registers each time an address executes. This
-  is what proved SysTimerRead advanced while `tS` did not, which moved the search
-  off the timer and onto the float conversions.
-- `dis.py <symbol>` disassembles emitted code. Comparing `tS` against the same
-  function in the x86 Kernel.ZXE showed `fildll` on one side and a bit-copying
-  `fmov` on the other, which named the missing flags outright.
+    build/launch-arm64.sh
 
-## Where it is now
+boots the newest ISO in a window. `ISO`, `MEM`, `SMP`, `DISK`, `AUDIO`, `NET` and
+the rest are described at the top of the script. The system runs from a RAM disk;
+`DISK=file` adds an NVMe drive `K:` that keeps its content.
 
-Kernel boot is clean. PCI enumerates over ECAM, the xHCI controller comes up
-("XHCI #0 at 00:02:0: 8 ports, 64 slots"), the compiler loads, and StartOS
-compiles /System on the target.
+## Where to edit
 
-MakeSystem now gets through Math, Gr, Sound, Audio, Media, ZBlkDev, Menu, Win,
-WinMgr, Debug, GodExterns and DolDoc. It stops in Ctrls reading a CDocEntry
-through null, under Lex -> LexAttachDoc -> LexDocRead -> DocLoad -> DocRecalc.
-FAR is 0x58, which is the first field of the derived CDocEntry (attr/left_cb/
-left_exp); CDocEntryBase is exactly 0x58 bytes. Task #32 has the frame walk.
+| To change | Edit |
+| --- | --- |
+| generated code | `src/Compiler/BackA64.ZC` |
+| assembler syntax or forms | `src/Compiler/A64Asm.ZC`, `A64Tables.ZC` |
+| an assembly routine of the kernel | `impl/LABEL.asm` |
+| a ZealC function of one kernel file | `impl/zcfun/FILEA64.FUN.ZC` |
+| scheduler, heap, faults, math | `impl/zealc/*.ZC` |
+| boot entry, vectors | `mkkstart.py` |
+| kernel configuration | the text of `KConfigNew` in `regen.sh` |
 
-The faulting ELR moves between boots because the code heap shifts, so dump it
-with faultdump.sh's @ELR substitution rather than a hardcoded address.
+`regen.sh` deletes and rewrites every `src/Kernel/**/*A64.ZC`; `build-all.sh` calls
+it. Changes to those files are lost. The A64 files of `src/Compiler` and
+`src/System` are hand-written.
 
-Progress is tracked with YDEBootMark calls after every include in
-MakeSystem.ZC, Gr/MakeGr.ZC and DolDoc/MakeDoc.ZC. The last mark printed names
-the stage; the next one is where it died. Remove them once this is over.
+A few source files hold bytes above 127 or binary data after the text. Editors
+that convert them break them.
 
-Parked to get this far, each behind #ifdef TARGET_HOST_A64 with a reason in
-place:
-- UsbBootInit (KUsbBoot.ZC) -- controller enumerates, device enumeration hangs
-- MusicSettingsReset (Sound.ZC) -- Sound.ZC's only top-level statement, hung
-- AudioDevInit (AudioDev.ZC) -- probes AC97/HDA, absent on virt; the throw that
-  follows unwinds into an undefined instruction. Only the probe is parked, since
-  Media needs the Ogg/Vorbis codecs MakeAudio compiles.
-- the splash, via YDE_BOOT_VERBOSE, which only comes down on input
+## Debug
 
-Fixed here rather than parked:
-- IC_CALL_INDIRECT2 read arg1, which that opcode never sets. ic_data is the
-  address of a function pointer; x86 is MOV RBX,<ic_data> then CALL U64 [RBX].
-- _MHEAP_CTRL was a trapping stub; implemented against the bump allocator's
-  header layout.
-- The bump arena filled twice. It is 0x41000000-0xA0000000 now, with the code
-  block pool and sys_code_bp moved to 0xA0000000 to stay above it.
+A guest keeps its RAM in the file `DIR/ram.bin`. `a64dbg.py` reads the hash tables
+in it, so names, lines and classes of code compiled on the target resolve too.
 
-## Measuring this machine
+    cd utils/arm64host
+    ./a64dbg.py run DIR --nostop --timeout 600 &
+    ./a64dbg.py do DIR "type Dir;\n" "wait 1" "shot one"
+    ./a64dbg.py do DIR "exe FILE.ZC"
+    ./a64dbg.py tasks DIR
+    ./a64dbg.py live DIR
+    ./a64dbg.py dis DIR NAME
 
-Symbol lookup and file offsets use different bases and mixing them wastes hours.
-whereis.py resolves a VA with `0x40000800 + export_offset`, because export-table
-offsets are module relative and already past the 0x20 CZXE header. A raw file
-offset into the ZXE is `VA - 0x400007E0`. Validate any base change against a
-global whose value you control -- sys_pci_buses is 1.
+- Without `--nostop` the guest stops at the first exception, before the handler
+  runs; `bt DIR` then shows the call chain with arguments.
+- `--watch ADDR` and `--break NAME` log who writes or arrives.
+- `--junk SEED` starts with random RAM.
+- The serial log has one `A64 FAULT` line for each exception, with callers.
+- `BRK 0xA000 + n` is a kernel routine without AArch64 version, see `stubmap.txt`;
+  `0xC000`, `0xD000` and `0xE000` are gaps of the back end.
 
-The QEMU monitor reads guest memory with `xp` (physical; VA==PA here) and that
-is the fastest way to check kernel state: counts.jiffies for the timer,
-sys_semas for locks, 0x08000000/0x08010000 for the GIC. Read GICC_HPPIR rather
-than GICC_IAR; IAR acknowledges.
+## Test
 
-## Known limits
+Static, on a folder `DIR` with a guest's memory:
 
-- SysTimerRead reads CNTVCT_EL0 at an assumed 62.5MHz rather than reading
-  CNTFRQ_EL0.
-- No input. QEMU virt has no PS/2, so KbdInit and MouseInit have nothing to
-  drive; USB HID is the only path and it is behind the unmapped PCI ECAM below.
-- fastcomp.sh compiles with the *cache's* installed compiler, so an edit to
-  src/Compiler changes the output's size but not the code it emits. A back-end
-  fix only takes effect after bootcycle.sh or mkdistro.sh rebuilds the guest's
-  own compiler. FORCE=1 skips the fingerprint guard that says so.
-- Never save a vdisk from a distro run as fastcomp's cache: that run replaces
-  the guest's own /Compiler/Compiler.ZXE with the AArch64 build, so the vdisk
-  boots ARM64 code as x86 and spins in the debugger. Both scripts now mark such
-  a vdisk and fastcomp refuses it.
-- CExcept has eight callee-saved slots against AArch64's ten register variables,
-  so x27 and x28 are not preserved across a throw.
-- PCI is ECAM at 0x4010000000 and nothing maps it, so AHCI, NVMe and xHCI find
-  no hardware.
+    ./a64check.py DIR       stack balance, saved registers, code bounds
+    ./a64unit.py DIR        F64 routines under qemu-aarch64
+
+The rest is in `test/`. `A64TEST` names the work folder.
+
+| Script | Does |
+| --- | --- |
+| `guests.sh up 4 3` | boots four guests with three cores, `quit` ends them |
+| `cmp.sh f1 T1 T2 ...` | runs `zc/T1.ZC` on ARM and x86 and compares the output |
+| `fuzz.py 1 100` | random programs on x86 and guests f1 to f4 or those in `G`, traces a difference to the value |
+| `reduce.py SEED FUN` | cuts such a function down |
+| `suite.py f1 0 4` | the first quarter of `Misc/OSTestSuite.ZC`, with frame rates |
+| `disks.sh DIR`, `disks.sh x86` | SATA, NVMe, USB and CD, checked from the host |
+| `uasm.py f1` | unassembler against `llvm-mc` |
+| `prof.py f1` | frame rate and the time of each compositor stage |
+| `poison.py f1` | fills every heap allocation from then on |
+| `gameiso.sh OUT.iso UT99/data` | ISO with git-ignored game data |
+| `serve.py` | web server on the host for `zc/N3.ZC` and `zc/ZV.ZC` |
+| `x86run.sh`, `x86shot.sh` | one program on the x86 guest: its text, its screen |
+
+Expected differences to x86 are in `docs/ARM64_PORT.md`. T1, T2, C2, C4 and K1 show
+some of them. M1 and MC3 print the number of cores, and the x86 guest has four. C7
+never ends on x86, A1 is AArch64 only. The others are equal on both.
+
+`cmp.sh` needs a test that prints its name first and `NAME done` last. MC1 and MC2
+crash a core, B1, NS and ZV load something to use by hand.
+
+`zc/`: T and C language, P pixels and packed data, A assembler, M and MC several
+cores, K1 `Carry`, F1 and B1 exceptions and breakpoints, NS and N3 network, ZV the
+browser, JS its script tests, V1 video and audio decoders, DK disks, GQ GP GO GD
+GH GU the self-checks of the games.
+
+## Open
+
+- Real hardware. `docs/ARM64_PORT.md` lists what a Raspberry Pi needs beyond QEMU.
+- Installation to a disk. `OSInstall` writes x86 boot loaders.
+- Optional: `STR X, [SP, -8]!` for pushes, division by constants through `SMULH`.
+
+## Fixed here, present in the x86 tree
+
+- Class `F32` has no storage, so its heap objects overlap: `Math/Types.ZC`.
+- USB storage waits a frame for every transfer, 0.4 MB/s instead of 90:
+  `KXhci.ZC`. Keys pressed in quick succession are lost: `KXhci.ZC`,
+  `KUsbHid.ZC`. Ctrl-Alt keys do nothing on USB keyboards, and Ctrl-Alt-T in the
+  debugger hangs: `KeyDev.ZC`.
+- Files over 4 MB read wrong from CD, over 100 KB with a small disk cache. SATA
+  ports the firmware has not started show no disk: `DiskAHCI.ZC`.
+- The receive ring of TCP and the queues of the network drivers are shared with
+  an interrupt without a guard, a lost SYN is never sent again, a resent segment
+  takes its data from the wrong place: `Home/Net`. The E1000 driver is unfinished
+  and receives nothing.
+- A game that used the raw mouse frees the queue entry twice: `Mouse.ZC`.
+- Seven prototypes in `KernelC.HH` and `CompilerB.HH` have another argument count
+  than the function. `MouseRawReset` loses 8 bytes of stack a call.
+- Sound, ZealAmp and yTracker tasks ask for cores 1 and 2, which may not exist.
+- UT99 draws decals from uninitialised memory: `UTDecal.ZC`.
+- `TLS.ZC` uses a class before its definition.
+- Compiler: `extern` after the definition of a global gives it address 0:
+  `ParseStatement.ZC`. The value of an assignment to a narrow variable is stored
+  onwards as 8 bytes: `OptPass4.ZC`.
+- A comment in `KernelA.HH` holds a DolDoc command, which puts two errors into the
+  log of every kernel and compiler build.
+
+## Open in both
+
+- Compiler, x86 only: `lock` through a pointer or with a large constant is an
+  invalid opcode; `|=`, `&=` and `^=` with one bit below 2^32 clear the upper half
+  of a 64-bit register variable; the same with a bit outside a narrow type writes
+  past it; a constant in the middle of a chained comparison is compared wrongly
+  in `if`.
+- Compiler: `i = t[i]++` steps the wrong element.
+- Vorbis scales a block by `277.0 / n` instead of 1.
+- UT99: `p += StrPrint(...)` overruns its buffer, pull-down menus stay invisible.
+- yTracker fails 12 of its own checks, OpenEmpire 2.
+
+## Tasks 32 and 33
+
+- 32, crash in `DocRecalc` while compiling `/System`: an asm block in JIT code
+  took its bytes from the output buffer, which the second pass had overwritten.
+  The bytes are kept with the block.
+- 33, debugging aids: `a64dbg.py`, `a64check.py`, `a64unit.py`, `a64fuzz.py`,
+  `sweep.py` and `test/`.
+
+## Superseded files
+
+Nothing uses these:
+
+- `fastcomp.sh`, `mkdistro.sh`, `bootcycle.sh`: `build-all.sh`
+- `probe.sh`, `watch.sh`, `faultdump.sh`, `dis.py`: `a64dbg.py`. `dis.py` also
+  hides Python's module of that name from scripts in this folder.
+- `stackleak.sh`, `popcheck.py`, `litcheck.py`: `a64check.py`
+- `verify-guest.sh`, `xcheck.sh`, `mkbisect.py`, `addarm.py`,
+  `src/Compiler/A64P1.PRJ` to `A64P6.PRJ`, `A64Survey.PRJ`
+- `boot/` except `BOOTAA64.EFI`
+- `build/arm64-*.png`; `build/.cache-ZealOS.raw.compiler-fp` is tracked by accident
