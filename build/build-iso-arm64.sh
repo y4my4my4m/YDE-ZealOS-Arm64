@@ -45,7 +45,7 @@ echo "Building aarch64 zealbooter ..."
 	flock 9
 	cd ../zealbooter
 	make clean >/dev/null 2>&1 || true
-	make ARCH=aarch64 CC=clang LD=ld.lld >/dev/null
+	make ARCH=aarch64 CC=clang LD=ld.lld CFLAGS="-O2 -pipe" >/dev/null	# -g stores the build path
 	cp bin/kernel "$ISO/Boot/ZealBooter.ELF"
 ) 9<../zealbooter
 

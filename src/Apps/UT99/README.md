@@ -36,7 +36,7 @@ Cycle in-game: **F5** or **=**. Or set `ut_opt_res` then `ut_res_dirty=TRUE` bef
 Quit QEMU if disk mounted. Sync host → guest:
 
 ```
-cd /home/y4my4m/gits/y4mOS/build && ./sync.sh vm
+cd build && ./sync.sh vm
 ```
 
 Guest:

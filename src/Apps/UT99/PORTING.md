@@ -18,7 +18,7 @@ renderer is not a port yet". Gameplay is also still native.
 
 | what | where |
 |---|---|
-| Unreal v200 C++ source | `/home/y4my4m/Downloads/Unreal - v200/` (files are `.gz`) |
+| Unreal v200 C++ source | `Unreal - v200/` (files are `.gz`) |
 | retail packages (host copies) | `~/.cache/y4mos-zctest/pkg/{Engine.u,Botpack.u}` |
 | retail packages (guest) | `::/Apps/UT99/{System,Maps,Textures}/` |
 | test rig | `utils/zctest/playtest.sh` |
